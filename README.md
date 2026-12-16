@@ -4,7 +4,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 ## First milestone
 
-- Browse independent directories with drive buttons and sortable columns. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
+- Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
 - Open the pinned `..` row to go up. Alt plus a character filters for names that start with what you type, ignoring case. Keep typing with or without Alt to add characters. Escape clears the filter, and Backspace edits its text. The filter hides `..` until cleared. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.

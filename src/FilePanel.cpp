@@ -22,7 +22,6 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -196,6 +195,8 @@ public:
 
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
+        if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Modified))
+            return fileInfo(index).lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Type)) {
             const QFileInfo item = fileInfo(index);
             const QString name = index.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString();
@@ -789,23 +790,20 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
             networkModel_->removeRows(0, networkModel_->rowCount());
             const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
             const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
-            const QLocale locale;
             const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item,
-                                    const QString &size, const QString &modified) {
+                                    const QString &size) {
                 auto *entry = new QStandardItem(icon, name);
                 entry->setData(name, QFileSystemModel::FileNameRole);
                 entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
                 entry->setData(QVariant::fromValue(item), FileInfoRole);
-                networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem,
-                                           new QStandardItem(modified)});
+                networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
             };
             if (hasParent(directory_))
-                add({}, QStringLiteral(".."), {}, {}, {});
+                add({}, QStringLiteral(".."), {}, {});
             for (const QFileInfo &item : *listing) {
                 const bool dir = item.isDir();
                 add(dir ? folderIcon : fileIcon, item.fileName(), item,
-                    dir ? QString() : formatByteCount(item.size()),
-                    locale.toString(item.lastModified(), QLocale::ShortFormat));
+                    dir ? QString() : formatByteCount(item.size()));
             }
             filteredModel_->setFolder(networkModel_, {}, hasParent(directory_), changed);
         } else {
