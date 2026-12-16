@@ -93,6 +93,10 @@ CommanderWindow::CommanderWindow()
       commandLine_(new CommandLine(this))
 {
     setWindowTitle(QStringLiteral("Vova Commander v%1").arg(QApplication::applicationVersion()));
+    setStyleSheet(QStringLiteral(
+        "QMenu::item { padding: 4px 16px 4px 9px; margin: 1px 4px; border-radius: 3px; }"
+        "QMenu::item:selected:enabled, QMenuBar::item:selected:enabled {"
+        " background-color: #21659b; color: white; }"));
     resize(1100, 640);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
