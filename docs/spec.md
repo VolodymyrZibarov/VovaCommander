@@ -58,7 +58,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Insert and Shift+Down toggle selection on the current row and move down. Shift+Up toggles selection on the current row and moves up. The row still toggles when the cursor reaches either end and cannot move further. Space toggles files and folders. Shift+click selects a range, and Ctrl+click adds a row. A plain click and Page Up/Down move the cursor without changing the selection. Selected rows use orange text without a selection background. Each pane always shows selected/total files, folders and exact bytes below the list, including zeros. The totals count the visible listing, excluding the parent row. Search results and ZIP folders use their own rows. ZIP files contribute their uncompressed sizes. Folder contents are not scanned automatically.
 - Size values show exact byte counts, with a space between every three digits and no unit label. The same format is used in pane totals and Quick View.
 - Selecting a folder with Space queues a fresh recursive size calculation. Deselecting with Space cancels pending work for that folder. External links trigger a choice to include their targets, defaulting to No. Internal links are skipped and repeated resolved paths count once. Its Size cell shows `?` while queued or running. A measured size contributes to the listing total while cached and to the selected bytes while the folder is marked. Leaving the directory cancels that pane's current scan and clears its queue.
-- Alt plus a character starts a case-insensitive prefix search in that pane. The full list and any marked items remain visible. Typing with or without Alt moves the cursor to the first match and scrolls it into view. Up and Down cycle through matches. Enter opens the current matching folder or file. Backspace edits the search, and Escape closes it and returns focus to the file list.
+- Alt plus a character starts a case-insensitive prefix search in that pane. The search field appears between the file list and the pane totals. Opening or closing it leaves the top of the list in place and preserves all rows and marks. Typing with or without Alt moves the cursor to the first match and scrolls it into view. Up and Down cycle through matches. Enter opens the current matching folder or file. Backspace edits the search, and Escape closes it and returns focus to the file list.
 
 ### Selection, search and refresh
 
@@ -133,6 +133,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Alt+character search passed the Qt 6.10.3 Release suite on XCB with a temporary test-only D-Bus machine ID. Verified placement above pane totals, stable list position and Escape focus restoration. Inspected captures in build/search at 1100 × 640 and 880 × 540. Windows verification is pending.
 
 Compare files passed the XCB Qt tests for five-column alignment, gaps, navigation, identical and empty inputs, newline differences and binary rejection. Inspected widget captures at 1180 × 700 and 810 × 460. Alignment adds files in selection order and stops above 4,096 insertion/deletion steps per nonempty merge to bound memory. Windows comparison checks remain pending.
 

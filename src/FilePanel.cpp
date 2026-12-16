@@ -499,8 +499,8 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     pathRow->addWidget(capacity);
     layout->addLayout(pathRow);
     installPaneIntegration(this, view_, capacity);
-    layout->addWidget(searchEdit_);
     layout->addWidget(view_, 1);
+    layout->addWidget(searchEdit_);
     layout->addWidget(selectionSummary_);
     resultPath_ = new QLabel(this);
     resultPath_->setAccessibleName(QStringLiteral("Current result path"));

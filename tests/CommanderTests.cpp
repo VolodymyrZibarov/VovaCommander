@@ -51,6 +51,45 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
     }
 
+    void prefixSearchPosition()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("Documents"));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        auto *totals = panel->findChild<QLabel *>("paneTotals");
+        QVERIFY(totals);
+        const int top = view->y();
+        QTest::keyClick(view, Qt::Key_D, Qt::AltModifier);
+        auto *edit = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        QVERIFY(edit);
+        QCOMPARE(edit->parentWidget(), panel);
+        QTRY_VERIFY(edit->y() > view->geometry().bottom());
+        QVERIFY(edit->geometry().bottom() < totals->y());
+        QCOMPARE(view->y(), top);
+        QCOMPARE(panel->currentItem().fileName(), QString("Documents"));
+        capture(&window, "prefix-search");
+        window.resize(880, 540);
+        QTRY_VERIFY(edit->y() > view->geometry().bottom());
+        QVERIFY(edit->geometry().bottom() < totals->y());
+        capture(&window, "prefix-search-small");
+        const int resizedTop = view->y();
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QVERIFY(edit->isHidden());
+        QTRY_VERIFY(view->hasFocus());
+        QCOMPARE(view->y(), resizedTop);
+    }
+
     void paneTotals()
     {
         QTemporaryDir temp;
