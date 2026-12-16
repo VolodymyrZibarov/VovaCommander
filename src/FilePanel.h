@@ -4,10 +4,12 @@
 #include <QList>
 #include <QPointer>
 #include <QQueue>
+#include <QSet>
 #include <QStringList>
 #include <QWidget>
 
 class QFileSystemModel;
+class QAbstractItemModel;
 struct DirectoryStats;
 struct DirectorySnapshot;
 template <typename T> class QFutureWatcher;
@@ -17,6 +19,7 @@ class QLabel;
 class QLineEdit;
 class QModelIndex;
 class PanelFileModel;
+class QProgressDialog;
 class QStackedWidget;
 class QStandardItemModel;
 class QToolButton;
@@ -36,6 +39,7 @@ public:
     void showDriveMenu();
     bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     void restoreDirectory(const QString &path);
+    void focusCreatedFolder(const QString &directory, const QString &name);
     void stepHistory(int direction);
     void sortFiles(SortColumn column);
     void editItemName();
@@ -65,10 +69,15 @@ private:
     void updateDriveButtons();
     void selectSearchMatch(int direction = 0);
     void closeSearch();
-    void restoreCursor(bool folderLoaded);
+    void restoreCursor(const QString &name);
+    void restoreMarks();
+    void cancelDirectoryLoad();
+    void finishDirectoryLoad();
+    void loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
+                            quint64 request);
     bool openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination);
     void applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
-                        const QList<QFileInfo> *listing = nullptr);
+                        QAbstractItemModel *source, const QModelIndex &root);
     void openItem(const QModelIndex &index);
     void goUp();
 
@@ -81,16 +90,22 @@ private:
     QList<QToolButton *> driveButtons_;
     QTreeView *view_;
     QLabel *selectionSummary_;
-    QFileSystemModel *model_;
+    QFileSystemModel *localModel_ = nullptr;
     QStandardItemModel *networkModel_;
     PanelFileModel *filteredModel_;
-    QPointer<QFutureWatcher<DirectorySnapshot>> networkListing_;
+    QPointer<QFutureWatcher<DirectorySnapshot>> directoryListing_;
+    QPointer<QProgressDialog> directoryProgress_;
+    QSet<QString> previousMarks_;
+    QString previousCursor_;
+    QPointer<QWidget> focusBeforeProgress_;
+    quint64 directoryRequest_ = 0;
+    bool loadingDirectory_ = false;
+    QString requestedDirectory_;
     QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
     QQueue<QString> pendingFolders_;
     QString runningFolder_;
     bool runningFolderValid_ = false;
     QString directory_;
-    QString pendingCursorName_;
     QStringList history_;
     qsizetype historyIndex_ = -1;
 };

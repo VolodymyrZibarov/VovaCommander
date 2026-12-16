@@ -6,6 +6,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFontMetrics>
 #include <QLabel>
 #include <QMutex>
@@ -32,6 +33,7 @@ struct TransferItem
 {
     QString name;
     QString source;
+    QString destinationName;
     QList<Entry> entries;
     bool directory = false;
 };
@@ -54,6 +56,7 @@ struct Progress
     qint64 transferredBytes = 0;
     bool preparing = true;
     bool fileFinished = false;
+    bool fileBusy = false;
 };
 
 class TransferProgress
@@ -80,14 +83,15 @@ private:
 class TransferDialog final : public QDialog
 {
 public:
-    TransferDialog(QWidget *owner, bool move, std::shared_ptr<TransferProgress> progress)
+    TransferDialog(QWidget *owner, const QString &title, const QString &countFormat,
+                   std::shared_ptr<TransferProgress> progress)
         : QDialog(owner), progress_(std::move(progress)),
           fileLabel_(new QLabel(this)), fileBar_(new QProgressBar(this)),
           filesLabel_(new QLabel(this)), bytesLabel_(new QLabel(this)), totalBar_(new QProgressBar(this)),
           speedLabel_(new QLabel(this)), cancel_(new QPushButton(QStringLiteral("Cancel"), this)),
-          moved_(move)
+          countFormat_(countFormat)
     {
-        setWindowTitle(move ? QStringLiteral("Moving files") : QStringLiteral("Copying items"));
+        setWindowTitle(title);
         setWindowModality(Qt::WindowModal);
 
         fileLabel_->setTextFormat(Qt::PlainText);
@@ -120,7 +124,8 @@ public:
         if (!cancel_->isEnabled())
             return;
         const qint64 total = progress.completedBytes + (progress.fileFinished ? 0 : progress.fileBytes);
-        updateBar(fileBar_, progress.fileBytes, progress.fileSize, progress.preparing, progress.fileFinished);
+        updateBar(fileBar_, progress.fileBytes, progress.fileSize, progress.preparing || progress.fileBusy,
+                  progress.fileFinished);
         updateBar(totalBar_, total, progress.totalBytes, progress.preparing,
                   progress.totalFiles > 0 && progress.totalFiles == progress.completedFiles);
 
@@ -128,8 +133,8 @@ public:
         fileLabel_->setText(fileLabel_->fontMetrics().elidedText(fileName, Qt::ElideMiddle, fileLabel_->width()));
         if (fileLabel_->toolTip() != fileName)
             fileLabel_->setToolTip(fileName);
-        filesLabel_->setText((moved_ ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"))
-                                 .arg(formatByteCount(progress.completedFiles), formatByteCount(progress.totalFiles)));
+        filesLabel_->setText(countFormat_.arg(formatByteCount(progress.completedFiles),
+                                              formatByteCount(progress.totalFiles)));
         bytesLabel_->setText(QStringLiteral("Total size: %1 / %2 bytes")
                                  .arg(formatByteCount(total), formatByteCount(progress.totalBytes)));
         speedLabel_->setText(QStringLiteral("Speed: %1 MB/s").arg(speed(progress.transferredBytes), 0, 'f', 1));
@@ -188,7 +193,7 @@ private:
     QProgressBar *totalBar_;
     QLabel *speedLabel_;
     QPushButton *cancel_;
-    bool moved_;
+    QString countFormat_;
     QElapsedTimer clock_;
     std::deque<Sample> samples_;
 };
@@ -199,11 +204,13 @@ bool destinationExists(const QString &path)
     return item.exists() || item.isSymLink() || item.isJunction();
 }
 
-QString resolveDestination(const QString &source, const QString &destination)
+QString resolveDestination(const QString &source, const QString &destination, bool allowSource = false)
 {
     const QString target = QFileInfo(destination).canonicalFilePath();
-    if (target.isEmpty() || !QDir(target).exists() || target == QFileInfo(source).canonicalFilePath())
+    if (target.isEmpty() || !QDir(target).exists()
+        || (!allowSource && target == QFileInfo(source).canonicalFilePath())) {
         return {};
+    }
     return target;
 }
 
@@ -285,16 +292,17 @@ QString collectFolder(const QDir &root, const QFileInfo &folder, QList<Entry> &e
     return {};
 }
 
-QString collectItem(QFileInfo item, const QDir &destination, bool move, TransferItem &plan,
+QString collectItem(QFileInfo item, const QDir &destination, const QString &targetName, bool move, TransferItem &plan,
                     const CancellationCheck &canceled)
 {
     item.refresh();
     plan.name = item.fileName();
+    plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
     if (item.isSymLink() || item.isJunction() || (!item.isFile() && (move || !item.isDir()))) {
         return move ? QStringLiteral("Select a regular file to move.")
                     : QStringLiteral("Select a regular file or folder to copy.");
     }
-    if (destinationExists(destination.filePath(plan.name)))
+    if (destinationExists(destination.filePath(plan.destinationName)))
         return QStringLiteral("The destination already contains this name.");
     plan.directory = item.isDir();
     plan.source = item.absoluteFilePath();
@@ -348,7 +356,7 @@ QString transferEntry(const Entry &entry, const QString &source, const QString &
 QString transferItem(const TransferItem &item, QDir destination, bool move,
                      TransferProgress &progress, const CancellationCheck &canceled)
 {
-    const QString target = destination.filePath(item.name);
+    const QString target = destination.filePath(item.destinationName);
     if (destinationExists(target))
         return QStringLiteral("The destination already contains this name.");
     if (!item.directory)
@@ -384,7 +392,7 @@ QString transferItem(const TransferItem &item, QDir destination, bool move,
         if (!error.isEmpty())
             break;
     }
-    if (error.isEmpty() && !canceled() && !destination.rename(staged.absolutePath(), item.name))
+    if (error.isEmpty() && !canceled() && !destination.rename(staged.absolutePath(), item.destinationName))
         error = QStringLiteral("Cannot place the copied folder in the destination.");
     if (!error.isEmpty() || canceled()) {
         progress.update([&](Progress &state) {
@@ -396,10 +404,11 @@ QString transferItem(const TransferItem &item, QDir destination, bool move,
 }
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,
-                               bool move, TransferProgress &progress, const CancellationCheck &canceled)
+                               const QString &targetName, bool move, TransferProgress &progress,
+                               const CancellationCheck &canceled)
 {
     FileTransferResult result;
-    const QString targetPath = resolveDestination(source, destination);
+    const QString targetPath = resolveDestination(source, destination, !move && !targetName.isEmpty());
     result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;
@@ -411,7 +420,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         if (canceled())
             return result;
         TransferItem plan;
-        const QString error = collectItem(item, target, move, plan, canceled);
+        const QString error = collectItem(item, target, targetName, move, plan, canceled);
         if (!error.isEmpty()) {
             result.failures.append(QStringLiteral("%1 — %2").arg(plan.name, error));
             continue;
@@ -439,14 +448,154 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     return result;
 }
 
-void startCopyTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
-                       const QString &destination, bool move,
-                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
+struct RemovalEntry
+{
+    QString path;
+    QList<RemovalEntry> children;
+    qint64 files = 0;
+    qint64 bytes = 0;
+    bool directory = false;
+    bool link = false;
+};
+
+QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, const CancellationCheck &canceled)
+{
+    entry.path = item.absoluteFilePath();
+    entry.link = item.isSymLink() || item.isJunction();
+    if (!entry.link && !item.exists())
+        return QStringLiteral("“%1” is no longer available.").arg(item.fileName());
+    entry.directory = !entry.link && item.isDir();
+    if (!entry.directory) {
+        entry.files = 1;
+        entry.bytes = !entry.link && item.isFile() ? item.size() : 0;
+        return {};
+    }
+
+    std::error_code error;
+    std::filesystem::directory_iterator child(item.filesystemAbsoluteFilePath(), error);
+    const std::filesystem::directory_iterator end;
+    for (; !error && child != end && !canceled(); child.increment(error)) {
+        RemovalEntry next;
+        const QString failure = collectRemoval(QFileInfo(child->path()), next, canceled);
+        if (!failure.isEmpty())
+            return failure;
+        entry.files += next.files;
+        entry.bytes += next.bytes;
+        entry.children.append(std::move(next));
+    }
+    if (error)
+        return QStringLiteral("Cannot read folder “%1” — %2").arg(item.filePath(), QString::fromLocal8Bit(error.message()));
+    return {};
+}
+
+QString removeEntry(const RemovalEntry &entry, const QString &parent, bool permanently,
+                    TransferProgress &progress, const CancellationCheck &canceled)
+{
+    if (canceled())
+        return {};
+    const QFileInfo item(entry.path);
+    const bool isLink = item.isSymLink() || item.isJunction();
+    if (isLink != entry.link || (!isLink && (!item.exists() || item.isDir() != entry.directory))
+        || QFileInfo(item.absolutePath()).canonicalFilePath() != parent) {
+        return QStringLiteral("“%1” changed after the removal was planned.").arg(item.fileName());
+    }
+    if (permanently && entry.directory) {
+        const QString folder = item.canonicalFilePath();
+        if (folder.isEmpty())
+            return QStringLiteral("Cannot open “%1”.").arg(item.fileName());
+        for (const RemovalEntry &child : entry.children) {
+            if (canceled())
+                return {};
+            const QString error = removeEntry(child, folder, true, progress, canceled);
+            if (!error.isEmpty())
+                return error;
+        }
+    }
+    if (canceled())
+        return {};
+
+    const qint64 files = permanently && entry.directory ? 0 : entry.files;
+    const qint64 bytes = permanently && entry.directory ? 0 : entry.bytes;
+    progress.update([&](Progress &state) {
+        state.fileName = QDir::toNativeSeparators(entry.path);
+        state.fileSize = bytes;
+        state.fileBytes = 0;
+        state.fileFinished = false;
+        state.fileBusy = true;
+    });
+    QFile file(entry.path);
+    bool removed;
+    if (permanently) {
+        bool removeDirectory = entry.directory;
+#ifdef Q_OS_WIN
+        removeDirectory |= item.isJunction() || (item.isSymbolicLink() && item.isDir());
+#endif
+        removed = removeDirectory ? QDir().rmdir(entry.path) : file.remove();
+    } else {
+        removed = file.moveToTrash();
+    }
+    progress.update([&](Progress &state) {
+        state.fileBusy = false;
+        state.fileFinished = removed;
+        if (removed) {
+            state.completedFiles += files;
+            state.completedBytes += bytes;
+            state.transferredBytes += bytes;
+            state.fileBytes = bytes;
+        }
+    });
+    if (!removed) {
+        return permanently ? QStringLiteral("Cannot delete “%1”.").arg(item.filePath())
+                           : QStringLiteral("%1 — %2").arg(item.fileName(), file.errorString());
+    }
+    return {};
+}
+
+QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, TransferProgress &progress,
+                       const CancellationCheck &canceled)
+{
+    QStringList failures;
+    QList<RemovalEntry> plans;
+    qint64 totalFiles = 0;
+    qint64 totalBytes = 0;
+    const QString parent = QFileInfo(items.constFirst().absolutePath()).canonicalFilePath();
+    for (QFileInfo item : items) {
+        if (canceled())
+            return failures;
+        item.refresh();
+        RemovalEntry entry;
+        const QString error = collectRemoval(item, entry, canceled);
+        if (!error.isEmpty()) {
+            failures.append(error);
+            continue;
+        }
+        totalFiles += entry.files;
+        totalBytes += entry.bytes;
+        plans.append(std::move(entry));
+    }
+    progress.update([&](Progress &state) {
+        state.totalFiles = totalFiles;
+        state.totalBytes = totalBytes;
+        state.preparing = false;
+    });
+    for (const RemovalEntry &entry : std::as_const(plans)) {
+        if (canceled())
+            break;
+        const QString error = removeEntry(entry, parent, permanently, progress, canceled);
+        if (!error.isEmpty())
+            failures.append(error);
+    }
+    return failures;
+}
+
+template <typename Result, typename Work, typename Report>
+void startMeasuredOperation(QWidget *owner, bool network, const QString &title, const QString &countFormat,
+                            Work work, Report report, std::function<void()> finished)
 {
     auto progress = std::make_shared<TransferProgress>();
-    auto *dialog = new TransferDialog(owner, move, progress);
-    auto *watcher = startTask<FileTransferResult>(owner, {}, [=](const auto &canceled) {
-        return runTransfer(items, source, destination, move, *progress, canceled);
+    auto *dialog = new TransferDialog(owner, title, countFormat, progress);
+    auto *watcher = startTask<Result>(owner, {}, [progress, work = std::move(work)](const auto &canceled) {
+        return work(*progress, canceled);
     }, std::move(report), {}, [owner, dialog, finished = std::move(finished)] {
         const bool wasActive = dialog->isActiveWindow();
         dialog->done(QDialog::Accepted);
@@ -458,7 +607,7 @@ void startCopyTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
     dialog->cancellationRequested = [watcher] { watcher->cancel(); };
     QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
 
-    if (isNetworkPath(source) || isNetworkPath(destination)) {
+    if (network) {
         QTimer::singleShot(1000, dialog, [dialog, watcher] {
             if (watcher->isRunning() && !watcher->isCanceled()) {
                 dialog->show();
@@ -471,14 +620,27 @@ void startCopyTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
     }
 }
 
+void startCopyTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
+                       const QString &destination, const QString &targetName, bool move,
+                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
+{
+    startMeasuredOperation<FileTransferResult>(
+        owner, isNetworkPath(source) || isNetworkPath(destination),
+        move ? QStringLiteral("Moving files") : QStringLiteral("Copying items"),
+        move ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"),
+        [items, source, destination, targetName, move](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runTransfer(items, source, destination, targetName, move, progress, canceled);
+        }, std::move(report), std::move(finished));
+}
+
 }
 
 void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
-                       const QString &destination, bool move,
+                       const QString &destination, const QString &targetName, bool move,
                        std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
 {
     if (!move) {
-        startCopyTransfer(owner, items, source, destination, false, std::move(report), std::move(finished));
+        startCopyTransfer(owner, items, source, destination, targetName, false, std::move(report), std::move(finished));
         return;
     }
 
@@ -490,10 +652,22 @@ void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
             report(preparation.result);
             return;
         }
-        startCopyTransfer(owner, preparation.copyItems, source, destination, true,
+        startCopyTransfer(owner, preparation.copyItems, source, destination, {}, true,
                           [report, failures = preparation.result.failures](const FileTransferResult &result) {
             report({result.validDestination, failures + result.failures});
         }, finished);
     });
     QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
+}
+
+void startFileRemoval(QWidget *owner, const QList<QFileInfo> &items, bool permanently,
+                      std::function<void(const QStringList &)> report, std::function<void()> finished)
+{
+    startMeasuredOperation<QStringList>(
+        owner, isNetworkPath(items.constFirst().absoluteFilePath()),
+        permanently ? QStringLiteral("Deleting items") : QStringLiteral("Moving items to the Recycle Bin"),
+        permanently ? QStringLiteral("Files deleted: %1 / %2") : QStringLiteral("Files sent to trash: %1 / %2"),
+        [items, permanently](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runRemoval(items, permanently, progress, canceled);
+        }, std::move(report), std::move(finished));
 }

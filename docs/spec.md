@@ -8,12 +8,13 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
 - Alt+F1 opens the left drive menu and Alt+F2 opens the right one. Press a drive letter in either menu to select it immediately. Drive buttons and menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
-- Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. A cursor on a subfolder opens that subfolder, and a cursor on `..` opens the parent folder. Ctrl+U exchanges the panes' folders.
+- Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane and keep keyboard focus in the current pane. A cursor on a subfolder opens that subfolder, and a cursor on `..` opens the parent folder. Ctrl+U exchanges the panes' folders.
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format, such as `2026-12-16 14:42:12`. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
 - Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
 - Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
+- The file list stays blank during navigation and appears as a complete listing. Folder loads that take a second show a cancelable progress dialog on local and network drives. Cancel returns to the previous listing.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
 - Hidden and system files and folders are always included in the listing.
 - Insert and Shift+Down toggle selection on the current row and move down. Shift+Up toggles selection on the current row and moves up. The row still toggles when the cursor reaches either end and cannot move further. Space toggles files and selects folders. Shift+click selects a range, and Ctrl+click adds a row. A plain click and Page Up/Down move the cursor without changing the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
@@ -28,16 +29,20 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | F3 | View | Opens one selected file using the configured viewer or the Windows default app for `.txt` files. |
 | F4 | Edit | Opens one selected file using the configured editor or the Windows default app for `.txt` files. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
-| F5 | Copy | Copies selected regular files and folders to the opposite pane after confirmation. Folder copies include nested, hidden, and empty entries. |
+| F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
 | F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before the final extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. |
-| F7 | New folder | Creates one folder in the active pane. |
+| F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
 | Shift+Delete | Permanently delete | Deletes the selection directly, including the contents of selected folders. Directory links are removed as links. |
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
+
+The F5 destination defaults to the opposite pane's folder with a trailing separator for multiple items. For one item, it includes the item's name. Relative paths resolve from the source pane, so a bare new name makes a copy in the same folder. For a single item, a destination ending in a separator keeps the original name. The destination folder must exist.
+
+Both deletion commands collect file and byte totals before removing items. The progress dialog shows the current item, overall progress, completed totals, and the average logical removal rate over the last second in MB/s. A folder sent to the Recycle Bin updates its totals when the system finishes processing that folder. Cancel stops before the next removal.
 
 Move first tries a direct rename for each selected file. Successful renames skip byte totals and the progress dialog. Files that require copying are added to the transfer list, and their originals are removed only after each copy succeeds.
 

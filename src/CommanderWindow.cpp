@@ -15,7 +15,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QDirListing>
 #include <QFile>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -55,26 +54,6 @@ bool validName(const QString &name)
 bool entryExists(const QFileInfo &item)
 {
     return item.exists() || item.isSymLink() || item.isJunction();
-}
-
-bool removePermanently(const QString &path, const CancellationCheck &canceled)
-{
-    if (canceled())
-        return false;
-
-    const QFileInfo item(path);
-#ifdef Q_OS_WIN
-    if (item.isJunction() || (item.isSymbolicLink() && item.isDir()))
-        return QDir().rmdir(path);
-#endif
-    if (item.isSymLink() || !item.isDir())
-        return QFile::remove(path);
-
-    for (const auto &child : QDirListing(path, QDirListing::IteratorFlag::IncludeHidden)) {
-        if (!removePermanently(child.filePath(), canceled))
-            return false;
-    }
-    return !canceled() && QDir().rmdir(path);
 }
 
 QString driveRoot(const QString &path)
@@ -269,7 +248,7 @@ CommanderWindow::CommanderWindow()
                 commandLine_->setDirectory(directory);
         });
         const QString previous = settings.value(key).toString();
-        if (!previous.isEmpty() && (isNetworkPath(previous) || QFileInfo(previous).isDir()))
+        if (!previous.isEmpty())
             panel->restoreDirectory(previous);
     }
 }
@@ -304,10 +283,7 @@ bool CommanderWindow::changeDrive(FilePanel *panel, const QString &drive)
 void CommanderWindow::openOppositeFolder(FilePanel *destination)
 {
     const FilePanel *source = oppositePanel(destination);
-    if (destination->openDirectory(source->directoryAtCursor())) {
-        setActivePanel(destination);
-        focusActivePanel();
-    }
+    destination->openDirectory(source->directoryAtCursor());
 }
 
 void CommanderWindow::swapDirectories()
@@ -416,7 +392,7 @@ void CommanderWindow::updateActions()
     editAction_->setEnabled(singleFile);
     copyAction_->setEnabled(count > 0 && !transferInProgress_);
     moveAction_->setEnabled(count > 0 && !transferInProgress_);
-    trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
+    trashAction_->setEnabled(count > 0 && !transferInProgress_ && QFile::supportsMoveToTrash());
 
 }
 
@@ -492,7 +468,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Enter / Backspace"), QStringLiteral("Open the current item / Go to the parent folder"));
     add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Open the left / right drive menu, then press a drive letter"));
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
-    add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open the opposite pane's current or highlighted folder"));
+    add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Find files and folders by name. Use Up and Down to move between matches."));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
@@ -532,28 +508,67 @@ void CommanderWindow::transferFiles(bool move)
         return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
-    const QDir destination(otherPanel->directory());
+    QDir destination(otherPanel->directory());
     const QString title = move ? QStringLiteral("Move files") : QStringLiteral("Copy items");
     const QString source = activePanel_->directory();
-    if (destination.absolutePath() == source) {
+    if (move && (otherPanel->directory().isEmpty() || destination.absolutePath() == source)) {
         QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
         return;
     }
 
-    const QString prompt = move ? QStringLiteral("Move %1 selected item(s) to\n%2?")
-                                : QStringLiteral("Copy %1 selected item(s) to\n%2?");
-    if (QMessageBox::question(this, title, prompt.arg(items.size()).arg(QDir::toNativeSeparators(destination.path())),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes)
-        != QMessageBox::Yes) {
-        return;
+    QString targetName;
+    if (move) {
+        const QString prompt = QStringLiteral("Move %1 selected item(s) to\n%2?")
+            .arg(items.size()).arg(QDir::toNativeSeparators(destination.path()));
+        if (QMessageBox::question(this, title, prompt, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes)
+            != QMessageBox::Yes) {
+            return;
+        }
+    } else {
+        if (otherPanel->directory().isEmpty())
+            destination = QDir(source);
+        QString defaultPath = destination.absolutePath();
+        if (!defaultPath.endsWith(u'/'))
+            defaultPath += u'/';
+        if (items.size() == 1)
+            defaultPath += items.constFirst().fileName();
+        QInputDialog prompt(this);
+        prompt.setWindowTitle(title);
+        prompt.setLabelText(QStringLiteral("Destination path"));
+        const QString nativePath = QDir::toNativeSeparators(defaultPath);
+        prompt.setTextValue(nativePath);
+        if (auto *edit = prompt.findChild<QLineEdit *>())
+            edit->selectAll();
+        prompt.resize(qBound(540, fontMetrics().horizontalAdvance(nativePath) + 60, 820), prompt.sizeHint().height());
+        if (prompt.exec() != QDialog::Accepted)
+            return;
+        const QString entered = QDir::fromNativeSeparators(prompt.textValue());
+        if (entered.isEmpty()) {
+            QMessageBox::warning(this, title, QStringLiteral("Enter a destination path."));
+            return;
+        }
+        const QString target = QDir(source).absoluteFilePath(entered);
+        if (items.size() == 1 && !entered.endsWith(u'/')) {
+            const QFileInfo entry(target);
+            targetName = entry.fileName();
+            if (!validName(targetName)) {
+                QMessageBox::warning(this, title, QStringLiteral("Enter a valid destination name."));
+                return;
+            }
+            destination = entry.absoluteDir();
+        } else {
+            destination = QDir(target);
+        }
     }
 
     transferInProgress_ = true;
     updateActions();
-    startFileTransfer(this, items, source, destination.absolutePath(), move,
-                      [this, title](const FileTransferResult &result) {
+    startFileTransfer(this, items, source, destination.absolutePath(), targetName, move,
+                      [this, title, move](const FileTransferResult &result) {
         if (!result.validDestination) {
-            QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
+            QMessageBox::warning(this, title, move
+                ? QStringLiteral("Open a different destination folder in the opposite pane.")
+                : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
             return;
         }
         reportFailures(this, title, result.failures);
@@ -594,7 +609,10 @@ void CommanderWindow::renameItem(const QFileInfo &item, const QString &name)
 
 void CommanderWindow::createFolder()
 {
-    const QDir directory(activePanel_->directory());
+    FilePanel *const panel = activePanel_;
+    if (panel->directory().isEmpty())
+        return;
+    const QDir directory(panel->directory());
     bool accepted = false;
     const QString name = QInputDialog::getText(this, QStringLiteral("New folder"), QStringLiteral("Folder name"),
                                                QLineEdit::Normal, {}, &accepted);
@@ -607,16 +625,20 @@ void CommanderWindow::createFolder()
     }
     runFileTask(this, isNetworkPath(directory.absolutePath()), QStringLiteral("Creating folder…"),
                 [directory, name](const auto &canceled) { return !canceled() && directory.mkdir(name); },
-                [this, name](bool created) {
-        if (!created)
+                [this, panel, directory, name](bool created) {
+        if (created) {
+            panel->focusCreatedFolder(directory.absolutePath(), name);
+            oppositePanel(panel)->refreshNetworkDirectory();
+        } else {
             QMessageBox::warning(this, QStringLiteral("New folder"), QStringLiteral("Could not create folder “%1”.").arg(name));
-    }, [this] { refreshNetworkPanels(); });
+        }
+    });
 }
 
 void CommanderWindow::deleteItems(bool permanently)
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
-    if (items.isEmpty())
+    if (items.isEmpty() || transferInProgress_)
         return;
 
     const QString title = permanently ? QStringLiteral("Permanently delete") : QStringLiteral("Move to trash");
@@ -638,32 +660,15 @@ void CommanderWindow::deleteItems(bool permanently)
     if (confirmation.exec() != QMessageBox::Yes)
         return;
 
-    const auto remove = [items, permanently](const CancellationCheck &canceled) {
-        QStringList failures;
-        for (const QFileInfo &item : items) {
-            if (canceled())
-                break;
-            QFile file(item.absoluteFilePath());
-            if (permanently) {
-                if (!removePermanently(file.fileName(), canceled))
-                    failures.append(QStringLiteral("%1 could not be deleted completely.").arg(item.fileName()));
-            } else if (!file.moveToTrash()) {
-                failures.append(QStringLiteral("%1 — %2").arg(item.fileName(), file.errorString()));
-            }
-        }
-        return failures;
-    };
-    const auto report = [this, title](const QStringList &failures) {
+    transferInProgress_ = true;
+    updateActions();
+    startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
         reportFailures(this, title, failures);
-    };
-    const bool network = isNetworkPath(activePanel_->directory());
-    if (permanently && !network) {
-        startTask<QStringList>(this, {}, remove, report);
-    } else {
-        runFileTask(this, network, permanently ? QStringLiteral("Deleting items…")
-                                              : QStringLiteral("Moving items to the trash…"),
-                    remove, report, [this] { refreshNetworkPanels(); });
-    }
+    }, [this] {
+        transferInProgress_ = false;
+        updateActions();
+        refreshNetworkPanels();
+    });
 }
 
 void CommanderWindow::refreshNetworkPanels()

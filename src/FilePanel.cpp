@@ -27,6 +27,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPromise>
+#include <QProgressDialog>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
@@ -45,6 +46,7 @@ struct DirectorySnapshot
 {
     QString path;
     QList<QFileInfo> items;
+    bool network = false;
 };
 
 namespace {
@@ -202,7 +204,7 @@ QString linkTarget(const QFileInfo &item)
     return item.absoluteFilePath();
 }
 
-DirectorySnapshot readNetworkDirectory(const QString &path, const std::function<bool()> &canceled)
+DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &canceled)
 {
     const QFileInfo entry(path);
     const QFileInfo folder(linkTarget(entry));
@@ -210,6 +212,9 @@ DirectorySnapshot readNetworkDirectory(const QString &path, const std::function<
         return {};
     const QString canonical = entry.isJunction() || entry.isSymLink() ? folder.canonicalFilePath() : QString();
     DirectorySnapshot listing{QDir::cleanPath(canonical.isEmpty() ? folder.absoluteFilePath() : canonical), {}};
+    listing.network = isNetworkPath(listing.path);
+    if (!listing.network)
+        return listing;
     for (const auto &item : QDirListing(listing.path, QDirListing::IteratorFlag::IncludeHidden)) {
         if (canceled())
             break;
@@ -225,12 +230,18 @@ DirectorySnapshot readNetworkDirectory(const QString &path, const std::function<
 class PanelFileModel final : public QSortFilterProxyModel
 {
 public:
-    explicit PanelFileModel(QFileSystemModel *files, QObject *parent)
-        : QSortFilterProxyModel(parent), files_(files)
+    explicit PanelFileModel(QObject *parent)
+        : QSortFilterProxyModel(parent)
     {
-        setSourceModel(files);
         names_.setCaseSensitivity(Qt::CaseInsensitive);
         names_.setNumericMode(true);
+    }
+
+    void setRowsVisible(bool visible)
+    {
+        beginFilterChange();
+        rowsVisible_ = visible;
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
     }
 
     void setFolder(QAbstractItemModel *source, const QModelIndex &folder, bool showParent, bool clearSizes = true)
@@ -307,7 +318,8 @@ private:
     QFileInfo sourceFileInfo(const QModelIndex &index) const
     {
         const QModelIndex name = index.siblingAtColumn(0);
-        return sourceModel() == files_ ? files_->fileInfo(name) : name.data(FileInfoRole).value<QFileInfo>();
+        const auto *files = qobject_cast<const QFileSystemModel *>(sourceModel());
+        return files ? files->fileInfo(name) : name.data(FileInfoRole).value<QFileInfo>();
     }
 
     void notifyFolderSizeChanged(const QString &path)
@@ -327,6 +339,8 @@ protected:
     {
         if (parent != folder_)
             return true;
+        if (!rowsVisible_)
+            return false;
         if (sourceModel()->index(row, 0, parent).data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
             return showParent_;
         return true;
@@ -378,10 +392,10 @@ protected:
     }
 
 private:
-    QFileSystemModel *files_;
     QHash<QString, std::optional<DirectoryStats>> sizes_;
     QPersistentModelIndex folder_;
     bool showParent_ = false;
+    bool rowsVisible_ = true;
     QCollator names_;
 };
 
@@ -415,9 +429,8 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       driveBar_(new QHBoxLayout),
       view_(new FileTreeView(this)),
       selectionSummary_(new QLabel(this)),
-      model_(new QFileSystemModel(this)),
       networkModel_(new QStandardItemModel(this)),
-      filteredModel_(new PanelFileModel(model_, this)),
+      filteredModel_(new PanelFileModel(this)),
       folderSizeWatcher_(new QFutureWatcher<DirectoryStats>(this))
 {
     pathEdit_->setAccessibleName(QStringLiteral("%1 directory path").arg(name));
@@ -447,8 +460,8 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     layout->addWidget(view_, 1);
     layout->addWidget(selectionSummary_);
 
-    model_->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    filteredModel_->setFolder(networkModel_, {}, false);
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view_->setModel(filteredModel_);
     view_->setItemDelegate(new FileSelectionDelegate(this, view_, searchEdit_));
@@ -489,12 +502,6 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
             return;
         if (!searchEdit_->text().isEmpty() && !matchesSearch(view_->currentIndex(), searchEdit_->text()))
             selectSearchMatch();
-        else
-            restoreCursor(false);
-    });
-    connect(model_, &QFileSystemModel::directoryLoaded, this, [this](const QString &path) {
-        if (QDir::cleanPath(path) == directory_)
-            restoreCursor(true);
     });
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &FilePanel::selectionChanged);
@@ -527,15 +534,15 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
 
 FilePanel::~FilePanel()
 {
-    if (networkListing_)
-        networkListing_->cancel();
+    if (directoryListing_)
+        directoryListing_->cancel();
+    if (directoryProgress_)
+        delete directoryProgress_.data();
     folderSizeWatcher_->cancel();
 }
 
 bool FilePanel::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == view_->viewport() && event->type() == QEvent::MouseButtonPress)
-        pendingCursorName_.clear();
     if (object == pathLabel_ && event->type() == QEvent::MouseButtonRelease
         && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
         editPath();
@@ -608,7 +615,6 @@ bool FilePanel::handleSelectionKey(const QKeyEvent *key)
     const bool space = key->key() == Qt::Key_Space;
     if (!insert && !space && !up && !down)
         return false;
-    pendingCursorName_.clear();
     auto *selection = view_->selectionModel();
     const QModelIndex current = view_->currentIndex();
     if (!current.isValid())
@@ -670,7 +676,6 @@ void FilePanel::selectSearchMatch(int direction)
     if (prefix.isEmpty())
         return;
 
-    pendingCursorName_.clear();
     const QModelIndex root = view_->rootIndex();
     const int count = filteredModel_->rowCount(root);
     if (count == 0)
@@ -839,46 +844,133 @@ void FilePanel::stepHistory(int direction)
 
 bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination)
 {
-    if (networkListing_)
-        networkListing_->cancel();
     const QString enteredPath = QDir::fromNativeSeparators(path);
-    const QString absolutePath = QDir::isAbsolutePath(enteredPath)
-        ? enteredPath : QDir(directory_).absoluteFilePath(enteredPath);
-    const auto readNetwork = [this, path, cursorName, historyDestination](const QString &target) {
-        networkListing_ = startTask<DirectorySnapshot>(this, QStringLiteral("Opening network folder…"),
-            [target](const auto &canceled) { return readNetworkDirectory(target, canceled); },
-            [this, path, cursorName, historyDestination](const DirectorySnapshot &listing) {
-                if (listing.path.isEmpty()) {
-                    QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Cannot open folder:\n%1").arg(path));
-                    return;
-                }
-                applyDirectory(listing.path, cursorName, historyDestination, &listing.items);
-            });
-    };
-    if (!enteredPath.isEmpty() && isNetworkPath(absolutePath)) {
-        readNetwork(absolutePath);
-        return true;
-    }
-    const QFileInfo entry(absolutePath);
-    const QString target = linkTarget(entry);
-    if (!enteredPath.isEmpty() && isNetworkPath(target)) {
-        readNetwork(target);
-        return true;
-    }
-    const QFileInfo folder(target);
-    if (enteredPath.isEmpty() || !folder.isDir() || !folder.isReadable()) {
-        QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Cannot open folder:\n%1").arg(path));
+    if (enteredPath.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Enter a folder path."));
         return false;
     }
 
-    const QString canonical = entry.isJunction() || entry.isSymLink() ? folder.canonicalFilePath() : QString();
-    applyDirectory(QDir::cleanPath(canonical.isEmpty() ? folder.absoluteFilePath() : canonical),
-                   cursorName, historyDestination);
+    const QString absolutePath = QDir::isAbsolutePath(enteredPath)
+        ? enteredPath : QDir(directory_.isEmpty() ? QDir::homePath() : directory_).absoluteFilePath(enteredPath);
+    if (!loadingDirectory_ && localModel_ && historyDestination == newVisit
+        && cursorName == QStringLiteral("..") && QDir::cleanPath(absolutePath) == directory_) {
+        return true;
+    }
+    if (directoryListing_)
+        directoryListing_->cancel();
+    if (!loadingDirectory_) {
+        previousCursor_ = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
+        for (const QModelIndex &index : view_->selectionModel()->selectedRows())
+            previousMarks_.insert(index.data(QFileSystemModel::FileNameRole).toString());
+        loadingDirectory_ = true;
+        filteredModel_->setRowsVisible(false);
+    }
+    closeSearch();
+    requestedDirectory_ = QDir::cleanPath(absolutePath);
+    const quint64 request = ++directoryRequest_;
+    QTimer::singleShot(1000, this, [this, request] {
+        if (!loadingDirectory_ || request != directoryRequest_ || directoryProgress_)
+            return;
+        focusBeforeProgress_ = QApplication::focusWidget();
+        directoryProgress_ = createOperationProgress(window(), QStringLiteral("Opening folder"),
+                                                     QStringLiteral("Loading folder contents…"));
+        connect(directoryProgress_, &QProgressDialog::canceled, this, &FilePanel::cancelDirectoryLoad);
+        directoryProgress_->show();
+    });
+
+    directoryListing_ = startTask<DirectorySnapshot>(this, {}, [absolutePath](const auto &canceled) {
+        return readDirectory(absolutePath, canceled);
+    }, [this, request, path, cursorName, historyDestination](const DirectorySnapshot &listing) {
+        if (request != directoryRequest_)
+            return;
+        if (listing.path.isEmpty()) {
+            cancelDirectoryLoad();
+            if (historyDestination == resetHistory && directory_.isEmpty()) {
+                openDirectory(QDir::homePath());
+            } else {
+                QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Cannot open folder:\n%1").arg(path));
+            }
+            return;
+        }
+        if (!listing.network) {
+            loadLocalDirectory(listing.path, cursorName, historyDestination, request);
+            return;
+        }
+
+        networkModel_->removeRows(0, networkModel_->rowCount());
+        const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
+        const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
+        const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item, const QString &size) {
+            auto *entry = new QStandardItem(icon, name);
+            entry->setData(name, QFileSystemModel::FileNameRole);
+            entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
+            entry->setData(QVariant::fromValue(item), FileInfoRole);
+            networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
+        };
+        if (hasParent(listing.path))
+            add({}, QStringLiteral(".."), {}, {});
+        for (const QFileInfo &item : listing.items) {
+            const bool dir = item.isDir();
+            add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()));
+        }
+        applyDirectory(listing.path, cursorName, historyDestination, networkModel_, {});
+    });
     return true;
 }
 
+void FilePanel::loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
+                                   quint64 request)
+{
+    auto *model = new QFileSystemModel(this);
+    model->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
+    connect(model, &QFileSystemModel::directoryLoaded, this,
+            [this, model, directory, cursorName, historyDestination, request](const QString &path) {
+        if (path != model->rootPath())
+            return;
+        QObject::disconnect(model, &QFileSystemModel::directoryLoaded, this, nullptr);
+        if (request != directoryRequest_) {
+            model->deleteLater();
+            return;
+        }
+        applyDirectory(directory, cursorName, historyDestination, model, model->index(path));
+    });
+    if (!model->setRootPath(directory).isValid()) {
+        model->deleteLater();
+        cancelDirectoryLoad();
+        QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Cannot open folder:\n%1").arg(directory));
+    }
+}
+
+void FilePanel::finishDirectoryLoad()
+{
+    loadingDirectory_ = false;
+    requestedDirectory_.clear();
+    if (directoryProgress_) {
+        const bool restoreFocus = directoryProgress_->isActiveWindow();
+        directoryProgress_->hide();
+        directoryProgress_->deleteLater();
+        directoryProgress_.clear();
+        if (restoreFocus && focusBeforeProgress_)
+            focusBeforeProgress_->setFocus(Qt::OtherFocusReason);
+        focusBeforeProgress_.clear();
+    }
+    previousMarks_.clear();
+    previousCursor_.clear();
+}
+
+void FilePanel::cancelDirectoryLoad()
+{
+    ++directoryRequest_;
+    if (directoryListing_)
+        directoryListing_->cancel();
+    filteredModel_->setRowsVisible(true);
+    restoreMarks();
+    restoreCursor(previousCursor_);
+    finishDirectoryLoad();
+}
+
 void FilePanel::applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
-                               const QList<QFileInfo> *listing)
+                               QAbstractItemModel *source, const QModelIndex &root)
 {
     const bool changed = directory != directory_;
     if (historyDestination >= 0) {
@@ -897,87 +989,85 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         runningFolderValid_ = false;
         folderSizeWatcher_->cancel();
     }
-    if (changed || listing) {
-        directory_ = directory;
-        const bool returnToList = searchEdit_->hasFocus();
-        closeSearch();
-        view_->selectionModel()->clear();
-        QModelIndex root;
-        if (listing) {
-            networkModel_->removeRows(0, networkModel_->rowCount());
-            const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
-            const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
-            const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item,
-                                    const QString &size) {
-                auto *entry = new QStandardItem(icon, name);
-                entry->setData(name, QFileSystemModel::FileNameRole);
-                entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
-                entry->setData(QVariant::fromValue(item), FileInfoRole);
-                networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
-            };
-            if (hasParent(directory_))
-                add({}, QStringLiteral(".."), {}, {});
-            for (const QFileInfo &item : *listing) {
-                const bool dir = item.isDir();
-                add(dir ? folderIcon : fileIcon, item.fileName(), item,
-                    dir ? QString() : formatByteCount(item.size()));
-            }
-            filteredModel_->setFolder(networkModel_, {}, hasParent(directory_), changed);
-        } else {
-            root = model_->setRootPath(directory_);
-            filteredModel_->setFolder(model_, root, hasParent(directory_));
-        }
-        view_->setRootIndex(filteredModel_->mapFromSource(root));
-        pendingCursorName_ = cursorName;
-        restoreCursor(listing != nullptr);
-        if (returnToList)
-            focusList();
-    }
+
+    directory_ = directory;
+    filteredModel_->setFolder(source, root, hasParent(directory_), changed);
+    view_->setRootIndex(filteredModel_->mapFromSource(root));
+    auto *previousModel = localModel_;
+    localModel_ = qobject_cast<QFileSystemModel *>(source);
+    if (previousModel && previousModel != localModel_)
+        previousModel->deleteLater();
+
+    filteredModel_->setRowsVisible(true);
+    if (!changed)
+        restoreMarks();
+    restoreCursor(cursorName);
+
     const QString nativePath = QDir::toNativeSeparators(directory_);
     pathLabel_->setText(nativePath);
     pathLabel_->setToolTip(QStringLiteral("Click to edit or copy the path\n%1").arg(nativePath));
     pathEdit_->setText(nativePath);
     pathStack_->setCurrentWidget(pathLabel_);
     updateDriveButtons();
+    finishDirectoryLoad();
     if (changed)
         emit directoryChanged(directory_);
 }
 
 void FilePanel::refreshNetworkDirectory()
 {
-    if (isNetworkPath(directory_) && (!networkListing_ || !networkListing_->isRunning())) {
+    if (!loadingDirectory_ && isNetworkPath(directory_)) {
         const QFileInfo item = currentItem();
         openDirectory(directory_, item.fileName().isEmpty() ? QStringLiteral("..") : item.fileName());
     }
 }
 
-void FilePanel::restoreCursor(bool folderLoaded)
+void FilePanel::focusCreatedFolder(const QString &directory, const QString &name)
 {
-    if (pendingCursorName_.isEmpty())
+    if (directory_ != directory || (loadingDirectory_ && requestedDirectory_ != directory))
         return;
+    if (!loadingDirectory_ && localModel_) {
+        const QModelIndex index = filteredModel_->mapFromSource(localModel_->index(QDir(directory).filePath(name)));
+        if (index.isValid()) {
+            view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+            view_->scrollTo(index);
+            return;
+        }
+    }
+    openDirectory(directory, name);
+}
+
+void FilePanel::restoreCursor(const QString &name)
+{
     const QModelIndex root = view_->rootIndex();
-    QModelIndex destination;
-    if (pendingCursorName_ == QStringLiteral("..")) {
-        const QModelIndex first = filteredModel_->index(0, 0, root);
-        if (first.data(QFileSystemModel::FileNameRole).toString() == pendingCursorName_
-            || !hasParent(directory_) || folderLoaded)
-            destination = first;
-    } else {
+    QModelIndex destination = filteredModel_->index(0, 0, root);
+    if (!name.isEmpty() && name != QStringLiteral("..")) {
         for (int row = 0; row < filteredModel_->rowCount(root); ++row) {
             const QModelIndex item = filteredModel_->index(row, 0, root);
-            if (item.data(QFileSystemModel::FileNameRole).toString() == pendingCursorName_) {
+            if (item.data(QFileSystemModel::FileNameRole).toString() == name) {
                 destination = item;
                 break;
             }
         }
-        if (!destination.isValid() && folderLoaded)
-            destination = filteredModel_->index(0, 0, root);
     }
-    if (!destination.isValid())
+    if (destination.isValid()) {
+        view_->selectionModel()->setCurrentIndex(destination, QItemSelectionModel::NoUpdate);
+        view_->scrollTo(destination);
+    }
+}
+
+void FilePanel::restoreMarks()
+{
+    if (previousMarks_.isEmpty())
         return;
-    pendingCursorName_.clear();
-    view_->selectionModel()->setCurrentIndex(destination, QItemSelectionModel::NoUpdate);
-    view_->scrollTo(destination);
+    const QModelIndex root = view_->rootIndex();
+    QItemSelection marks;
+    for (int row = 0; row < filteredModel_->rowCount(root); ++row) {
+        const QModelIndex item = filteredModel_->index(row, 0, root);
+        if (previousMarks_.contains(item.data(QFileSystemModel::FileNameRole).toString()))
+            marks.select(item, item);
+    }
+    view_->selectionModel()->select(marks, QItemSelectionModel::Select | QItemSelectionModel::Rows);
 }
 
 void FilePanel::openItem(const QModelIndex &index)
@@ -987,18 +1077,18 @@ void FilePanel::openItem(const QModelIndex &index)
         return;
     }
     const QFileInfo entry = filteredModel_->fileInfo(index);
+    if (entry.isDir() || entry.isJunction()) {
+        openDirectory(entry.absoluteFilePath());
+        return;
+    }
     if (isNetworkPath(entry.absoluteFilePath())) {
-        if (entry.isDir() || entry.isJunction()) {
-            openDirectory(entry.absoluteFilePath());
-        } else {
-            startTask<bool>(this, QStringLiteral("Opening network file…"), [entry](const auto &canceled) {
-                const QString target = linkTarget(entry);
-                return !canceled() && QFileInfo::exists(target) && FilePrograms::openAssociatedFile(target);
-            }, [this, entry](bool opened) {
-                if (!opened)
-                    QMessageBox::warning(this, QStringLiteral("Open file"), QStringLiteral("Cannot open:\n%1").arg(entry.fileName()));
-            });
-        }
+        startTask<bool>(this, QStringLiteral("Opening network file…"), [entry](const auto &canceled) {
+            const QString target = linkTarget(entry);
+            return !canceled() && QFileInfo::exists(target) && FilePrograms::openAssociatedFile(target);
+        }, [this, entry](bool opened) {
+            if (!opened)
+                QMessageBox::warning(this, QStringLiteral("Open file"), QStringLiteral("Cannot open:\n%1").arg(entry.fileName()));
+        });
         return;
     }
     const QFileInfo item(linkTarget(entry));

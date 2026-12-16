@@ -55,12 +55,18 @@ bool isNetworkPath(const QString &path)
     return false;
 }
 
+QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message)
+{
+    auto *dialog = new QProgressDialog(message, QStringLiteral("Cancel"), 0, 0, owner);
+    dialog->setWindowTitle(title);
+    dialog->setMinimumDuration(1000);
+    return dialog;
+}
+
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
                          const std::function<void()> &onCancel)
 {
-    auto *dialog = new QProgressDialog(message, QStringLiteral("Cancel"), 0, 0, owner);
-    dialog->setWindowTitle(QStringLiteral("Network operation"));
-    dialog->setMinimumDuration(1000);
+    auto *dialog = createOperationProgress(owner, QStringLiteral("Network operation"), message);
     QTimer::singleShot(1000, dialog, [dialog, watcher] {
         if (watcher->isRunning() && !watcher->isCanceled())
             dialog->show();

@@ -9,6 +9,8 @@
 #include <type_traits>
 #include <utility>
 
+class QProgressDialog;
+
 bool isNetworkPath(const QString &path);
 using CancellationCheck = std::function<bool()>;
 
@@ -22,6 +24,7 @@ struct RenameAttempt
 RenameAttempt tryDirectRename(const QString &source, const QString &destination);
 QString transferFile(const QString &source, const QString &destination, bool move,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
+QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message);
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
                          const std::function<void()> &onCancel = {});
 

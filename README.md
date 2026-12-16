@@ -6,10 +6,11 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 - Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
+- The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.
 - Open the pinned `..` row to go up. Alt plus a character jumps to the first name that starts with what you type, ignoring case, while the entire list stays visible. Keep typing with or without Alt, use Up and Down to move between matches, or press Enter to open the highlighted match. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
 - Copy files and folders or move regular files to the opposite pane. Moves that can be done by renaming skip the progress dialog. Copies and moves that require copying show the current file, overall progress, completed file and byte totals, and speed in MB/s. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
-- Confirm transfers and deletion, skip destination conflicts, and report failures.
+- Confirm transfers and deletion, skip destination conflicts, and report failures. Deletion shows the current item, overall progress, and file and byte totals.
 - Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane.
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows its selected count and total size in exact bytes, grouped with spaces.
@@ -23,17 +24,17 @@ Recursive folder moves and Linux packaging are follow-up work.
 | Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |
 | F4 | Open the selected file in the editor |
 | Shift+F4 | Create or edit a named file in the active folder |
-| F5 | Copy selected files and folders to the opposite pane |
+| F5 | Copy files or folders to an editable destination. A bare name makes a copy in the active folder. |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files to the opposite pane |
 | Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. |
-| F7 | Create a folder in the active pane |
+| F7 | Create a folder in the active pane and put the cursor on it |
 | F8 | Send selected items to the Recycle Bin |
 | Shift+Delete | Permanently delete selected items after confirmation |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |
-| Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right. When the cursor is on `..`, open its parent folder. |
+| Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right while keeping the current pane active. When the cursor is on `..`, open its parent folder. |
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
