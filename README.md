@@ -29,6 +29,7 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | Shift+F6 | Rename the selected item |
 | F7 | Create a folder in the active pane |
 | F8 | Send selected items to the Recycle Bin |
+| Shift+Delete | Permanently delete selected items after confirmation |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |

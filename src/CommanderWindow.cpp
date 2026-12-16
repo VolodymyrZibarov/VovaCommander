@@ -14,6 +14,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDirListing>
 #include <QFile>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -53,6 +54,26 @@ bool validName(const QString &name)
 bool entryExists(const QFileInfo &item)
 {
     return item.exists() || item.isSymLink() || item.isJunction();
+}
+
+bool removePermanently(const QString &path, const CancellationCheck &canceled)
+{
+    if (canceled())
+        return false;
+
+    const QFileInfo item(path);
+#ifdef Q_OS_WIN
+    if (item.isJunction() || (item.isSymbolicLink() && item.isDir()))
+        return QDir().rmdir(path);
+#endif
+    if (item.isSymLink() || !item.isDir())
+        return QFile::remove(path);
+
+    for (const auto &child : QDirListing(path, QDirListing::IteratorFlag::IncludeHidden)) {
+        if (!removePermanently(child.filePath(), canceled))
+            return false;
+    }
+    return !canceled() && QDir().rmdir(path);
 }
 
 QString driveRoot(const QString &path)
@@ -151,7 +172,7 @@ CommanderWindow::CommanderWindow()
     copyAction_ = addCommand(QStringLiteral("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
     moveAction_ = addCommand(QStringLiteral("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
     addCommand(QStringLiteral("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
-    trashAction_ = addCommand(QStringLiteral("F8 Delete"), Qt::Key_F8, &CommanderWindow::trashItems);
+    trashAction_ = addCommand(QStringLiteral("F8 Delete"), Qt::Key_F8, [this] { deleteItems(false); });
     addCommand(QStringLiteral("F9 Terminal"), Qt::Key_F9, [this] {
         const QString directory = activePanel_->directory();
         const QString program = FilePrograms::terminalProgram();
@@ -182,6 +203,7 @@ CommanderWindow::CommanderWindow()
     help->addAction(QStringLiteral("About Qt"), this, [this] { QMessageBox::aboutQt(this); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_N), this, this, &CommanderWindow::copySelectedPaths);
     new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F4), this, this, &CommanderWindow::createAndEditFile);
+    new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_Delete), this, [this] { deleteItems(true); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Q), this, this, &CommanderWindow::toggleQuickView);
     const auto sortShortcut = [this](Qt::Key key, FilePanel::SortColumn column) {
         new QShortcut(QKeySequence(Qt::ControlModifier | key), this,
@@ -480,6 +502,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("F5 / F6"), QStringLiteral("Copy / Move files to the opposite pane"));
     add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
     add(QStringLiteral("F7 / F8"), QStringLiteral("Create a folder / Move to the Recycle Bin"));
+    add(QStringLiteral("Shift+Delete"), QStringLiteral("Permanently delete selected items"));
     add(QStringLiteral("F9"), QStringLiteral("Open a terminal"));
     add(QStringLiteral("Ctrl+N"), QStringLiteral("Copy full paths to the clipboard"));
     add(QStringLiteral("Ctrl+Q"), QStringLiteral("Toggle Quick View in the opposite pane"));
@@ -515,7 +538,7 @@ void CommanderWindow::transferFiles(bool move)
     const QString prompt = move ? QStringLiteral("Move %1 selected item(s) to\n%2?")
                                 : QStringLiteral("Copy %1 selected item(s) to\n%2?");
     if (QMessageBox::question(this, title, prompt.arg(items.size()).arg(QDir::toNativeSeparators(destination.path())),
-                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes)
         != QMessageBox::Yes) {
         return;
     }
@@ -621,18 +644,22 @@ void CommanderWindow::createFolder()
     }, [this] { refreshNetworkPanels(); });
 }
 
-void CommanderWindow::trashItems()
+void CommanderWindow::deleteItems(bool permanently)
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
     if (items.isEmpty())
         return;
 
-    const QString title = QStringLiteral("Move to trash");
+    const QString title = permanently ? QStringLiteral("Permanently delete") : QStringLiteral("Move to trash");
+    const QString prompt = permanently
+        ? QStringLiteral("Permanently delete %1 selected item(s)? This bypasses the Recycle Bin.")
+        : QStringLiteral("Move %1 selected item(s) to the trash?");
     QMessageBox confirmation(
         QMessageBox::Question, title,
-        QStringLiteral("Move %1 selected item(s) to the trash?").arg(items.size()),
+        prompt.arg(items.size()),
         QMessageBox::Yes | QMessageBox::Cancel, this);
-    confirmation.setDefaultButton(QMessageBox::Cancel);
+    confirmation.setDefaultButton(QMessageBox::Yes);
+    confirmation.setEscapeButton(QMessageBox::Cancel);
     QStringList names;
     for (const QFileInfo &item : items)
         names.append(item.fileName());
@@ -642,20 +669,32 @@ void CommanderWindow::trashItems()
     if (confirmation.exec() != QMessageBox::Yes)
         return;
 
-    runFileTask(this, isNetworkPath(activePanel_->directory()), QStringLiteral("Moving items to the trash…"),
-                [items](const auto &canceled) {
+    const auto remove = [items, permanently](const CancellationCheck &canceled) {
         QStringList failures;
         for (const QFileInfo &item : items) {
             if (canceled())
                 break;
             QFile file(item.absoluteFilePath());
-            if (!file.moveToTrash())
+            if (permanently) {
+                if (!removePermanently(file.fileName(), canceled))
+                    failures.append(QStringLiteral("%1 could not be deleted completely.").arg(item.fileName()));
+            } else if (!file.moveToTrash()) {
                 failures.append(QStringLiteral("%1 — %2").arg(item.fileName(), file.errorString()));
+            }
         }
         return failures;
-    }, [this, title](const QStringList &failures) {
+    };
+    const auto report = [this, title](const QStringList &failures) {
         reportFailures(this, title, failures);
-    }, [this] { refreshNetworkPanels(); });
+    };
+    const bool network = isNetworkPath(activePanel_->directory());
+    if (permanently && !network) {
+        startTask<QStringList>(this, {}, remove, report);
+    } else {
+        runFileTask(this, network, permanently ? QStringLiteral("Deleting items…")
+                                              : QStringLiteral("Moving items to the trash…"),
+                    remove, report, [this] { refreshNetworkPanels(); });
+    }
 }
 
 void CommanderWindow::refreshNetworkPanels()

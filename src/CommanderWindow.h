@@ -34,7 +34,7 @@ private:
     void copySelectedPaths();
     void showShortcuts();
     void createFolder();
-    void trashItems();
+    void deleteItems(bool permanently);
 
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;

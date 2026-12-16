@@ -32,10 +32,11 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | Shift+F6 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
 | F7 | New folder | Creates one folder in the active pane. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
+| Shift+Delete | Permanently delete | Deletes the selection directly, including the contents of selected folders. Directory links are removed as links. |
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
-Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
+Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
