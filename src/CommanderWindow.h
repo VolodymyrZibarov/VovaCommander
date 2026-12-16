@@ -40,6 +40,7 @@ private:
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;
     FilePanel *activePanel_ = nullptr;
+    bool transferInProgress_ = false;
     QStackedWidget *leftStack_;
     QStackedWidget *rightStack_;
     QuickView *quickView_;

@@ -39,7 +39,9 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
-Folder copies run in the background. After one second the progress dialog offers Cancel. Each folder appears under its final name after the full tree succeeds. An existing destination name, a destination inside the source, or a linked entry prevents that folder copy.
+Copy and move build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Initial conflicts and unsupported items are reported and excluded from the totals. Local transfers show the dialog immediately. Network transfers show it after one second if they are still running. Cancel stops the current transfer and skips the remaining items. Completed files and folders remain in place.
+
+Each copied folder appears under its final name after the full tree succeeds. An existing destination name, a destination inside the source, or a linked entry prevents that folder copy.
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
@@ -70,5 +72,4 @@ Use disposable source and destination folders to check pane switching, folder na
 ## Follow-up scope
 
 - Recursive folder moves.
-- Background progress and cancellation for local transfers that contain only files.
 - Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.

@@ -11,20 +11,18 @@
 
 bool isNetworkPath(const QString &path);
 using CancellationCheck = std::function<bool()>;
-QString transferNetworkFile(const QString &source, const QString &destination, bool move,
-                            const CancellationCheck &canceled);
+QString transferFile(const QString &source, const QString &destination, bool move,
+                     const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
-                         const std::function<void()> &onCancel = {},
-                         const QString &title = QStringLiteral("Network operation"));
+                         const std::function<void()> &onCancel = {});
 
 template <typename Result, typename Work, typename Done>
 QFutureWatcher<Result> *startTask(QWidget *owner, const QString &progressMessage, Work work, Done done,
-                                  std::function<void()> onCancel = {}, std::function<void()> onFinished = {},
-                                  const QString &progressTitle = QStringLiteral("Network operation"))
+                                  std::function<void()> onCancel = {}, std::function<void()> onFinished = {})
 {
     auto *watcher = new QFutureWatcher<Result>(owner);
     if (!progressMessage.isEmpty())
-        showNetworkProgress(owner, watcher, progressMessage, onCancel, progressTitle);
+        showNetworkProgress(owner, watcher, progressMessage, onCancel);
     QObject::connect(watcher, &QFutureWatcher<Result>::finished, owner,
                      [watcher, done = std::move(done), onFinished = std::move(onFinished)] {
         if (onFinished)

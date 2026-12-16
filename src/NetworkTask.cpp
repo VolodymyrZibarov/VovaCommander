@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProgressDialog>
+#ifndef Q_OS_WIN
+#include <QTemporaryFile>
+#endif
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -31,10 +34,10 @@ bool isNetworkPath(const QString &path)
 }
 
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
-                         const std::function<void()> &onCancel, const QString &title)
+                         const std::function<void()> &onCancel)
 {
     auto *dialog = new QProgressDialog(message, QStringLiteral("Cancel"), 0, 0, owner);
-    dialog->setWindowTitle(title);
+    dialog->setWindowTitle(QStringLiteral("Network operation"));
     dialog->setMinimumDuration(1000);
     QTimer::singleShot(1000, dialog, [dialog, watcher] {
         if (watcher->isRunning() && !watcher->isCanceled())
@@ -54,9 +57,11 @@ void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QStr
     QObject::connect(watcher, &QObject::destroyed, dialog, &QProgressDialog::deleteLater);
 }
 
-QString transferNetworkFile(const QString &source, const QString &destination, bool move,
-                            const CancellationCheck &canceled)
+QString transferFile(const QString &source, const QString &destination, bool move,
+                     const CancellationCheck &canceled, const std::function<void(qint64)> &progress)
 {
+    if (canceled())
+        return {};
 #ifdef Q_OS_WIN
     const auto longPath = [](const QString &path) {
         const QString native = QDir::toNativeSeparators(path);
@@ -68,23 +73,54 @@ QString transferNetworkFile(const QString &source, const QString &destination, b
     };
     const QString from = longPath(source);
     const QString to = longPath(destination);
-    const auto callback = [](LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER,
+    struct Callbacks {
+        const CancellationCheck &canceled;
+        const std::function<void(qint64)> &progress;
+    } callbacks{canceled, progress};
+    const auto callback = [](LARGE_INTEGER, LARGE_INTEGER bytes, LARGE_INTEGER, LARGE_INTEGER,
                              DWORD, DWORD, HANDLE, HANDLE, LPVOID data) -> DWORD {
-        return (*static_cast<CancellationCheck *>(data))() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
+        const auto &callbacks = *static_cast<Callbacks *>(data);
+        if (callbacks.canceled())
+            return PROGRESS_CANCEL;
+        callbacks.progress(bytes.QuadPart);
+        return PROGRESS_CONTINUE;
     };
-    CancellationCheck check = canceled;
     const auto sourceName = reinterpret_cast<const wchar_t *>(from.utf16());
     const auto targetName = reinterpret_cast<const wchar_t *>(to.utf16());
-    const BOOL succeeded = move ? MoveFileWithProgressW(sourceName, targetName, callback, &check, MOVEFILE_COPY_ALLOWED)
-                                : CopyFileExW(sourceName, targetName, callback, &check, nullptr, COPY_FILE_FAIL_IF_EXISTS);
+    const BOOL succeeded = move ? MoveFileWithProgressW(sourceName, targetName, callback, &callbacks, MOVEFILE_COPY_ALLOWED)
+                                : CopyFileExW(sourceName, targetName, callback, &callbacks, nullptr, COPY_FILE_FAIL_IF_EXISTS);
     if (!succeeded)
         return QString::fromLocal8Bit(std::system_category().message(static_cast<int>(GetLastError())).c_str());
     if (move && QFileInfo::exists(source))
         return QStringLiteral("The file was copied, but its source could not be removed.");
     return {};
 #else
-    Q_UNUSED(canceled);
     QFile file(source);
-    return (move ? file.rename(destination) : file.copy(destination)) ? QString() : file.errorString();
+    if (!file.open(QIODevice::ReadOnly))
+        return file.errorString();
+    QTemporaryFile output(QFileInfo(destination).absoluteDir().filePath(QStringLiteral(".vovacommander-file-XXXXXX")));
+    if (!output.open() || !output.setPermissions(file.permissions()))
+        return output.errorString();
+    QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+    qint64 copied = 0;
+    while (!canceled()) {
+        const qint64 count = file.read(buffer.data(), buffer.size());
+        if (count < 0)
+            return file.errorString();
+        if (count == 0)
+            break;
+        if (output.write(buffer.constData(), count) != count)
+            return output.errorString();
+        copied += count;
+        progress(copied);
+    }
+    if (canceled())
+        return {};
+    if (!output.flush() || !output.rename(destination))
+        return output.errorString();
+    output.setAutoRemove(false);
+    if (move && !file.remove())
+        return file.errorString();
+    return {};
 #endif
 }

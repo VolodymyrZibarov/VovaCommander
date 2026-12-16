@@ -3,6 +3,7 @@
 #include "CommandLine.h"
 #include "FilePanel.h"
 #include "FilePrograms.h"
+#include "FileTransfer.h"
 #include "NetworkTask.h"
 #include "QuickView.h"
 #include "Terminal.h"
@@ -26,13 +27,9 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
-#include <QTemporaryDir>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-
-#include <algorithm>
-#include <filesystem>
 
 namespace {
 
@@ -58,73 +55,6 @@ bool validName(const QString &name)
 bool entryExists(const QFileInfo &item)
 {
     return item.exists() || item.isSymLink() || item.isJunction();
-}
-
-bool isWithinFolder(const QString &path, const QString &folder)
-{
-#ifdef Q_OS_WIN
-    constexpr auto caseSensitivity = Qt::CaseInsensitive;
-#else
-    constexpr auto caseSensitivity = Qt::CaseSensitive;
-#endif
-    return path.compare(folder, caseSensitivity) == 0
-        || path.startsWith(folder + u'/', caseSensitivity);
-}
-
-QString copyFolderContents(const QFileInfo &folder, const QString &destination, const QString &stagingName,
-                           const CancellationCheck &canceled)
-{
-    std::error_code error;
-    std::filesystem::directory_iterator entry(folder.filesystemAbsoluteFilePath(), error);
-    const std::filesystem::directory_iterator end;
-    for (; !error && entry != end && !canceled(); entry.increment(error)) {
-        const QFileInfo item(entry->path());
-        const QString name = item.fileName();
-        const QString target = QDir(destination).filePath(name);
-        QString failure;
-        if (item.isSymLink() || item.isJunction()) {
-            failure = QStringLiteral("Cannot copy linked item “%1”.").arg(item.filePath());
-        } else if (item.isDir()) {
-            if (name.compare(stagingName, Qt::CaseInsensitive) == 0)
-                return QStringLiteral("A folder cannot be copied into itself.");
-            if (!QDir(destination).mkdir(name))
-                return QStringLiteral("Cannot create a copy of folder “%1”.").arg(item.filePath());
-            failure = copyFolderContents(item, target, stagingName, canceled);
-        } else if (item.isFile()) {
-            const QString copyError = transferNetworkFile(item.absoluteFilePath(), target, false, canceled);
-            if (!copyError.isEmpty())
-                failure = QStringLiteral("%1 — %2").arg(item.filePath(), copyError);
-        } else {
-            failure = QStringLiteral("Cannot copy unsupported item “%1”.").arg(item.filePath());
-        }
-        if (!failure.isEmpty())
-            return failure;
-    }
-    if (error)
-        return QStringLiteral("Cannot read folder “%1” — %2").arg(folder.filePath(), QString::fromLocal8Bit(error.message()));
-    return {};
-}
-
-QString copyFolder(const QFileInfo &folder, QDir destination, const CancellationCheck &canceled)
-{
-    const QString source = folder.canonicalFilePath();
-    if (source.isEmpty())
-        return QStringLiteral("The source folder is no longer available.");
-    if (isWithinFolder(destination.absolutePath(), source))
-        return QStringLiteral("A folder cannot be copied into itself.");
-
-    // Publish the folder only after the entire copy succeeds.
-    QTemporaryDir staging(destination.filePath(QStringLiteral(".vovacommander-copy-XXXXXX")));
-    if (!staging.isValid() || !QDir(staging.path()).mkdir(QStringLiteral("contents")))
-        return QStringLiteral("Cannot create a temporary folder in the destination.");
-
-    const QString stagedFolder = staging.filePath(QStringLiteral("contents"));
-    const QString error = copyFolderContents(QFileInfo(source), stagedFolder, QFileInfo(staging.path()).fileName(), canceled);
-    if (!error.isEmpty() || canceled())
-        return error;
-    if (!destination.rename(stagedFolder, folder.fileName()))
-        return QStringLiteral("Cannot place the copied folder in the destination.");
-    return {};
 }
 
 bool removePermanently(const QString &path, const CancellationCheck &canceled)
@@ -484,8 +414,8 @@ void CommanderWindow::updateActions()
     renameAction_->setEnabled(count == 1);
     viewAction_->setEnabled(singleFile);
     editAction_->setEnabled(singleFile);
-    copyAction_->setEnabled(count > 0);
-    moveAction_->setEnabled(count > 0);
+    copyAction_->setEnabled(count > 0 && !transferInProgress_);
+    moveAction_->setEnabled(count > 0 && !transferInProgress_);
     trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
 
 }
@@ -598,7 +528,7 @@ void CommanderWindow::showShortcuts()
 void CommanderWindow::transferFiles(bool move)
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
-    if (items.isEmpty())
+    if (items.isEmpty() || transferInProgress_)
         return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
@@ -618,64 +548,20 @@ void CommanderWindow::transferFiles(bool move)
         return;
     }
 
-    struct Result {
-        bool validDestination = true;
-        QStringList failures;
-    };
-    const bool network = isNetworkPath(source) || isNetworkPath(destination.absolutePath());
-    const QString message = move ? QStringLiteral("Moving files…") : QStringLiteral("Copying items…");
-    const auto work = [items, source, destination, move, network](const auto &canceled) {
-        Result result;
-        const QString sourcePath = QFileInfo(source).canonicalFilePath();
-        const QString targetPath = QFileInfo(destination.absolutePath()).canonicalFilePath();
-        result.validDestination = !targetPath.isEmpty() && QDir(targetPath).exists() && targetPath != sourcePath;
-        if (!result.validDestination)
-            return result;
-
-        for (QFileInfo item : items) {
-            if (canceled())
-                break;
-            item.refresh();
-            const QString name = item.fileName();
-            const QString target = destination.filePath(name);
-            const bool copyDirectory = !move && item.isDir();
-            if (item.isSymLink() || item.isJunction() || (!item.isFile() && !copyDirectory)) {
-                const QString error = move ? QStringLiteral("Select a regular file to move.")
-                                           : QStringLiteral("Select a regular file or folder to copy.");
-                result.failures.append(QStringLiteral("%1 — %2").arg(name, error));
-            } else if (entryExists(QFileInfo(target))) {
-                result.failures.append(QStringLiteral("%1 — the destination already contains this name.").arg(name));
-            } else if (copyDirectory) {
-                const QString error = copyFolder(item, QDir(targetPath), canceled);
-                if (!error.isEmpty())
-                    result.failures.append(QStringLiteral("%1 — %2").arg(name, error));
-            } else if (network) {
-                const QString error = transferNetworkFile(item.absoluteFilePath(), target, move, canceled);
-                if (!error.isEmpty())
-                    result.failures.append(QStringLiteral("%1 — %2").arg(name, error));
-            } else {
-                QFile file(item.absoluteFilePath());
-                if (!(move ? file.rename(target) : file.copy(target)))
-                    result.failures.append(QStringLiteral("%1 — %2").arg(name, file.errorString()));
-            }
-        }
-        return result;
-    };
-    const auto report = [this, title](const Result &result) {
+    transferInProgress_ = true;
+    updateActions();
+    startFileTransfer(this, items, source, destination.absolutePath(), move,
+                      [this, title](const FileTransferResult &result) {
         if (!result.validDestination) {
             QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
             return;
         }
         reportFailures(this, title, result.failures);
-    };
-    const bool copyingFolders = !move && std::any_of(items.cbegin(), items.cend(), [](const QFileInfo &item) {
-        return item.isDir();
+    }, [this] {
+        transferInProgress_ = false;
+        updateActions();
+        refreshNetworkPanels();
     });
-    if (copyingFolders && !network) {
-        startTask<Result>(this, message, work, report, {}, {}, QStringLiteral("File operation"));
-    } else {
-        runFileTask(this, network, message, work, report, [this] { refreshNetworkPanels(); });
-    }
 }
 
 void CommanderWindow::renameItem(const QFileInfo &item, const QString &name)
