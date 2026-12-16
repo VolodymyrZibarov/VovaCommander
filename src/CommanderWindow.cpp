@@ -137,6 +137,7 @@ CommanderWindow::CommanderWindow()
         connect(panel, &FilePanel::driveRequested, this, [this, panel](const QString &drive) {
             changeDrive(panel, drive);
         });
+        connect(panel, &FilePanel::renameRequested, this, &CommanderWindow::renameItem);
         connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
             setActivePanel(panel);
             commandLine_->typeText(text);
@@ -166,7 +167,7 @@ CommanderWindow::CommanderWindow()
     renameAction_ = new QAction(QStringLiteral("Rename"), this);
     renameAction_->setShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F6));
     addAction(renameAction_);
-    connect(renameAction_, &QAction::triggered, this, &CommanderWindow::renameItem);
+    connect(renameAction_, &QAction::triggered, this, [this] { activePanel_->editItemName(); });
     viewAction_ = addCommand(QStringLiteral("F3 View"), Qt::Key_F3, [this] { openSelectedFile(false); });
     editAction_ = addCommand(QStringLiteral("F4 Edit"), Qt::Key_F4, [this] { openSelectedFile(true); });
     copyAction_ = addCommand(QStringLiteral("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
@@ -589,17 +590,9 @@ void CommanderWindow::transferFiles(bool move)
     }, [this] { refreshNetworkPanels(); });
 }
 
-void CommanderWindow::renameItem()
+void CommanderWindow::renameItem(const QFileInfo &item, const QString &name)
 {
-    const QList<QFileInfo> items = activePanel_->selectedItems();
-    if (items.size() != 1)
-        return;
-
-    const QFileInfo item = items.constFirst();
-    bool accepted = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Rename"), QStringLiteral("New name"),
-                                               QLineEdit::Normal, item.fileName(), &accepted);
-    if (!accepted || name == item.fileName())
+    if (name == item.fileName())
         return;
 
     if (!validName(name)) {

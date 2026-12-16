@@ -26,7 +26,7 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | F5 | Copy selected files to the opposite pane |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files to the opposite pane |
-| Shift+F6 | Rename the selected item |
+| Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. |
 | F7 | Create a folder in the active pane |
 | F8 | Send selected items to the Recycle Bin |
 | Shift+Delete | Permanently delete selected items after confirmation |

@@ -6,6 +6,7 @@
 class FilePanel;
 class QAction;
 class CommandLine;
+class QFileInfo;
 class QStackedWidget;
 class QuickView;
 
@@ -28,7 +29,7 @@ private:
     void toggleQuickView();
     void updateActions();
     void transferFiles(bool move);
-    void renameItem();
+    void renameItem(const QFileInfo &item, const QString &name);
     void openSelectedFile(bool edit);
     void createAndEditFile();
     void copySelectedPaths();

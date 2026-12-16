@@ -38,6 +38,7 @@ public:
     void restoreDirectory(const QString &path);
     void stepHistory(int direction);
     void sortFiles(SortColumn column);
+    void editItemName();
     QString directory() const;
     QString directoryAtCursor() const;
     void refreshNetworkDirectory();
@@ -51,6 +52,7 @@ signals:
     void directoryChanged(const QString &directory);
     void driveRequested(const QString &drive);
     void commandTextEntered(const QString &text);
+    void renameRequested(const QFileInfo &item, const QString &name);
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;

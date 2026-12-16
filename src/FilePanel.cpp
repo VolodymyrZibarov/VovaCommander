@@ -101,7 +101,20 @@ QStringView fileExtension(QStringView name)
 class FileSelectionDelegate final : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    FileSelectionDelegate(FilePanel *panel, QObject *parent)
+        : QStyledItemDelegate(parent), panel_(panel)
+    {
+    }
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override
+    {
+        auto *editor = new QLineEdit(parent);
+        editor->setAccessibleName(QStringLiteral("New item name"));
+        return editor;
+    }
+
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override;
+    void setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &index) const override;
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
@@ -117,6 +130,37 @@ public:
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
     }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::FocusIn) {
+            auto *editor = static_cast<QLineEdit *>(object);
+            const QVariant selectionEnd = editor->property("initialSelectionEnd");
+            if (selectionEnd.isValid()) {
+                // The view selects all text before focusing the editor.
+                editor->setSelection(0, selectionEnd.toInt());
+                editor->setProperty("initialSelectionEnd", {});
+            }
+        }
+        if (event->type() == QEvent::ShortcutOverride) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if ((key->modifiers() & Qt::ControlModifier)
+                && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+                key->accept();
+                return true;
+            }
+        }
+        if (event->type() == QEvent::FocusOut) {
+            if (static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason)
+                emit closeEditor(static_cast<QWidget *>(object), RevertModelCache);
+            return false;
+        }
+        return QStyledItemDelegate::eventFilter(object, event);
+    }
+
+private:
+    FilePanel *panel_;
 };
 
 bool hasParent(const QString &path)
@@ -223,7 +267,11 @@ public:
     {
         auto result = QSortFilterProxyModel::flags(index);
         if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
-            result &= ~Qt::ItemIsSelectable;
+            result &= ~(Qt::ItemIsSelectable | Qt::ItemIsEditable);
+        else if (index.isValid() && index.column() == static_cast<int>(FilePanel::SortColumn::Name))
+            result |= Qt::ItemIsEditable;
+        else
+            result &= ~Qt::ItemIsEditable;
         return result;
     }
 
@@ -324,6 +372,27 @@ private:
     QCollator names_;
 };
 
+void FileSelectionDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
+{
+    auto *line = static_cast<QLineEdit *>(editor);
+    const QString name = index.data().toString();
+    const QFileInfo item = static_cast<const PanelFileModel *>(index.model())->fileInfo(index);
+    const QStringView extension = fileExtension(name);
+    const qsizetype selectionEnd = item.isDir() || item.isJunction() || extension.isEmpty()
+        ? name.size() : name.size() - extension.size() - 1;
+    line->setText(name);
+    line->setProperty("initialSelectionEnd", selectionEnd);
+}
+
+void FileSelectionDelegate::setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &index) const
+{
+    const QFileInfo item = static_cast<const PanelFileModel *>(index.model())->fileInfo(index);
+    const QString name = static_cast<QLineEdit *>(editor)->text();
+    QMetaObject::invokeMethod(panel_, [panel = panel_, item, name] {
+        emit panel->renameRequested(item, name);
+    }, Qt::QueuedConnection);
+}
+
 FilePanel::FilePanel(const QString &name, QWidget *parent)
     : QWidget(parent),
       pathLabel_(new QLabel(this)),
@@ -369,7 +438,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Type"), QStringLiteral("Date Modified")});
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view_->setModel(filteredModel_);
-    view_->setItemDelegate(new FileSelectionDelegate(view_));
+    view_->setItemDelegate(new FileSelectionDelegate(this, view_));
     view_->installEventFilter(this);
     view_->viewport()->installEventFilter(this);
     filterEdit_->installEventFilter(this);
@@ -631,6 +700,22 @@ void FilePanel::closeFilter()
 void FilePanel::focusList()
 {
     view_->setFocus();
+}
+
+void FilePanel::editItemName()
+{
+    auto *selection = view_->selectionModel();
+    const QModelIndexList marked = selection->selectedRows();
+    if (marked.size() > 1)
+        return;
+
+    const QModelIndex index = marked.isEmpty() ? view_->currentIndex().siblingAtColumn(0) : marked.constFirst();
+    if (index.parent() != view_->rootIndex() || !index.flags().testFlag(Qt::ItemIsEditable))
+        return;
+
+    selection->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+    view_->scrollTo(index);
+    view_->edit(index);
 }
 
 void FilePanel::sortFiles(SortColumn column)
