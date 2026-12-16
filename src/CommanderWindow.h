@@ -6,7 +6,6 @@
 class FilePanel;
 class QAction;
 class CommandLine;
-class QLabel;
 class QStackedWidget;
 class QuickView;
 
@@ -46,7 +45,6 @@ private:
     bool quickViewEnabled_ = false;
     QHash<QString, QString> lastDrivePaths_;
     CommandLine *commandLine_;
-    QLabel *selectionSummary_;
     QAction *renameAction_;
     QAction *viewAction_;
     QAction *editAction_;

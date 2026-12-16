@@ -53,6 +53,7 @@ private:
     bool handleSelectionKey(const QKeyEvent *key);
     void queueFolderSize(const QFileInfo &folder);
     void startFolderSize();
+    void updateSelectionSummary();
     void editPath();
     void refreshDriveButtons();
     void updateDriveButtons();
@@ -69,11 +70,11 @@ private:
     QLineEdit *pathEdit_;
     QStackedWidget *pathStack_;
     QLineEdit *filterEdit_;
-    QToolButton *upButton_;
     QHBoxLayout *driveBar_;
     QStringList drives_;
     QList<QToolButton *> driveButtons_;
     QTreeView *view_;
+    QLabel *selectionSummary_;
     QFileSystemModel *model_;
     QStandardItemModel *networkModel_;
     PanelFileModel *filteredModel_;

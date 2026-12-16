@@ -17,9 +17,7 @@
 #include <QFile>
 #include <QInputDialog>
 #include <QKeySequence>
-#include <QLabel>
 #include <QLineEdit>
-#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -27,7 +25,6 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
-#include <QStatusBar>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -92,8 +89,7 @@ CommanderWindow::CommanderWindow()
       leftStack_(new QStackedWidget(this)),
       rightStack_(new QStackedWidget(this)),
       quickView_(new QuickView(this)),
-      commandLine_(new CommandLine(this)),
-      selectionSummary_(new QLabel(this))
+      commandLine_(new CommandLine(this))
 {
     setWindowTitle(QStringLiteral("Vova Commander v%1").arg(QApplication::applicationVersion()));
     resize(1100, 640);
@@ -131,7 +127,13 @@ CommanderWindow::CommanderWindow()
     auto *commands = new QToolBar(QStringLiteral("File commands"), this);
     commands->setMovable(false);
     commands->setFloatable(false);
+    commands->setToolButtonStyle(Qt::ToolButtonTextOnly);
     commands->setContextMenuPolicy(Qt::PreventContextMenu);
+    commands->setStyleSheet(QStringLiteral(
+        "QToolButton { background: palette(button); border: 1px solid palette(mid);"
+        " border-radius: 4px; padding: 3px 8px; margin: 1px 2px; }"
+        "QToolButton:enabled:hover { background: palette(midlight); }"
+        "QToolButton:enabled:pressed { background: palette(mid); }"));
     addToolBar(Qt::BottomToolBarArea, commands);
 
     auto addCommand = [this, commands](const QString &label, QKeyCombination key, auto handler) {
@@ -165,8 +167,6 @@ CommanderWindow::CommanderWindow()
         else
             report(launch([] { return false; }));
     });
-    statusBar()->showMessage(QStringLiteral("Tab switches panes"));
-    statusBar()->addPermanentWidget(selectionSummary_);
     auto *file = menuBar()->addMenu(QStringLiteral("File"));
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
@@ -389,15 +389,6 @@ void CommanderWindow::updateActions()
     moveAction_->setEnabled(count > 0);
     trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
 
-    const QList<QFileInfo> marked = activePanel_->markedItems();
-    qint64 size = 0;
-    for (const QFileInfo &item : marked) {
-        if (item.isFile())
-            size += item.size();
-    }
-    selectionSummary_->setText(marked.isEmpty() ? QString()
-        : QStringLiteral("%1 selected, %2 in files").arg(marked.size()).arg(QLocale().formattedDataSize(size)));
-    selectionSummary_->setVisible(!marked.isEmpty());
 }
 
 void CommanderWindow::openSelectedFile(bool edit)
@@ -557,14 +548,11 @@ void CommanderWindow::transferFiles(bool move)
             }
         }
         return result;
-    }, [this, title, move, count = items.size()](const Result &result) {
+    }, [this, title](const Result &result) {
         if (!result.validDestination) {
             QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
             return;
         }
-        const qsizetype completed = count - result.failures.size();
-        statusBar()->showMessage((move ? QStringLiteral("Files moved: %1")
-                                      : QStringLiteral("Files copied: %1")).arg(completed), 5000);
         reportFailures(this, title, result.failures);
     }, [this] { refreshNetworkPanels(); });
 }
@@ -658,9 +646,7 @@ void CommanderWindow::trashItems()
                 failures.append(QStringLiteral("%1 — %2").arg(item.fileName(), file.errorString()));
         }
         return failures;
-    }, [this, title, count = items.size()](const QStringList &failures) {
-        const qsizetype completed = count - failures.size();
-        statusBar()->showMessage(QStringLiteral("Items moved to the trash: %1").arg(completed), 5000);
+    }, [this, title](const QStringList &failures) {
         reportFailures(this, title, failures);
     }, [this] { refreshNetworkPanels(); });
 }
