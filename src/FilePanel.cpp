@@ -600,11 +600,8 @@ bool FilePanel::handleSelectionKey(const QKeyEvent *key)
 {
     const bool up = key->key() == Qt::Key_Up;
     const bool down = key->key() == Qt::Key_Down;
-    if ((up || down) && key->modifiers() == Qt::ShiftModifier) {
-        pendingCursorName_.clear();
-        return false;
-    }
-    if (key->modifiers() != Qt::NoModifier)
+    const bool markAndMove = (up || down) && key->modifiers() == Qt::ShiftModifier;
+    if (!markAndMove && key->modifiers() != Qt::NoModifier)
         return false;
 
     const bool insert = key->key() == Qt::Key_Insert;
@@ -617,13 +614,18 @@ bool FilePanel::handleSelectionKey(const QKeyEvent *key)
     if (!current.isValid())
         return false;
 
-    const QFileInfo item = currentItem();
-    if ((insert || space) && !item.filePath().isEmpty()) {
-        const bool countFolder = space && (item.isDir() || item.isJunction());
-        selection->select(current, (countFolder ? QItemSelectionModel::Select : QItemSelectionModel::Toggle)
-                                   | QItemSelectionModel::Rows);
-        if (countFolder)
-            queueFolderSize(item);
+    if (markAndMove) {
+        if (current.flags().testFlag(Qt::ItemIsSelectable))
+            selection->select(current, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    } else if (insert || space) {
+        const QFileInfo item = currentItem();
+        if (!item.filePath().isEmpty()) {
+            const bool countFolder = space && (item.isDir() || item.isJunction());
+            selection->select(current, (countFolder ? QItemSelectionModel::Select : QItemSelectionModel::Toggle)
+                                       | QItemSelectionModel::Rows);
+            if (countFolder)
+                queueFolderSize(item);
+        }
     }
     if (insert || up || down) {
         const QModelIndex next = filteredModel_->index(current.row() + (up ? -1 : 1), 0, view_->rootIndex());
