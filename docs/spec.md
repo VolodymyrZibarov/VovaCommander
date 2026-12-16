@@ -86,7 +86,7 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
-Copy and move skip unsupported entries and report failures. When destination files overlap, choose Overwrite, Skip, Rename incoming, Rename destination, or Abort. A multi-file operation offers Overwrite all and Skip all, and the auto-rename choices apply to the remaining conflicts. Auto-rename adds a numbered suffix before the extension and preserves both files. Copying into an existing folder merges its contents and prompts only for overlapping files. Move and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
+When destination files overlap, choose Overwrite, Skip, Rename incoming, Rename destination, or Abort. A multi-file operation offers Overwrite all and Skip all, and the auto-rename choices apply to the remaining conflicts. Auto-rename adds a numbered suffix before the extension and preserves both files. Copying into an existing folder merges its contents and prompts only for overlapping files. Move and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
 The conflict dialog initially focuses Overwrite for one file and Overwrite all for a batch. Arrow keys move focus to the adjacent button in the indicated direction and stop at the edges. The shortcuts are Y for Overwrite, N for Skip, L for Overwrite all, E for Skip all, R for Rename incoming, D for Rename destination, and A or Escape for Abort.
 
@@ -98,7 +98,13 @@ Moves plan the tree, including empty folders, then resolve conflicts one file at
 
 Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Unsupported and skipped items are excluded from the totals. All copies and moves show the dialog after one second if still running, including during planning. Direct renames count toward logical progress. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
 
-A new copied folder appears under its final name after the full tree succeeds. Files copied into an existing folder appear as they finish. Overlapping source and destination trees in either direction and linked source entries prevent that folder transfer. Files are staged before publication so cancellation discards incomplete data.
+A new copied folder appears under its final name after processing the tree, excluding skipped entries. Files copied into an existing folder appear as they finish. Overlapping source and destination trees in either direction are rejected. Files are staged before publication so cancellation discards incomplete data.
+
+On Linux the first symbolic link prompts once per copy. Copy as links (default) preserves the stored target path. Follow links copies target contents under the link name, including external targets. Broken links, ancestor cycles and overlapping target folders raise errors when followed. Abort stops planning. Moves preserve links and deletion removes the link itself. Windows transfers still reject links and junctions.
+
+Copy, move and deletion errors show the path and reason. Skip continues, Skip all suppresses further error prompts for that operation, and Abort stops the operation. Error decisions are independent of name conflicts. Skipping a failed directory skips its subtree. Permanent deletion keeps parents of skipped children. Trash skips the entire containing selection item if planning was incomplete.
+
+The final dialog counts encountered failures, excluding intentional conflict skips and items never attempted after Abort. It lists the first ten paths and reasons. More than ten adds an ellipsis and Show all, which writes the full UTF-8 report to a temporary .txt file and opens it with the configured editor. Reports are removed on application exit. The next queued job waits for the summary to close.
 
 **Options → Settings** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
@@ -135,6 +141,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Qt 6.10.3 Release on XCB passed all 22 Qt Test cases with a temporary test-only D-Bus machine ID. Fixtures covered preserving relative and broken links, following file and folder links, rejecting cycles, aborting link handling, moving and deleting an external directory link, nested copy and move failures, deletion errors, Skip, Skip all and Abort. Verified the first ten entries and the full 12-entry UTF-8 report with a stand-in editor. Inspected default and resized prompt and summary captures under build/search. Windows, cross-volume moves, live trash failures and a desktop editor remain unverified for this change.
 
 F7 and Shift+F4 dialog tests cover a folder, a filename with multiple dots, the parent row and no current item. Qt 6.10.3 XCB checks include selection, replacement typing and cancellation. Captures are in build/search. Windows verification is pending.
 

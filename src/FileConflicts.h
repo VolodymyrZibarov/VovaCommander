@@ -6,7 +6,7 @@
 
 #include <optional>
 
-enum class FileConflictAction { KeepName, Overwrite, Skip, RenameIncoming, RenameExisting, Abort };
+enum class FileConflictAction { KeepName, Overwrite, Skip, RenameIncoming, RenameExisting, Abort, FollowLinks, CopyLinks };
 
 struct FileTarget
 {
@@ -18,13 +18,20 @@ struct FileTarget
 class FileConflicts
 {
 public:
-    explicit FileConflicts(QWidget *owner);
+    FileConflicts(QWidget *owner, const QString &failureTitle);
+    void fail(const QString &path, const QString &reason, const CancellationCheck &canceled);
+    bool followLinks(const QString &path, const CancellationCheck &canceled);
+    const QStringList &failures() const { return failures_; }
     FileTarget resolve(const QString &source, const QString &destination, bool batch, const CancellationCheck &canceled);
     bool aborted() const { return aborted_; }
 
 private:
     QPointer<QWidget> owner_;
     std::optional<FileConflictAction> remembered_;
+    QString failureTitle_;
+    QStringList failures_;
+    bool skipErrors_ = false;
+    std::optional<bool> followLinks_;
     bool aborted_ = false;
 };
 

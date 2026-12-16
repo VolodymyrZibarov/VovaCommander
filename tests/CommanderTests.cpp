@@ -17,6 +17,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
+#include <QPlainTextEdit>
+#include <QTemporaryFile>
+#include <filesystem>
 #include <QMenuBar>
 #include <QDir>
 #include <QFile>
@@ -40,6 +43,27 @@ class CommanderTests : public QObject
         const auto path = qEnvironmentVariable("COMMANDER_CAPTURE_DIR");
         if (!path.isEmpty())
             widget->grab().save(QDir(path).filePath(name + ".png"));
+    }
+
+    static void answerOperation(QTimer &timer, QStringList &answers)
+    {
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&answers] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || answers.isEmpty())
+                return;
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (!button->text().startsWith(answers.first() + " ("))
+                    continue;
+                const QString name = dialog->windowTitle().startsWith("Follow") ? "links" : "operation-error";
+                capture(dialog, name);
+                dialog->resize(430, 210);
+                capture(dialog, name + "-small");
+                answers.removeFirst();
+                button->click();
+                return;
+            }
+        });
+        timer.start(15);
     }
 
 private slots:
@@ -465,6 +489,167 @@ private slots:
         userSettings().clear();
     }
 
+#ifdef Q_OS_LINUX
+    void symbolicLinks()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("tree/data"));
+        QVERIFY(root.mkdir("out"));
+        QFile file(root.filePath("tree/data/file"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("hello"), 5);
+        file.close();
+        const auto link = [&](const char *target, const char *name) {
+            std::error_code ec;
+            std::filesystem::create_symlink(target, QFileInfo(root.filePath(name)).filesystemFilePath(), ec);
+            return !ec;
+        };
+        QVERIFY(link("data/file", "tree/alias"));
+        QVERIFY(link("data", "tree/folder"));
+        QVERIFY(link(".", "tree/loop"));
+        QVERIFY(link("missing", "tree/broken"));
+        QWidget owner;
+        QStringList answers{"Copy as links"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        FileTransferResult result;
+        bool done = false;
+        auto copy = [&](const QString &name) {
+            done = false;
+            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), name, false,
+                              [&](const auto &r) { result = r; }, [&] { done = true; });
+        };
+        copy("preserved");
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QVERIFY(result.failures.isEmpty());
+        QVERIFY(QFileInfo(root.filePath("out/preserved/broken")).isSymLink());
+        QCOMPARE(QFileInfo(root.filePath("out/preserved/alias")).readSymLink(), QString("data/file"));
+        QVERIFY(QFileInfo(root.filePath("out/preserved/folder")).isSymLink());
+
+        answers = {"Follow links", "Skip all"};
+        copy("followed");
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(result.failures.size(), 2);
+        QVERIFY(!QFileInfo(root.filePath("out/followed/folder")).isSymLink());
+        QVERIFY(!QFileInfo(root.filePath("out/followed/alias")).isSymLink());
+        QCOMPARE(QFileInfo(root.filePath("out/followed/alias")).size(), 5);
+        QCOMPARE(QFileInfo(root.filePath("out/followed/folder/file")).size(), 5);
+        QVERIFY(!root.exists("out/followed/loop"));
+        answers = {"Abort"};
+        copy("aborted");
+        QTRY_VERIFY(done);
+        QVERIFY(!root.exists("out/aborted"));
+
+        // Moving and deleting links must leave their external targets intact.
+        QVERIFY(link(root.filePath("tree/data").toUtf8().constData(), "out/external"));
+        done = false;
+        startFileTransfer(&owner, {QFileInfo(root.filePath("out/external"))}, root.filePath("out"), root.path(),
+                          {}, true, [&](const auto &r) { result = r; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(result.failures.isEmpty());
+        QVERIFY(QFileInfo(root.filePath("external")).isSymLink());
+        QVERIFY(!QFileInfo(root.filePath("out/external")).isSymLink());
+        done = false;
+        startFileRemoval(&owner, {QFileInfo(root.filePath("external"))}, true,
+                         [&](const auto &errors) { result.failures = errors; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(result.failures.isEmpty());
+        QVERIFY(!QFileInfo(root.filePath("external")).isSymLink());
+        QCOMPARE(QFileInfo(root.filePath("tree/data/file")).size(), 5);
+    }
+#endif
+
+    void operationErrors()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("out/tree/conflict"));
+        QVERIFY(root.mkdir("tree"));
+        for (const auto &name : {"tree/conflict", "tree/ok"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QWidget owner;
+        QStringList answers{"Skip"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        QStringList failures;
+        bool done = false;
+        for (bool move : {false, true}) {
+            done = false;
+            answers = {"Skip"};
+            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), {}, move,
+                              [&](const auto &r) { failures = r.failures; }, [&] { done = true; });
+            QTRY_VERIFY(done);
+            QCOMPARE(failures.size(), 1);
+            QVERIFY(failures.first().contains("conflict"));
+            QVERIFY(root.exists("tree/conflict"));
+            QVERIFY(root.exists("out/tree/ok"));
+            QCOMPARE(root.exists("tree/ok"), !move);
+            QVERIFY(root.remove("out/tree/ok"));
+        }
+        QList<QFileInfo> items;
+        for (int i = 0; i < 12; ++i)
+            items.append(QFileInfo(root.filePath(QString::number(i))));
+        items.append(QFileInfo(root.filePath("tree")));
+        for (bool abort : {true, false}) {
+            done = false;
+            answers = abort ? QStringList{"Abort"} : QStringList{"Skip", "Skip all"};
+            startFileRemoval(&owner, items, true, [&](const auto &r) { failures = r; }, [&] { done = true; });
+            QTRY_VERIFY(done);
+            QVERIFY(answers.isEmpty());
+            QCOMPARE(failures.size(), abort ? 1 : 12);
+            QCOMPARE(root.exists("tree"), abort);
+        }
+    }
+
+    void failureSummary()
+    {
+        QStringList failures;
+        for (int i = 1; i <= 12; ++i)
+            failures.append(QString("folder/item-%1 — Permission denied").arg(i));
+        QWidget owner;
+        bool checked = false;
+        QTimer::singleShot(0, &owner, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto *preview = dialog->findChild<QPlainTextEdit *>();
+            QVERIFY(preview);
+            QCOMPARE(preview->toPlainText(), failures.mid(0, 10).join('\n') + "\n...");
+            capture(dialog, "failure-summary");
+            dialog->resize(520, 240);
+            capture(dialog, "failure-summary-small");
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (button->text() != "Show all")
+                    continue;
+#ifdef Q_OS_LINUX
+                const auto editor = userSettings().value("programs/editor");
+                userSettings().setValue("programs/editor", "/bin/true");
+                button->click();
+                userSettings().setValue("programs/editor", editor);
+                for (auto *report : qApp->findChildren<QTemporaryFile *>()) {
+                    if (!report->fileName().endsWith(".txt"))
+                        continue;
+                    QFile file(report->fileName());
+                    QVERIFY(file.open(QIODevice::ReadOnly));
+                    QCOMPARE(QString::fromUtf8(file.readAll()), failures.join('\n') + "\n");
+                    checked = true;
+                }
+#else
+                checked = true;
+#endif
+            }
+        });
+        reportFailures(&owner, "Copy items", "copied", failures);
+        QVERIFY(checked);
+    }
+
     void moveTree()
     {
         QTemporaryDir temp;
@@ -482,6 +667,9 @@ private slots:
         bool done = false;
         FileTransferResult result;
         auto report = [&](const auto &r) { result = r; done = true; };
+        QStringList answers{"Skip"};
+        QTimer timer;
+        answerOperation(timer, answers);
         startFileTransfer(&owner, items, source, root.path(), "source", false, report, [] {});
         QTRY_VERIFY(done);
         QVERIFY(!result.failures.isEmpty());

@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QSet>
 
 #include <algorithm>
 #include <filesystem>
@@ -16,8 +17,10 @@ namespace {
 struct Entry
 {
     QString relativePath;
+    QString source;
     qint64 size = 0;
     bool directory = false;
+    bool link = false;
 };
 
 struct TransferItem
@@ -86,66 +89,78 @@ bool isWithinFolder(const QFileInfo &source, const QFileInfo &destination, const
     return false;
 }
 
-QString collectFolder(const QDir &root, const QFileInfo &folder, QList<Entry> &entries,
-                      const CancellationCheck &canceled)
+QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan, const QFileInfo &output,
+                     bool move, QSet<QString> &ancestors, TransferContext &context)
 {
-    if (canceled())
+    const bool root = relative.isEmpty();
+    const QString name = root ? plan.name : relative;
+    const bool linked = item.isSymLink() || item.isJunction();
+    if (linked) {
+#ifdef Q_OS_LINUX
+        if (move || !context.conflicts.followLinks(item.filePath(), context.canceled)) {
+            plan.entries.append({name, item.absoluteFilePath(), 0, false, true});
+            return {};
+        }
+        const QString resolved = item.canonicalFilePath();
+        if (resolved.isEmpty())
+            return QStringLiteral("The symbolic link is broken, inaccessible or cyclic.");
+        item = QFileInfo(resolved);
+#else
+        return QStringLiteral("Cannot transfer a linked item.");
+#endif
+    }
+    if (item.isFile()) {
+        plan.entries.append({name, item.absoluteFilePath(), item.size()});
         return {};
+    }
+    if (!item.isDir())
+        return item.exists() ? QStringLiteral("Unsupported file type.") : QStringLiteral("The item is no longer available.");
+
+    const QString path = item.canonicalFilePath();
+    if (path.isEmpty())
+        return QStringLiteral("The source folder is no longer available.");
+    if (ancestors.contains(path))
+        return QStringLiteral("Following this link would create a folder cycle.");
+    const QFileInfo folder(path);
+    // Only roots and followed links can introduce a new tree.
+    if (root || linked) {
+        if (isWithinFolder(folder, QFileInfo(output.absolutePath()), context.canceled)
+            || (output.isDir() && (isWithinFolder(folder, output, context.canceled)
+                                   || isWithinFolder(output, folder, context.canceled))))
+            return QStringLiteral("Source and destination folders cannot overlap.");
+    }
+
     std::error_code error;
     std::filesystem::directory_iterator entry(folder.filesystemAbsoluteFilePath(), error);
-    const std::filesystem::directory_iterator end;
-    for (; !error && entry != end && !canceled(); entry.increment(error)) {
-        const QFileInfo item(entry->path());
-        const QString relativePath = root.relativeFilePath(item.absoluteFilePath());
-        if (item.isSymLink() || item.isJunction())
-            return QStringLiteral("Cannot copy linked item “%1”.").arg(item.filePath());
-        if (item.isDir()) {
-            entries.append({relativePath, 0, true});
-            const QString failure = collectFolder(root, item, entries, canceled);
-            if (!failure.isEmpty())
-                return failure;
-        } else if (item.isFile()) {
-            entries.append({relativePath, item.size(), false});
-        } else {
-            return QStringLiteral("Cannot copy unsupported item “%1”.").arg(item.filePath());
-        }
-    }
     if (error)
-        return QStringLiteral("Cannot read folder “%1” — %2").arg(folder.filePath(), QString::fromLocal8Bit(error.message()));
+        return QStringLiteral("Cannot read folder: %1").arg(QString::fromLocal8Bit(error.message()));
+    if (root) {
+        plan.source = path;
+        plan.directory = true;
+    } else {
+        plan.entries.append({relative, path, 0, true});
+    }
+    ancestors.insert(path);
+    const std::filesystem::directory_iterator end;
+    for (; !error && entry != end && !context.canceled(); entry.increment(error)) {
+        const QFileInfo child(entry->path());
+        const QString childPath = root ? child.fileName() : relative + u'/' + child.fileName();
+        const QString reason = collectEntry(child, childPath, plan, output, move, ancestors, context);
+        if (!reason.isEmpty())
+            context.conflicts.fail(child.absoluteFilePath(), reason, context.canceled);
+    }
+    ancestors.remove(path);
+    if (error)
+        context.conflicts.fail(path, QStringLiteral("Cannot finish reading folder: %1").arg(QString::fromLocal8Bit(error.message())), context.canceled);
     return {};
 }
 
-QString collectItem(QFileInfo item, const QDir &destination, const QString &targetName, TransferItem &plan,
-                    const CancellationCheck &canceled)
-{
-    item.refresh();
-    plan.name = item.fileName();
-    plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
-    if (item.isSymLink() || item.isJunction() || (!item.isFile() && !item.isDir())) {
-        return QStringLiteral("Select a regular file or folder to copy.");
-    }
-    plan.directory = item.isDir();
-    plan.source = item.absoluteFilePath();
-    if (!plan.directory) {
-        plan.entries.append({plan.name, item.size(), false});
-        return {};
-    }
-    plan.source = item.canonicalFilePath();
-    if (plan.source.isEmpty())
-        return QStringLiteral("The source folder is no longer available.");
-    const QFileInfo root(plan.source);
-    const QFileInfo output(destination.filePath(plan.destinationName));
-    if (isWithinFolder(root, QFileInfo(destination.absolutePath()), canceled)
-        || (output.isDir() && (isWithinFolder(root, output, canceled) || isWithinFolder(output, root, canceled))))
-        return QStringLiteral("Source and destination folders cannot overlap.");
-    return collectFolder(QDir(plan.source), root, plan.entries, canceled);
-}
-
-QString copyToTarget(const QString &source, const FileTarget &target, bool move, const CancellationCheck &canceled,
+QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, const CancellationCheck &canceled,
                      const std::function<void(qint64)> &progress)
 {
     if (canceled())
         return {};
+    const QString &source = entry.source;
     if (move) {
         const RenameAttempt direct = placeByRename(source, target);
         if (direct.status == RenameStatus::Renamed)
@@ -157,24 +172,37 @@ QString copyToTarget(const QString &source, const FileTarget &target, bool move,
     // Only expose complete files. Once published, finish the move before honoring Cancel.
     QTemporaryDir stage(QFileInfo(target.path).absoluteDir().filePath(QStringLiteral(".vovacommander-copy-XXXXXX")));
     if (!stage.isValid())
-        return QStringLiteral("Cannot create a temporary folder in the destination.");
+        return QStringLiteral("Cannot stage the file in the destination. %1").arg(stage.errorString());
     const QString stagedFile = stage.filePath(QStringLiteral("contents"));
-    const QString error = transferFile(source, stagedFile, canceled, progress);
+    QString error;
+    if (entry.link) {
+        std::error_code ec;
+        std::filesystem::copy_symlink(QFileInfo(source).filesystemFilePath(), QFileInfo(stagedFile).filesystemFilePath(), ec);
+        if (ec)
+            return QString::fromLocal8Bit(ec.message());
+    } else {
+        error = transferFile(source, stagedFile, canceled, progress);
+    }
     if (!error.isEmpty() || canceled())
         return error;
     const RenameAttempt published = placeByRename(stagedFile, target);
     if (published.status != RenameStatus::Renamed)
         return QStringLiteral("Cannot place the copied file in the destination. %1").arg(published.error);
-    if (move && !QFile::remove(source))
-        return QStringLiteral("The file was copied, but its source could not be removed.");
+    if (move) {
+        QFile original(source);
+        if (!original.remove())
+            return QStringLiteral("Copied, but could not remove the source. %1").arg(original.errorString());
+    }
     return {};
 }
 
-QString transferEntry(const Entry &entry, const QString &source, const QString &destination, bool move,
+QString transferEntry(const Entry &entry, const QString &destination, bool move,
                       TransferContext &context)
 {
+    const QString &source = entry.source;
     const QFileInfo item(source);
-    if (!item.isFile() || item.isSymLink() || item.isJunction() || item.size() != entry.size)
+    if (entry.link != item.isSymLink() || item.isJunction()
+        || (!entry.link && (!item.isFile() || item.size() != entry.size)))
         return QStringLiteral("The file changed after the transfer was planned.");
 
     const FileTarget target = context.conflicts.resolve(source, destination, context.batch, context.canceled);
@@ -195,7 +223,7 @@ QString transferEntry(const Entry &entry, const QString &source, const QString &
         state.fileBytes = 0;
         state.fileFinished = false;
     });
-    const QString error = copyToTarget(source, target, move, context.canceled, [&](qint64 bytes) {
+    const QString error = copyToTarget(entry, target, move, context.canceled, [&](qint64 bytes) {
         context.progress.update([&](Progress &state) {
             state.fileBytes = qBound<qint64>(0, bytes, entry.size);
             state.transferredBytes += qMax<qint64>(0, bytes - lastReported);
@@ -220,7 +248,7 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
 {
     const QString target = destination.filePath(item.destinationName);
     if (!item.directory)
-        return transferEntry(item.entries.constFirst(), item.source, target, move, context);
+        return transferEntry(item.entries.constFirst(), target, move, context);
 
     const QFileInfo root(item.source);
     if (!isRegularDirectory(root))
@@ -247,57 +275,61 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
         output = QDir(staging->filePath(QStringLiteral("contents")));
     }
 
-    const QDir source(item.source);
     const Progress before = context.progress.snapshot();
     const QDir outputRoot(output.canonicalPath());
-    QString error;
+    QString skippedFolder;
+    QSet<QString> createdFolders;
     for (const Entry &entry : item.entries) {
         if (context.canceled())
             break;
+        if (!skippedFolder.isEmpty() && entry.relativePath.startsWith(skippedFolder))
+            continue;
+        skippedFolder.clear();
         const QString outputPath = output.filePath(entry.relativePath);
         const QString parentPath = QFileInfo(outputPath).absoluteDir().canonicalPath();
         const QString relativeParent = outputRoot.relativeFilePath(parentPath);
+        QString reason;
         if (parentPath.isEmpty() || relativeParent == QStringLiteral("..")
             || relativeParent.startsWith(QStringLiteral("../")) || QDir::isAbsolutePath(relativeParent)) {
-            error = QStringLiteral("The destination folder changed during the copy.");
-            break;
-        }
-        if (entry.directory) {
-            const QFileInfo folder(source.filePath(entry.relativePath));
-            if (!isRegularDirectory(folder))
-                error = QStringLiteral("Folder “%1” changed after the transfer was planned.").arg(entry.relativePath);
+            reason = QStringLiteral("The destination folder changed during the transfer.");
+        } else if (entry.directory) {
+            if (!isRegularDirectory(QFileInfo(entry.source)))
+                reason = QStringLiteral("The source folder changed after the transfer was planned.");
             else if (!isRegularDirectory(QFileInfo(outputPath)) && !output.mkdir(entry.relativePath))
-                error = QStringLiteral("Cannot create a copy of folder “%1”.").arg(entry.relativePath);
+                reason = QStringLiteral("Cannot create destination folder “%1”.").arg(QDir(target).filePath(entry.relativePath));
+            else if (move)
+                createdFolders.insert(entry.source);
         } else {
-            error = transferEntry(entry, source.filePath(entry.relativePath), outputPath, move, context);
-            if (!error.isEmpty())
-                error = QStringLiteral("%1 — %2").arg(entry.relativePath, error);
+            reason = transferEntry(entry, outputPath, move, context);
         }
-        if (!error.isEmpty())
-            break;
+        if (!reason.isEmpty()) {
+            context.conflicts.fail(QDir(item.source).filePath(entry.relativePath), reason, context.canceled);
+            if (entry.directory)
+                skippedFolder = entry.relativePath + u'/';
+        }
     }
-    // Only prune empty source directories. Skipped files keep their parents.
+    // Only prune folders with a destination. Skipped children keep their parents.
     if (move && !context.canceled()) {
         const auto prune = [&](const QString &path) {
             std::error_code ec;
             if (std::filesystem::is_empty(QFileInfo(path).filesystemAbsoluteFilePath(), ec)
-                && !QDir().rmdir(path) && error.isEmpty())
-                error = QStringLiteral("Cannot remove empty source folder %1.").arg(path);
-            if (ec && error.isEmpty())
-                error = QStringLiteral("Cannot inspect source folder %1.").arg(path);
+                && !QDir().rmdir(path))
+                context.conflicts.fail(path, QStringLiteral("Cannot remove empty source folder."), context.canceled);
+            else if (ec)
+                context.conflicts.fail(path, QString::fromLocal8Bit(ec.message()), context.canceled);
         };
-        if (error.isEmpty()) {
-            for (auto it = item.entries.crbegin(); it != item.entries.crend() && !context.canceled(); ++it)
-                if (it->directory)
-                    prune(source.filePath(it->relativePath));
-            if (!context.canceled())
-                prune(item.source);
-        }
+        for (auto it = item.entries.crbegin(); it != item.entries.crend() && !context.canceled(); ++it)
+            if (it->directory && createdFolders.contains(it->source))
+                prune(it->source);
+        if (!context.canceled())
+            prune(item.source);
     }
+    QString error;
     if (staging) {
-        if (error.isEmpty() && !context.canceled()
-            && tryDirectRename(output.absolutePath(), target).status != RenameStatus::Renamed) {
-            error = QStringLiteral("Cannot place the copied folder in the destination.");
+        if (!context.canceled()) {
+            const auto published = tryDirectRename(output.absolutePath(), target);
+            if (published.status != RenameStatus::Renamed)
+                error = QStringLiteral("Cannot place the copied folder in the destination. %1").arg(published.error);
         }
         if (!error.isEmpty() || context.canceled()) {
             context.progress.update([&](Progress &state) {
@@ -327,13 +359,21 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     QList<TransferItem> plans;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
-    for (const QFileInfo &item : items) {
-        if (canceled())
-            return result;
+    const CancellationCheck stop = [&] { return canceled() || conflicts.aborted(); };
+    TransferContext context{progress, conflicts, stop};
+    for (QFileInfo item : items) {
+        if (stop())
+            break;
+        item.refresh();
         TransferItem plan;
-        const QString error = collectItem(item, target, targetName, plan, canceled);
+        plan.name = item.fileName();
+        plan.source = item.absoluteFilePath();
+        plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
+        QSet<QString> ancestors;
+        const QString error = collectEntry(item, {}, plan, QFileInfo(target.filePath(plan.destinationName)),
+                                           move, ancestors, context);
         if (!error.isEmpty()) {
-            result.failures.append(QStringLiteral("%1 — %2").arg(plan.name, error));
+            conflicts.fail(plan.source, error, stop);
             continue;
         }
         for (const Entry &entry : std::as_const(plan.entries)) {
@@ -349,15 +389,15 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         state.totalBytes = totalBytes;
         state.preparing = false;
     });
-    const CancellationCheck stop = [&] { return canceled() || conflicts.aborted(); };
-    TransferContext context{progress, conflicts, stop, totalFiles > 1};
+    context.batch = totalFiles > 1;
     for (const TransferItem &plan : std::as_const(plans)) {
         if (stop())
             break;
         const QString error = transferItem(plan, target, move, context);
         if (!error.isEmpty())
-            result.failures.append(QStringLiteral("%1 — %2").arg(plan.name, error));
+            conflicts.fail(plan.source, error, stop);
     }
+    result.failures = conflicts.failures();
     return result;
 }
 

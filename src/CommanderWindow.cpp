@@ -15,6 +15,9 @@
 #include "Terminal.h"
 #include "UserSettings.h"
 #include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QPlainTextEdit>
+#include <QLabel>
 
 #include <QAction>
 #include <QApplication>
@@ -60,20 +63,61 @@ QString driveRoot(const QString &path)
 #endif
 }
 
-void reportFailures(QWidget *parent, const QString &title, const QStringList &failures)
+void openFailureReport(QWidget *parent, const QStringList &failures)
+{
+    // Keep the file available to a detached editor until application exit.
+    auto *file = new QTemporaryFile(QDir::temp().filePath(QStringLiteral("VovaCommander-XXXXXX.txt")), qApp);
+    if (file->open()) {
+        bool complete = true;
+        for (const QString &failure : failures) {
+            const QByteArray line = failure.toUtf8() + '\n';
+            if (file->write(line) != line.size()) {
+                complete = false;
+                break;
+            }
+        }
+        if (complete && file->flush()) {
+            const QString path = file->fileName();
+            file->close();
+            if (!FilePrograms::open(QFileInfo(path), FilePrograms::Mode::Edit))
+                QMessageBox::warning(parent, QStringLiteral("Show all"), QStringLiteral("Cannot open the report in the editor. Saved at %1").arg(path));
+            return;
+        }
+    }
+    QMessageBox::warning(parent, QStringLiteral("Show all"), file->errorString());
+    delete file;
+}
+
+}
+
+void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures)
 {
     if (failures.isEmpty())
         return;
 
-    QMessageBox dialog(QMessageBox::Warning, title,
-                       QStringLiteral("Items that could not be processed: %1").arg(failures.size()),
-                       QMessageBox::Ok, parent);
-    dialog.setInformativeText(failures.constFirst());
-    if (failures.size() > 1)
-        dialog.setDetailedText(failures.join(u'\n'));
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    auto *layout = new QVBoxLayout(&dialog);
+    const QString heading = failures.size() == 1 ? QStringLiteral("1 item was not %1.").arg(verb)
+        : QStringLiteral("%1 items were not %2.").arg(failures.size()).arg(verb);
+    layout->addWidget(new QLabel(heading));
+    auto *preview = new QPlainTextEdit;
+    preview->setReadOnly(true);
+    preview->setLineWrapMode(QPlainTextEdit::NoWrap);
+    QStringList lines = failures.mid(0, 10);
+    if (failures.size() > 10)
+        lines.append(QStringLiteral("..."));
+    preview->setPlainText(lines.join(u'\n'));
+    layout->addWidget(preview);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    if (failures.size() > 10) {
+        auto *show = buttons->addButton(QStringLiteral("Show all"), QDialogButtonBox::ActionRole);
+        QObject::connect(show, &QPushButton::clicked, &dialog, [&] { openFailureReport(&dialog, failures); });
+    }
+    dialog.resize(760, 110 + int(lines.size()) * preview->fontMetrics().lineSpacing());
     dialog.exec();
-}
-
 }
 
 CommanderWindow::CommanderWindow()
@@ -690,7 +734,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                     : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
                 return;
             }
-            reportFailures(this, title, result.failures);
+            reportFailures(this, title, move ? QStringLiteral("moved") : QStringLiteral("copied"), result.failures);
         }, [this, done, stage] {
             updateActions();
             refreshNetworkPanels();
@@ -788,7 +832,7 @@ void CommanderWindow::deleteItems(bool permanently)
 
     operations_->submit(queued, [=](auto state, auto done) {
         startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
-            reportFailures(this, title, failures);
+            reportFailures(this, title, QStringLiteral("deleted"), failures);
         }, [this, done] {
             updateActions();
             refreshNetworkPanels();

@@ -17,6 +17,8 @@ struct FileTransferResult
     QStringList failures;
 };
 
+void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures);
+
 void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move,
                        std::function<void(const FileTransferResult &)> report,

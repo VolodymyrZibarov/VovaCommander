@@ -28,6 +28,12 @@ Comparison is read-only. LF and CRLF are equivalent, but a missing final newline
 
 Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
 
+### Symbolic links and file errors
+
+On Linux, the first symbolic link in a copy prompts for the whole operation. **Copy as links** preserves the original link text, including relative and broken links. **Follow links** copies the target files and folders under the link names, even outside the selected tree. **Abort** stops the copy. Moves and deletions act on links themselves.
+
+If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. The summary shows the failure count and the first ten paths and reasons. For longer lists, **Show all** opens a temporary text report in the configured editor. Save a copy before exiting VovaCommander if you need to keep it.
+
 ### File operation queue
 
 Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.

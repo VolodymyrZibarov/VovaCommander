@@ -175,14 +175,15 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
                 QThread::msleep(40);
             return canceled();
         });
-    }, std::move(report), {}, [owner, dialog, finished = std::move(finished)] {
+    }, std::move(report), {}, [owner, dialog] {
         const bool wasActive = dialog->isActiveWindow();
         dialog->done(QDialog::Accepted);
         if (wasActive)
             owner->activateWindow();
         dialog->deleteLater();
-        finished();
     });
+    // Start the next queued job only after the result dialog has closed.
+    QObject::connect(watcher, &QFutureWatcherBase::finished, owner, std::move(finished));
     state->cancel = [dialog] { dialog->reject(); };
     dialog->cancellationRequested = [watcher] { watcher->cancel(); };
     QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
@@ -217,7 +218,7 @@ void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
                        std::function<void(const FileTransferResult &)> report, std::function<void()> finished,
                             std::shared_ptr<OperationState> state)
 {
-    auto conflicts = std::make_shared<FileConflicts>(owner);
+    auto conflicts = std::make_shared<FileConflicts>(owner, move ? QStringLiteral("Move failed") : QStringLiteral("Copy failed"));
     startMeasuredOperation<FileTransferResult>(
         owner, true, move ? QStringLiteral("Moving items") : QStringLiteral("Copying items"),
         move ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"),
@@ -230,11 +231,12 @@ void startFileRemoval(QWidget *owner, const QList<QFileInfo> &items, bool perman
                       std::function<void(const QStringList &)> report, std::function<void()> finished,
                             std::shared_ptr<OperationState> state)
 {
+    auto conflicts = std::make_shared<FileConflicts>(owner, QStringLiteral("Delete failed"));
     startMeasuredOperation<QStringList>(
         owner, isNetworkPath(items.constFirst().absoluteFilePath()),
         permanently ? QStringLiteral("Deleting items") : QStringLiteral("Moving items to the Recycle Bin"),
         permanently ? QStringLiteral("Files deleted: %1 / %2") : QStringLiteral("Files sent to trash: %1 / %2"),
-        [items, permanently](TransferProgress &progress, const CancellationCheck &canceled) {
-            return runRemoval(items, permanently, progress, canceled);
+        [items, permanently, conflicts](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runRemoval(items, permanently, progress, *conflicts, canceled);
         }, std::move(report), std::move(finished), std::move(state));
 }

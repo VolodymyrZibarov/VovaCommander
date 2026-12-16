@@ -50,6 +50,6 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
                                TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled);
 
 QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, TransferProgress &progress,
-                       const CancellationCheck &canceled);
+                       FileConflicts &conflicts, const CancellationCheck &canceled);
 
 } // namespace FileOperations

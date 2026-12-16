@@ -100,7 +100,9 @@ private:
     QHash<int, QPushButton *> shortcuts_;
 };
 
-void showConflict(QWidget *owner, const QString &source, const QString &destination, bool batch,
+using ConfigureDialog = std::function<QPushButton *(ConflictDialog *)>;
+
+void showQuestion(QWidget *owner, const ConfigureDialog &configure,
                   const std::shared_ptr<ConflictAnswer> &answer)
 {
     {
@@ -115,8 +117,42 @@ void showConflict(QWidget *owner, const QString &source, const QString &destinat
     }
     QWidget *modal = QApplication::activeModalWidget();
     auto *dialog = new ConflictDialog(modal && modal->parentWidget() == owner ? modal : owner);
-    dialog->setWindowTitle(QStringLiteral("Destination file already exists"));
     dialog->setWindowModality(Qt::WindowModal);
+    auto *defaultButton = configure(dialog);
+    defaultButton->setDefault(true);
+    defaultButton->setFocus();
+
+    QObject::connect(dialog, &QDialog::finished, dialog, [answer, dialog](int result) {
+        const QMutexLocker lock(&answer->mutex);
+        answer->action = result == QDialog::Rejected ? FileConflictAction::Abort
+                                                     : static_cast<FileConflictAction>(result & ~allFlag);
+        answer->applyToAll = (result & allFlag) != 0;
+        answer->ready.wakeOne();
+        dialog->deleteLater();
+    });
+    dialog->resize(560, dialog->sizeHint().height());
+    dialog->show();
+}
+
+FileConflictAction ask(QPointer<QWidget> owner, const CancellationCheck &canceled,
+                       const ConfigureDialog &configure, bool *applyToAll = nullptr)
+{
+    auto answer = std::make_shared<ConflictAnswer>();
+    QMetaObject::invokeMethod(qApp, [owner, configure, answer] {
+        showQuestion(owner, configure, answer);
+    }, Qt::QueuedConnection);
+    const QMutexLocker lock(&answer->mutex);
+    while (!answer->action && !canceled())
+        answer->ready.wait(&answer->mutex, 50);
+    answer->abandoned = !answer->action;
+    if (applyToAll)
+        *applyToAll = answer->applyToAll;
+    return answer->action.value_or(FileConflictAction::Abort);
+}
+
+QPushButton *configureConflict(ConflictDialog *dialog, const QString &source, const QString &destination, bool batch)
+{
+    dialog->setWindowTitle(QStringLiteral("Destination file already exists"));
     dialog->addPath(QStringLiteral("Incoming file: "), source);
     dialog->addPath(QStringLiteral("Destination file: "), destination);
     auto *defaultButton = dialog->addChoice(QStringLiteral("Overwrite"), Qt::Key_Y, FileConflictAction::Overwrite, 0, 0);
@@ -131,19 +167,7 @@ void showConflict(QWidget *owner, const QString &source, const QString &destinat
     dialog->addChoice(batch ? QStringLiteral("Auto-rename destination files") : QStringLiteral("Rename destination file"),
                       Qt::Key_D, FileConflictAction::RenameExisting, renameRow, 1, batch);
     dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, renameRow + 1, 1);
-    defaultButton->setDefault(true);
-    defaultButton->setFocus();
-
-    QObject::connect(dialog, &QDialog::finished, dialog, [answer, dialog](int result) {
-        const QMutexLocker lock(&answer->mutex);
-        answer->action = result == QDialog::Rejected ? FileConflictAction::Abort
-                                                     : static_cast<FileConflictAction>(result & ~allFlag);
-        answer->applyToAll = (result & allFlag) != 0;
-        answer->ready.wakeOne();
-        dialog->deleteLater();
-    });
-    dialog->resize(560, dialog->sizeHint().height());
-    dialog->show();
+    return defaultButton;
 }
 
 }
@@ -169,8 +193,46 @@ QString availableFileName(const QString &path)
     }
 }
 
-FileConflicts::FileConflicts(QWidget *owner) : owner_(owner)
+FileConflicts::FileConflicts(QWidget *owner, const QString &failureTitle)
+    : owner_(owner), failureTitle_(failureTitle)
 {
+}
+
+void FileConflicts::fail(const QString &path, const QString &reason, const CancellationCheck &canceled)
+{
+    if (aborted_ || canceled())
+        return;
+    failures_.append(QStringLiteral("%1 — %2").arg(QDir::toNativeSeparators(path), reason));
+    if (skipErrors_)
+        return;
+    const auto action = ask(owner_, canceled, [title = failureTitle_, path, reason](ConflictDialog *dialog) {
+        dialog->setWindowTitle(title);
+        dialog->addPath({}, path);
+        dialog->addPath({}, reason);
+        auto *skip = dialog->addChoice(QStringLiteral("Skip"), Qt::Key_S, FileConflictAction::Skip, 0, 0);
+        dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_L, FileConflictAction::Skip, 0, 1, true);
+        dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, 0, 2);
+        return skip;
+    }, &skipErrors_);
+    aborted_ = action == FileConflictAction::Abort;
+}
+
+bool FileConflicts::followLinks(const QString &path, const CancellationCheck &canceled)
+{
+    if (!followLinks_) {
+        const auto action = ask(owner_, canceled, [path](ConflictDialog *dialog) {
+            dialog->setWindowTitle(QStringLiteral("Follow symbolic links?"));
+            dialog->addPath(QStringLiteral("Symbolic link: "), path);
+            dialog->addPath({}, QStringLiteral("Apply to all links in this copy. Following links copies their targets, including files and folders outside the selection."));
+            auto *preserve = dialog->addChoice(QStringLiteral("Copy as links"), Qt::Key_C, FileConflictAction::CopyLinks, 0, 0);
+            dialog->addChoice(QStringLiteral("Follow links"), Qt::Key_F, FileConflictAction::FollowLinks, 0, 1);
+            dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, 0, 2);
+            return preserve;
+        });
+        aborted_ = action == FileConflictAction::Abort;
+        followLinks_ = action == FileConflictAction::FollowLinks;
+    }
+    return *followLinks_;
 }
 
 FileTarget FileConflicts::resolve(const QString &source, const QString &destination, bool batch,
@@ -193,16 +255,11 @@ FileTarget FileConflicts::resolve(const QString &source, const QString &destinat
     if (remembered_) {
         action = *remembered_;
     } else {
-        auto answer = std::make_shared<ConflictAnswer>();
-        QMetaObject::invokeMethod(qApp, [owner = owner_, source, destination, batch, answer] {
-            showConflict(owner, source, destination, batch, answer);
-        }, Qt::QueuedConnection);
-        const QMutexLocker lock(&answer->mutex);
-        while (!answer->action && !canceled())
-            answer->ready.wait(&answer->mutex, 50);
-        answer->abandoned = !answer->action;
-        action = answer->action.value_or(FileConflictAction::Abort);
-        if (answer->applyToAll)
+        bool all = false;
+        action = ask(owner_, canceled, [source, destination, batch](ConflictDialog *dialog) {
+            return configureConflict(dialog, source, destination, batch);
+        }, &all);
+        if (all)
             remembered_ = action;
     }
     if (action == FileConflictAction::Abort)

@@ -1,4 +1,5 @@
 #include "FileOperations_p.h"
+#include "FileConflicts.h"
 
 #include <QDir>
 #include <QFile>
@@ -16,9 +17,11 @@ struct RemovalEntry
     qint64 bytes = 0;
     bool directory = false;
     bool link = false;
+    bool incomplete = false;
 };
 
-QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, const CancellationCheck &canceled)
+QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts &conflicts,
+                       const CancellationCheck &canceled)
 {
     entry.path = item.absoluteFilePath();
     entry.link = item.isSymLink() || item.isJunction();
@@ -36,9 +39,13 @@ QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, const Cancell
     const std::filesystem::directory_iterator end;
     for (; !error && child != end && !canceled(); child.increment(error)) {
         RemovalEntry next;
-        const QString failure = collectRemoval(QFileInfo(child->path()), next, canceled);
-        if (!failure.isEmpty())
-            return failure;
+        const QString failure = collectRemoval(QFileInfo(child->path()), next, conflicts, canceled);
+        if (!failure.isEmpty()) {
+            conflicts.fail(next.path, failure, canceled);
+            entry.incomplete = true;
+            continue;
+        }
+        entry.incomplete |= next.incomplete;
         entry.files += next.files;
         entry.bytes += next.bytes;
         entry.children.append(std::move(next));
@@ -49,7 +56,7 @@ QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, const Cancell
 }
 
 QString removeEntry(const RemovalEntry &entry, const QString &parent, bool permanently,
-                    TransferProgress &progress, const CancellationCheck &canceled)
+                    TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled)
 {
     if (canceled())
         return {};
@@ -59,17 +66,23 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         || QFileInfo(item.absolutePath()).canonicalFilePath() != parent) {
         return QStringLiteral("“%1” changed after the removal was planned.").arg(item.fileName());
     }
+    // Trash acts on a whole tree. Never include a child skipped during planning.
+    if (!permanently && entry.incomplete)
+        return {};
     if (permanently && entry.directory) {
         const QString folder = item.canonicalFilePath();
         if (folder.isEmpty())
             return QStringLiteral("Cannot open “%1”.").arg(item.fileName());
+        const auto before = conflicts.failures().size();
         for (const RemovalEntry &child : entry.children) {
             if (canceled())
                 return {};
-            const QString error = removeEntry(child, folder, true, progress, canceled);
+            const QString error = removeEntry(child, folder, true, progress, conflicts, canceled);
             if (!error.isEmpty())
-                return error;
+                conflicts.fail(child.path, error, canceled);
         }
+        if (entry.incomplete || conflicts.failures().size() != before)
+            return {};
     }
     if (canceled())
         return {};
@@ -104,31 +117,30 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
             state.fileBytes = bytes;
         }
     });
-    if (!removed) {
-        return permanently ? QStringLiteral("Cannot delete “%1”.").arg(item.filePath())
-                           : QStringLiteral("%1 — %2").arg(item.fileName(), file.errorString());
-    }
+    if (!removed)
+        return permanently && entry.directory ? QStringLiteral("Cannot remove folder. Check permissions and remaining contents.")
+                                              : file.errorString();
     return {};
 }
 
 } // namespace
 
 QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, TransferProgress &progress,
-                       const CancellationCheck &canceled)
+                       FileConflicts &conflicts, const CancellationCheck &cancelRequested)
 {
-    QStringList failures;
+    const CancellationCheck canceled = [&] { return cancelRequested() || conflicts.aborted(); };
     QList<RemovalEntry> plans;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
     const QString parent = QFileInfo(items.constFirst().absolutePath()).canonicalFilePath();
     for (QFileInfo item : items) {
         if (canceled())
-            return failures;
+            return conflicts.failures();
         item.refresh();
         RemovalEntry entry;
-        const QString error = collectRemoval(item, entry, canceled);
+        const QString error = collectRemoval(item, entry, conflicts, canceled);
         if (!error.isEmpty()) {
-            failures.append(error);
+            conflicts.fail(entry.path, error, canceled);
             continue;
         }
         totalFiles += entry.files;
@@ -143,11 +155,11 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
     for (const RemovalEntry &entry : std::as_const(plans)) {
         if (canceled())
             break;
-        const QString error = removeEntry(entry, parent, permanently, progress, canceled);
+        const QString error = removeEntry(entry, parent, permanently, progress, conflicts, canceled);
         if (!error.isEmpty())
-            failures.append(error);
+            conflicts.fail(entry.path, error, canceled);
     }
-    return failures;
+    return conflicts.failures();
 }
 
 } // namespace FileOperations
