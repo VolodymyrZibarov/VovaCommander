@@ -53,6 +53,12 @@ constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
+QStringView fileExtension(QStringView name)
+{
+    const qsizetype dot = name.lastIndexOf(u'.');
+    return dot > 0 ? name.mid(dot + 1) : QStringView();
+}
+
 class FileSelectionDelegate final : public QStyledItemDelegate
 {
 public:
@@ -145,14 +151,16 @@ public:
 
     QFileInfo fileInfo(const QModelIndex &index) const
     {
-        const QModelIndex source = mapToSource(index);
-        if (sourceModel() == files_)
-            return files_->fileInfo(source);
-        return source.siblingAtColumn(0).data(FileInfoRole).value<QFileInfo>();
+        return sourceFileInfo(mapToSource(index));
     }
 
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
+        if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Type)) {
+            const QFileInfo item = fileInfo(index);
+            const QString name = index.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString();
+            return item.isDir() || item.isJunction() ? QString() : fileExtension(name).toString();
+        }
         if (role == Qt::DisplayRole && index.column() == 1) {
             const auto size = sizes_.constFind(index.siblingAtColumn(0).data(QFileSystemModel::FilePathRole).toString());
             if (size != sizes_.cend()) {
@@ -194,6 +202,12 @@ public:
     }
 
 private:
+    QFileInfo sourceFileInfo(const QModelIndex &index) const
+    {
+        const QModelIndex name = index.siblingAtColumn(0);
+        return sourceModel() == files_ ? files_->fileInfo(name) : name.data(FileInfoRole).value<QFileInfo>();
+    }
+
     void notifyFolderSizeChanged(const QString &path)
     {
         for (int row = 0; row < rowCount(mapFromSource(folder_)); ++row) {
@@ -224,23 +238,40 @@ protected:
         const QString rightName = rightNameIndex.data(QFileSystemModel::FileNameRole).toString();
         const bool leftIsParent = leftName == QStringLiteral("..");
         const bool rightIsParent = rightName == QStringLiteral("..");
+        // Qt swaps the comparison operands when sorting in descending order.
+        const bool ascending = sortOrder() == Qt::AscendingOrder;
         if (leftIsParent != rightIsParent)
-            return sortOrder() == Qt::AscendingOrder ? leftIsParent : rightIsParent;
+            return ascending ? leftIsParent : rightIsParent;
 
-        const bool local = sourceModel() == files_;
-        const QFileInfo leftInfo = local ? files_->fileInfo(leftNameIndex) : leftNameIndex.data(FileInfoRole).value<QFileInfo>();
-        const QFileInfo rightInfo = local ? files_->fileInfo(rightNameIndex) : rightNameIndex.data(FileInfoRole).value<QFileInfo>();
-        if (leftInfo.isDir() != rightInfo.isDir())
-            return leftInfo.isDir();
-        if (left.column() == 1 && leftInfo.size() != rightInfo.size())
-            return leftInfo.size() < rightInfo.size();
-        if (left.column() == 2) {
-            const int comparison = names_.compare(left.data().toString(), right.data().toString());
+        const QFileInfo leftInfo = sourceFileInfo(leftNameIndex);
+        const QFileInfo rightInfo = sourceFileInfo(rightNameIndex);
+        const bool leftIsFolder = leftInfo.isDir() || leftInfo.isJunction();
+        const bool rightIsFolder = rightInfo.isDir() || rightInfo.isJunction();
+        if (leftIsFolder != rightIsFolder)
+            return ascending ? leftIsFolder : rightIsFolder;
+        if (leftIsFolder) {
+            const int comparison = names_.compare(leftName, rightName);
+            return ascending ? comparison < 0 : comparison > 0;
+        }
+
+        switch (static_cast<FilePanel::SortColumn>(left.column())) {
+        case FilePanel::SortColumn::Size:
+            if (leftInfo.size() != rightInfo.size())
+                return leftInfo.size() < rightInfo.size();
+            break;
+        case FilePanel::SortColumn::Type: {
+            const int comparison = names_.compare(fileExtension(leftName), fileExtension(rightName));
             if (comparison != 0)
                 return comparison < 0;
+            break;
         }
-        if (left.column() == 3 && leftInfo.lastModified() != rightInfo.lastModified())
-            return leftInfo.lastModified() < rightInfo.lastModified();
+        case FilePanel::SortColumn::Modified:
+            if (leftInfo.lastModified() != rightInfo.lastModified())
+                return leftInfo.lastModified() < rightInfo.lastModified();
+            break;
+        case FilePanel::SortColumn::Name:
+            break;
+        }
         return names_.compare(leftName, rightName) < 0;
     }
 
@@ -308,7 +339,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     view_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     view_->setSelectionBehavior(QAbstractItemView::SelectRows);
     view_->setSortingEnabled(true);
-    view_->sortByColumn(0, Qt::AscendingOrder);
+    view_->sortByColumn(static_cast<int>(SortColumn::Type), Qt::AscendingOrder);
     view_->header()->setStretchLastSection(false);
     view_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     view_->resizeColumnToContents(1);
@@ -562,6 +593,15 @@ void FilePanel::focusList()
     view_->setFocus();
 }
 
+void FilePanel::sortFiles(SortColumn column)
+{
+    const int section = static_cast<int>(column);
+    const QHeaderView *header = view_->header();
+    const bool reverse = header->sortIndicatorSection() == section
+        && header->sortIndicatorOrder() == Qt::AscendingOrder;
+    view_->sortByColumn(section, reverse ? Qt::DescendingOrder : Qt::AscendingOrder);
+}
+
 void FilePanel::setActive(bool active)
 {
     QFont font = pathEdit_->font();
@@ -700,21 +740,21 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
             const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
             const QLocale locale;
             const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item,
-                                    const QString &size, const QString &type, const QString &modified) {
+                                    const QString &size, const QString &modified) {
                 auto *entry = new QStandardItem(icon, name);
                 entry->setData(name, QFileSystemModel::FileNameRole);
                 entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
                 entry->setData(QVariant::fromValue(item), FileInfoRole);
-                networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem(type),
+                networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem,
                                            new QStandardItem(modified)});
             };
             if (hasParent(directory_))
-                add({}, QStringLiteral(".."), {}, {}, QStringLiteral("File Folder"), {});
+                add({}, QStringLiteral(".."), {}, {}, {});
             for (const QFileInfo &item : *listing) {
                 const bool dir = item.isDir();
                 add(dir ? folderIcon : fileIcon, item.fileName(), item,
                     dir ? QString() : locale.formattedDataSize(item.size()),
-                    dir ? QStringLiteral("File Folder") : QStringLiteral("File"), locale.toString(item.lastModified(), QLocale::ShortFormat));
+                    locale.toString(item.lastModified(), QLocale::ShortFormat));
             }
             filteredModel_->setFolder(networkModel_, {}, hasParent(directory_), changed);
         } else {

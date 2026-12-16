@@ -7,6 +7,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 - Browse independent directories with drive buttons and sortable columns. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
 - Open the pinned `..` row to go up. Alt plus a character filters for names that start with what you type, ignoring case. The filter hides `..` until cleared. Hidden and system entries are included.
+- The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
 - Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane.
@@ -19,9 +20,11 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | --- | --- |
 | F1 | Show keyboard shortcuts |
 | F3 | Open the selected file in the viewer |
+| Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |
 | F4 | Open the selected file in the editor |
 | Shift+F4 | Create or edit a named file in the active folder |
 | F5 | Copy selected files to the opposite pane |
+| Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files to the opposite pane |
 | Shift+F6 | Rename the selected item |
 | F7 | Create a folder in the active pane |

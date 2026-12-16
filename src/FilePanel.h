@@ -27,6 +27,8 @@ class FilePanel final : public QWidget
     Q_OBJECT
 
 public:
+    enum class SortColumn { Name, Size, Type, Modified };
+
     explicit FilePanel(const QString &name, QWidget *parent = nullptr);
     ~FilePanel() override;
     void setActive(bool active);
@@ -35,6 +37,7 @@ public:
     bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     void restoreDirectory(const QString &path);
     void stepHistory(int direction);
+    void sortFiles(SortColumn column);
     QString directory() const;
     void refreshNetworkDirectory();
     QFileInfo currentItem() const;

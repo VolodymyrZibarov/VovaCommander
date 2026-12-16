@@ -10,7 +10,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - Drive buttons and the Alt+F1/F2 drive menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
 - Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. If the opposite pane's cursor is on a folder, the shortcut opens that subfolder instead. Ctrl+U exchanges the panes' folders.
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
-- Each pane shows sortable name, size, type, and modification time columns. Rows support multiple selection.
+- Each pane shows name, size, extension in the Type column, and modification time. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
+- Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
 - Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.

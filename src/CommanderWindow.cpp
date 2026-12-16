@@ -183,6 +183,14 @@ CommanderWindow::CommanderWindow()
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_N), this, this, &CommanderWindow::copySelectedPaths);
     new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F4), this, this, &CommanderWindow::createAndEditFile);
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Q), this, this, &CommanderWindow::toggleQuickView);
+    const auto sortShortcut = [this](Qt::Key key, FilePanel::SortColumn column) {
+        new QShortcut(QKeySequence(Qt::ControlModifier | key), this,
+                      [this, column] { activePanel_->sortFiles(column); });
+    };
+    sortShortcut(Qt::Key_F3, FilePanel::SortColumn::Name);
+    sortShortcut(Qt::Key_F4, FilePanel::SortColumn::Type);
+    sortShortcut(Qt::Key_F5, FilePanel::SortColumn::Modified);
+    sortShortcut(Qt::Key_F6, FilePanel::SortColumn::Size);
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
@@ -469,6 +477,8 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
     add(QStringLiteral("F1"), QStringLiteral("Show keyboard shortcuts"));
     add(QStringLiteral("F3 / F4"), QStringLiteral("View / Edit the selected file"));
+    add(QStringLiteral("Ctrl+F3 / Ctrl+F4"), QStringLiteral("Sort files by name / extension"));
+    add(QStringLiteral("Ctrl+F5 / Ctrl+F6"), QStringLiteral("Sort files by modification time / size"));
     add(QStringLiteral("Shift+F4"), QStringLiteral("Create or edit a named file"));
     add(QStringLiteral("F5 / F6"), QStringLiteral("Copy / Move files to the opposite pane"));
     add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
