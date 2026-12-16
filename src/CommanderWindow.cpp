@@ -466,7 +466,8 @@ void CommanderWindow::createAndEditFile()
     const QDir directory(activePanel_->directory());
     bool accepted = false;
     const QString title = QStringLiteral("Create or edit file");
-    const QString name = QInputDialog::getText(this, title, QStringLiteral("File name"), QLineEdit::Normal, {}, &accepted);
+    const QString name = QInputDialog::getText(this, title, QStringLiteral("File name"),
+                                               QLineEdit::Normal, activePanel_->currentItem().fileName(), &accepted);
     if (!accepted)
         return;
     if (!validName(name)) {
@@ -734,7 +735,7 @@ void CommanderWindow::createFolder()
     const QDir directory(panel->directory());
     bool accepted = false;
     const QString name = QInputDialog::getText(this, QStringLiteral("New folder"), QStringLiteral("Folder name"),
-                                               QLineEdit::Normal, {}, &accepted);
+                                               QLineEdit::Normal, panel->currentItem().fileName(), &accepted);
     if (!accepted)
         return;
 

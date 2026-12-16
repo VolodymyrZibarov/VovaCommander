@@ -90,6 +90,53 @@ private slots:
         QCOMPARE(view->y(), resizedTop);
     }
 
+    void creationNames()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("Documents"));
+        QFile file(temp.filePath("report.final.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        for (int row = -1; row < 3; ++row) {
+            const auto index = view->model()->index(row, 0, view->rootIndex());
+            view->setCurrentIndex(index);
+            const QString expected = row <= 0 ? QString() : index.data().toString();
+            for (auto key : {Qt::Key_F7, Qt::Key_F4}) {
+                QTRY_VERIFY(window.isActiveWindow());
+                bool checked = false;
+                QTimer timer;
+                timer.setSingleShot(true);
+                connect(&timer, &QTimer::timeout, &window, [&] {
+                    auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+                    QVERIFY(prompt);
+                    const auto close = qScopeGuard([prompt] { prompt->reject(); });
+                    auto *edit = prompt->findChild<QLineEdit *>();
+                    QVERIFY(edit);
+                    QCOMPARE(edit->text(), expected);
+                    QCOMPARE(edit->selectedText(), expected);
+                    if (row == 2)
+                        capture(prompt, key == Qt::Key_F7 ? "new-folder" : "create-file");
+                    QTest::keyClicks(edit, "new");
+                    QCOMPARE(edit->text(), QString("new"));
+                    checked = true;
+                });
+                timer.start(0);
+                QTest::keyClick(view, key, key == Qt::Key_F4 ? Qt::ShiftModifier : Qt::NoModifier);
+                QVERIFY(checked);
+            }
+        }
+    }
+
     void paneTotals()
     {
         QTemporaryDir temp;

@@ -70,6 +70,8 @@ Ctrl+C copies file URLs from the list to the system clipboard. Ctrl+V copies loc
 
 ### Manage files
 
+F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
+
 | Key | Operation | Behavior |
 | --- | --- | --- |
 | F3 | View | Opens one selected file using the configured viewer or the Windows default app for `.txt` files. |
@@ -133,6 +135,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+F7 and Shift+F4 dialog tests cover a folder, a filename with multiple dots, the parent row and no current item. Qt 6.10.3 XCB checks include selection, replacement typing and cancellation. Captures are in build/search. Windows verification is pending.
 
 Alt+character search passed the Qt 6.10.3 Release suite on XCB with a temporary test-only D-Bus machine ID. Verified placement above pane totals, stable list position and Escape focus restoration. Inspected captures in build/search at 1100 × 640 and 880 × 540. Windows verification is pending.
 

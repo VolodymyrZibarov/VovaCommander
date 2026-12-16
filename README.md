@@ -51,6 +51,8 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows selected/total counts, for example `Files 1/25    Folders 0/3    Bytes 120/1 500`. With nothing marked, all three selected values stay at zero. Totals exclude the parent row and include folder sizes measured with Space.
 
+F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
+
 Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees and linked entries.
 
 | Key | Command |
