@@ -280,10 +280,7 @@ bool CommanderWindow::changeDrive(FilePanel *panel, const QString &drive)
 void CommanderWindow::openOppositeFolder(FilePanel *destination)
 {
     const FilePanel *source = oppositePanel(destination);
-    const QFileInfo item = source->currentItem();
-    const bool hasFolder = item.isDir() || item.isJunction()
-        || (item.isSymLink() && QFileInfo(item.symLinkTarget()).isDir());
-    if (destination->openDirectory(hasFolder ? item.absoluteFilePath() : source->directory())) {
+    if (destination->openDirectory(source->directoryAtCursor())) {
         setActivePanel(destination);
         focusActivePanel();
     }
@@ -471,7 +468,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Enter / Backspace"), QStringLiteral("Open the current item / Go to the parent folder"));
     add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Select a drive for the left / right pane"));
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
-    add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open the opposite pane's folder or highlighted subfolder"));
+    add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open the opposite pane's current or highlighted folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Filter files and folders by name"));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));

@@ -39,6 +39,7 @@ public:
     void stepHistory(int direction);
     void sortFiles(SortColumn column);
     QString directory() const;
+    QString directoryAtCursor() const;
     void refreshNetworkDirectory();
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;

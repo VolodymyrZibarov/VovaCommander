@@ -8,7 +8,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
 - Drive buttons and the Alt+F1/F2 drive menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
-- Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. If the opposite pane's cursor is on a folder, the shortcut opens that subfolder instead. Ctrl+U exchanges the panes' folders.
+- Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. A cursor on a subfolder opens that subfolder, and a cursor on `..` opens the parent folder. Ctrl+U exchanges the panes' folders.
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
 - Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
@@ -18,7 +18,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - Hidden and system files and folders are always included in the listing.
 - Insert toggles the current row and advances. Space toggles files and selects folders. Shift+Up/Down extends the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
 - Space on a folder queues a recursive size calculation. Its Size cell shows `?` while queued or running. A completed folder size contributes to the total while that folder is selected. Leaving the directory cancels that pane's current scan and clears its queue.
-- Alt plus a character starts a case-insensitive prefix filter in that pane. A nonempty filter hides `..`. Enter opens the first match, and Escape clears the filter and returns focus to the file list.
+- Alt plus a character starts a case-insensitive prefix filter in that pane. Subsequent characters extend it with or without Alt held. A nonempty filter hides `..`. Enter opens the first match, Backspace edits the filter, and Escape clears it and returns focus to the file list.
 
 ### Manage files
 

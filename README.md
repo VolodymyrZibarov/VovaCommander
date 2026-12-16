@@ -6,7 +6,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 - Browse independent directories with drive buttons and sortable columns. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
-- Open the pinned `..` row to go up. Alt plus a character filters for names that start with what you type, ignoring case. The filter hides `..` until cleared. Hidden and system entries are included.
+- Open the pinned `..` row to go up. Alt plus a character filters for names that start with what you type, ignoring case. Keep typing with or without Alt to add characters. Escape clears the filter, and Backspace edits its text. The filter hides `..` until cleared. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
@@ -32,7 +32,7 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |
-| Ctrl+Left / Ctrl+Right | Open the opposite pane's folder or highlighted subfolder on the left / right |
+| Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right. When the cursor is on `..`, open its parent folder. |
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 

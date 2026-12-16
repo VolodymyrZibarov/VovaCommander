@@ -447,10 +447,9 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
             }
             if (!text.isEmpty() && text.front().isPrint() && !text.front().isSpace()) {
                 if (alt) {
-                    filterEdit_->setText(text);
                     filterEdit_->show();
                     filterEdit_->setFocus();
-                    updateFilterSelection();
+                    filterEdit_->insert(text);
                     return true;
                 }
                 if (object == view_ && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
@@ -613,6 +612,18 @@ void FilePanel::setActive(bool active)
 QString FilePanel::directory() const
 {
     return directory_;
+}
+
+QString FilePanel::directoryAtCursor() const
+{
+    if (view_->currentIndex().data(QFileSystemModel::FileNameRole).toString() == QStringLiteral("..")
+        && hasParent(directory_))
+        return parentPath(directory_);
+
+    const QFileInfo item = currentItem();
+    const bool folder = item.isDir() || item.isJunction()
+        || (item.isSymLink() && QFileInfo(item.symLinkTarget()).isDir());
+    return folder ? item.absoluteFilePath() : directory_;
 }
 
 QFileInfo FilePanel::currentItem() const
