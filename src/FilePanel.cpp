@@ -2,6 +2,7 @@
 #include "PaneIntegration.h"
 
 #include "DirectoryScan.h"
+#include "DriveBar.h"
 #include "FilePrograms.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
@@ -25,7 +26,6 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
@@ -38,7 +38,6 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTimer>
-#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -449,7 +448,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
       searchEdit_(new QLineEdit(this)),
-      driveBar_(new QHBoxLayout),
+      driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
       selectionSummary_(new QLabel(this)),
       networkModel_(new QStandardItemModel(this)),
@@ -476,8 +475,8 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     searchEdit_->hide();
 
     auto *layout = new QVBoxLayout(this);
-    driveBar_->addStretch(1);
-    layout->addLayout(driveBar_);
+    layout->addWidget(driveBar_);
+    connect(driveBar_, &DriveBar::driveRequested, this, &FilePanel::driveRequested);
     auto *pathRow = new QHBoxLayout;
     pathRow->addWidget(pathStack_, 1);
     auto *capacity = new QLabel(this);
@@ -567,10 +566,6 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     connect(parentShortcut, &QShortcut::activated, this, &FilePanel::goUp);
 
     openDirectory(QDir::homePath());
-    refreshDriveButtons();
-    auto *driveRefresh = new QTimer(this);
-    connect(driveRefresh, &QTimer::timeout, this, &FilePanel::refreshDriveButtons);
-    driveRefresh->start(2000);
 }
 
 FilePanel::~FilePanel()
@@ -1097,7 +1092,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     pathLabel_->setToolTip(QStringLiteral("Click to edit or copy the path\n%1").arg(nativePath));
     pathEdit_->setText(nativePath);
     pathStack_->setCurrentWidget(pathLabel_);
-    updateDriveButtons();
+    driveBar_->setDirectory(directory_);
     finishDirectoryLoad();
     if (changed)
         emit directoryChanged(directory_);
@@ -1210,58 +1205,7 @@ void FilePanel::editPath()
     pathEdit_->selectAll();
 }
 
-void FilePanel::refreshDriveButtons()
-{
-    QStringList paths;
-    for (const QFileInfo &drive : QDir::drives())
-        paths.append(drive.absoluteFilePath());
-    if (paths == drives_)
-        return;
-
-    for (QToolButton *button : driveButtons_) {
-        driveBar_->removeWidget(button);
-        button->hide();
-        button->deleteLater();
-    }
-    driveButtons_.clear();
-    drives_ = paths;
-
-    for (const QString &path : drives_) {
-        auto *button = new QToolButton(this);
-        const QString text = path.size() == 3 && path.at(1) == u':'
-            ? path.left(2) : QDir::toNativeSeparators(path);
-        button->setText(text);
-        button->setToolTip(QDir::toNativeSeparators(path));
-        button->setCheckable(true);
-        driveBar_->insertWidget(driveBar_->count() - 1, button);
-        driveButtons_.append(button);
-        connect(button, &QToolButton::clicked, this, [this, path] {
-            emit driveRequested(path);
-            updateDriveButtons();
-        });
-    }
-    updateDriveButtons();
-}
-
-void FilePanel::updateDriveButtons()
-{
-    for (qsizetype i = 0; i < drives_.size(); ++i)
-        driveButtons_[i]->setChecked(directory_.startsWith(drives_[i], Qt::CaseInsensitive));
-}
-
 void FilePanel::showDriveMenu()
 {
-    refreshDriveButtons();
-    QMenu menu(QStringLiteral("Select drive"), this);
-    for (qsizetype i = 0; i < drives_.size(); ++i) {
-        const QString path = drives_[i];
-        QString label = driveButtons_[i]->text();
-        if (label.size() == 2 && label.at(1) == u':')
-            label.prepend(u'&');
-        QAction *action = menu.addAction(label);
-        action->setCheckable(true);
-        action->setChecked(driveButtons_[i]->isChecked());
-        connect(action, &QAction::triggered, this, [this, path] { emit driveRequested(path); });
-    }
-    menu.exec(mapToGlobal(QPoint(9, driveBar_->geometry().bottom() + 1)));
+    driveBar_->showMenu();
 }

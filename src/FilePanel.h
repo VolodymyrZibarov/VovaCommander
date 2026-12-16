@@ -13,7 +13,7 @@ class QAbstractItemModel;
 struct DirectoryStats;
 struct DirectorySnapshot;
 template <typename T> class QFutureWatcher;
-class QHBoxLayout;
+class DriveBar;
 class QKeyEvent;
 class QLabel;
 class QLineEdit;
@@ -22,7 +22,6 @@ class PanelFileModel;
 class QProgressDialog;
 class QStackedWidget;
 class QStandardItemModel;
-class QToolButton;
 class QTreeView;
 
 class FilePanel final : public QWidget
@@ -70,8 +69,6 @@ private:
     void selectByMask(int key);
     void updateSelectionSummary();
     void editPath();
-    void refreshDriveButtons();
-    void updateDriveButtons();
     void selectSearchMatch(int direction = 0);
     void closeSearch();
     void restoreCursor(const QString &name);
@@ -90,9 +87,7 @@ private:
     QLineEdit *pathEdit_;
     QStackedWidget *pathStack_;
     QLineEdit *searchEdit_;
-    QHBoxLayout *driveBar_;
-    QStringList drives_;
-    QList<QToolButton *> driveButtons_;
+    DriveBar *driveBar_;
     QTreeView *view_;
     QLabel *selectionSummary_;
     QFileSystemModel *localModel_ = nullptr;

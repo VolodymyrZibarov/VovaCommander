@@ -1,5 +1,6 @@
 #include "CommanderWindow.h"
 #include "DirectoryScan.h"
+#include "DriveBar.h"
 #include "FilePanel.h"
 #include "FileTransfer.h"
 #include "OperationQueue.h"
@@ -10,6 +11,8 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QMenu>
+#include <QToolButton>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -106,6 +109,35 @@ private slots:
     }
 
 #ifdef Q_OS_WIN
+    void driveLabelsAndMnemonic()
+    {
+        DriveBar bar(nullptr);
+        bar.show();
+        const QString system = qEnvironmentVariable("SystemDrive").toUpper();
+        QVERIFY(system.size() == 2);
+        QToolButton *button = nullptr;
+        for (auto *candidate : bar.findChildren<QToolButton *>())
+            if (candidate->text().startsWith(system))
+                button = candidate;
+        QVERIFY(button);
+        QTRY_VERIFY(button->text().startsWith(system + u' '));
+        QString selected;
+        connect(&bar, &DriveBar::driveRequested, this, [&](const QString &path) { selected = path; });
+        QStringList labels;
+        QTimer::singleShot(100, &bar, [&] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            for (auto *action : menu->actions())
+                labels.append(action->text());
+            QTimer::singleShot(500, menu, &QMenu::close);
+            QTest::keyClick(menu, Qt::Key(system.front().unicode()));
+        });
+        bar.showMenu();
+        QVERIFY(labels.contains(u'&' + button->text()));
+        QCOMPARE(selected, system + u'/');
+    }
+
     void selectiveZip()
     {
         // Deflated text, an unsupported bzip2 member and a traversal path.

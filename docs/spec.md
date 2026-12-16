@@ -18,7 +18,7 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 ### Desktop integration
 
-Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
+Drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
 
 Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
 
@@ -127,3 +127,5 @@ ZIP tests covered unsafe path rejection and selective extraction from an archive
 ### Source map for file operations
 
 CommanderWindow captures the paths and confirmation choices. OperationQueue serializes work. OperationProgress owns the dialog, background worker and pause checkpoints. FileTransfer plans and executes copies and moves, FileConflicts handles name conflicts, and FileRemoval plans and performs deletions. FileOperations_p.h is the private interface between the workers and progress UI. The Windows Release build, Qt tests and portable smoke checks passed after this split.
+
+Drive label verification on Windows 11 covered both drive menus, mnemonic activation, local volumes and a mapped share. Inspected QWidget captures of both menus and the main window at 1100 x 640 and 880 x 540. The MSVC x64 Qt 6.10.3 Release package launched and the Qt Test suite passed.
