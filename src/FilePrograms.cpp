@@ -73,7 +73,7 @@ void FilePrograms::configure(QWidget *parent)
 {
     QSettings settings = userSettings();
     QDialog dialog(parent);
-    dialog.setWindowTitle(QStringLiteral("Options"));
+    dialog.setWindowTitle(QStringLiteral("Settings"));
     auto *form = new QFormLayout(&dialog);
 
     auto addProgram = [&dialog, form, &settings](const QString &label, const QString &key, const QString &placeholder) {

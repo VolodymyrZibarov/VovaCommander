@@ -8,9 +8,13 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
 
+### Search results
+
+Alt+F7 shows filename and folder path in separate columns. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
+
 ### Multi-rename
 
-Choose **File > Multi-rename** for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
+Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
 
 ### File operation queue
 
@@ -78,9 +82,9 @@ Copies build the full transfer list in the background before writing. The dialog
 
 A new copied folder appears under its final name after the full tree succeeds. Files copied into an existing folder appear as they finish. Overlapping source and destination trees in either direction and linked source entries prevent that folder transfer. Files are staged before publication so cancellation discards incomplete data.
 
-**Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
+**Options → Settings** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
-**File** contains Browse ZIP on Windows, Multi-rename and Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+**File** contains Browse ZIP on Windows and Exit. **Commands** contains Multi-rename (Ctrl+M). **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
 
@@ -129,3 +133,5 @@ ZIP tests covered unsafe path rejection and selective extraction from an archive
 CommanderWindow captures the paths and confirmation choices. OperationQueue serializes work. OperationProgress owns the dialog, background worker and pause checkpoints. FileTransfer plans and executes copies and moves, FileConflicts handles name conflicts, and FileRemoval plans and performs deletions. FileOperations_p.h is the private interface between the workers and progress UI. The Windows Release build, Qt tests and portable smoke checks passed after this split.
 
 Drive label verification on Windows 11 covered both drive menus, mnemonic activation, local volumes and a mapped share. Inspected QWidget captures of both menus and the main window at 1100 x 640 and 880 x 540. The MSVC x64 Qt 6.10.3 Release package launched and the Qt Test suite passed.
+
+Alt+F7 verification covered single-pass file counts, text progress totals, duplicate filenames in separate directories, Files to listbox, mixed-folder F5 copy, Backspace, Escape and Enter selection. Inspected default and resized results, Commands and Options captures under build/.

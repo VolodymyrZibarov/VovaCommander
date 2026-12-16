@@ -155,7 +155,7 @@ CommanderWindow::CommanderWindow()
     editAction_ = addCommand(QStringLiteral("F4 Edit"), Qt::Key_F4, [this] { openSelectedFile(true); });
     copyAction_ = addCommand(QStringLiteral("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
     moveAction_ = addCommand(QStringLiteral("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
-    addCommand(QStringLiteral("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
+    newFolderAction_ = addCommand(QStringLiteral("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
     trashAction_ = addCommand(QStringLiteral("F8 Delete"), Qt::Key_F8, [this] { deleteItems(false); });
     addCommand(QStringLiteral("F9 Terminal"), Qt::Key_F9, [this] {
         const QString directory = activePanel_->directory();
@@ -184,16 +184,18 @@ CommanderWindow::CommanderWindow()
         browseZip(this, items.first(), oppositePanel(activePanel_)->directory(), operations_);
     });
 #endif
-    file->addAction(QStringLiteral("Multi-rename..."), this, [this] {
+    auto *commandMenu = menuBar()->addMenu(QStringLiteral("Commands"));
+    multiRenameAction_ = commandMenu->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
             QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));
             return;
         }
         multiRename(activePanel_);
     });
+    multiRenameAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_M));
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
-    options->addAction(QStringLiteral("Configure viewer, editor and terminal…"), this, [this] { FilePrograms::configure(this); });
+    options->addAction(QStringLiteral("Settings"), this, [this] { FilePrograms::configure(this); });
     auto *help = menuBar()->addMenu(QStringLiteral("Help"));
     auto *shortcuts = help->addAction(QStringLiteral("Shortcuts"), this, &CommanderWindow::showShortcuts);
     shortcuts->setShortcut(QKeySequence(Qt::Key_F1));
@@ -430,12 +432,15 @@ void CommanderWindow::updateActions()
     const QList<QFileInfo> items = activePanel_->selectedItems();
     const qsizetype count = items.size();
     const bool singleFile = count == 1 && items.constFirst().isFile();
-    renameAction_->setEnabled(count == 1);
+    const bool writable = !activePanel_->temporaryView();
+    multiRenameAction_->setEnabled(writable && count > 0);
+    newFolderAction_->setEnabled(writable);
+    renameAction_->setEnabled(writable && count == 1);
     viewAction_->setEnabled(singleFile);
     editAction_->setEnabled(singleFile);
     copyAction_->setEnabled(count > 0);
-    moveAction_->setEnabled(count > 0);
-    trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
+    moveAction_->setEnabled(writable && count > 0);
+    trashAction_->setEnabled(writable && count > 0 && QFile::supportsMoveToTrash());
 
 }
 
@@ -459,6 +464,8 @@ void CommanderWindow::openSelectedFile(bool edit)
 
 void CommanderWindow::createAndEditFile()
 {
+    if (activePanel_->temporaryView())
+        return;
     const QDir directory(activePanel_->directory());
     bool accepted = false;
     const QString title = QStringLiteral("Create or edit file");
@@ -513,6 +520,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
     add(QStringLiteral("Ctrl+\\"), QStringLiteral("Open the drive or share root"));
+    add(QStringLiteral("Ctrl+M"), QStringLiteral("Multi-rename selected items"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
     add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));
     add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files by wildcard"));
@@ -559,6 +567,10 @@ void CommanderWindow::transferFiles(bool move)
         return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
+    if (otherPanel->temporaryView() || (move && activePanel_->temporaryView())) {
+        QMessageBox::warning(this, QStringLiteral("Transfer"), QStringLiteral("Choose a regular destination folder first."));
+        return;
+    }
     QDir destination(otherPanel->directory());
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     const QString source = activePanel_->directory();
@@ -637,7 +649,7 @@ void CommanderWindow::clipboardFiles(bool paste)
         }
         return;
     }
-    if (activePanel_->directory().isEmpty() || !clipboard->mimeData())
+    if (activePanel_->temporaryView() || activePanel_->directory().isEmpty() || !clipboard->mimeData())
         return;
     QList<QFileInfo> items;
     for (const auto &url : clipboard->mimeData()->urls()) {
@@ -728,6 +740,8 @@ void CommanderWindow::createFolder()
 
 void CommanderWindow::deleteItems(bool permanently)
 {
+    if (activePanel_->temporaryView())
+        return;
     const QList<QFileInfo> items = activePanel_->selectedItems();
     if (items.isEmpty())
         return;

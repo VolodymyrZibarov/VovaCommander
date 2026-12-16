@@ -12,7 +12,12 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QHeaderView>
+#include <QProgressBar>
+#include <QTimer>
+#include <QTreeWidget>
+#include <atomic>
+#include <memory>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
@@ -33,14 +38,12 @@ struct Criteria
 
 struct Results
 {
-    QStringList paths;
+    QList<QFileInfo> files;
     int unreadable = 0;
 };
 
 bool containsText(const QString &path, const QByteArray &text, const CancellationCheck &stop, Results &results)
 {
-    if (text.isEmpty())
-        return true;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         ++results.unreadable;
@@ -63,10 +66,17 @@ bool containsText(const QString &path, const QByteArray &text, const Cancellatio
     return false;
 }
 
-Results search(const QString &root, const Criteria &filter, const CancellationCheck &stop)
+struct SearchProgress
+{
+    std::atomic_int found = 0;
+    std::atomic_int processed = 0;
+    std::atomic_bool counting = true;
+};
+
+Results search(const QString &root, const Criteria &filter, SearchProgress &progress, const CancellationCheck &stop)
 {
     Results results;
-    QStringList pending{root};
+    QStringList pending{root}, paths;
     while (!pending.isEmpty() && !stop()) {
         std::error_code error;
         const auto folder = QFileInfo(pending.takeLast()).filesystemAbsoluteFilePath();
@@ -79,18 +89,40 @@ Results search(const QString &root, const Criteria &filter, const CancellationCh
                 pending.append(item.absoluteFilePath());
                 continue;
             }
-            if (!item.isFile() || !filter.name.match(item.fileName()).hasMatch()
+            if (!item.isFile())
+                continue;
+            if (filter.text.isEmpty())
+                ++progress.processed;
+            if (!filter.name.match(item.fileName()).hasMatch()
                 || item.size() < filter.minimum || item.size() > filter.maximum)
                 continue;
             const auto date = item.lastModified().date();
             if ((filter.from.isValid() && date < filter.from)
                 || (filter.through.isValid() && date > filter.through))
                 continue;
-            if (containsText(item.absoluteFilePath(), filter.text, stop, results))
-                results.paths.append(QDir::toNativeSeparators(item.absoluteFilePath()));
+            if (filter.text.isEmpty()) {
+                results.files.append(item);
+            } else {
+                paths.append(item.absoluteFilePath());
+                ++progress.found;
+            }
         }
         if (error)
             ++results.unreadable;
+    }
+    if (filter.text.isEmpty())
+        return results;
+    progress.counting = false;
+    for (const auto &path : paths) {
+        if (stop())
+            break;
+        const QFileInfo item(path);
+        if (!item.isFile() || item.isSymLink() || item.isJunction()) {
+            ++results.unreadable;
+        } else if (containsText(path, filter.text, stop, results)) {
+            results.files.append(item);
+        }
+        ++progress.processed;
     }
     return results;
 }
@@ -139,12 +171,41 @@ void findFiles(FilePanel *panel)
         fields->addWidget(dates[i], 4, i * 2);
         fields->addWidget(values[i], 4, i * 2 + 1);
     }
-    auto *list = new QListWidget;
-    list->setUniformItemSizes(true);
-    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    auto *list = new QTreeWidget;
+    list->setRootIsDecorated(false);
+    list->setUniformRowHeights(true);
+    list->setHeaderLabels({QStringLiteral("Filename"), QStringLiteral("Path")});
+    list->setColumnWidth(0, 190);
+    list->setTextElideMode(Qt::ElideMiddle);
+    list->setSortingEnabled(true);
+    list->sortByColumn(0, Qt::AscendingOrder);
+    auto *bar = new QProgressBar;
+    bar->hide();
+    layout->addWidget(bar, 4, 0, 1, 4);
     auto *status = new QLabel(QStringLiteral("Includes subfolders. Linked entries are skipped."));
+    auto *timer = new QTimer(&dialog);
+    std::shared_ptr<SearchProgress> progress;
+    QList<QFileInfo> matches;
+    const auto refresh = [&] {
+        if (text->text().isEmpty()) {
+            status->setText(QStringLiteral("Files checked: %1").arg(progress->processed.load()));
+            return;
+        }
+        if (progress->counting) {
+            status->setText(QStringLiteral("Counting files... %1 found").arg(progress->found.load()));
+            return;
+        }
+        const int total = progress->found;
+        bar->setRange(0, qMax(1, total));
+        bar->setValue(total ? progress->processed.load() : 1);
+        bar->setFormat(QStringLiteral("Files processed: %1 / %2").arg(progress->processed.load()).arg(total));
+        status->setText(QStringLiteral("Checking files..."));
+    };
+    QObject::connect(timer, &QTimer::timeout, &dialog, refresh);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     auto *start = buttons->addButton(QStringLiteral("Search"), QDialogButtonBox::ActionRole);
+    auto *feed = buttons->addButton(QStringLiteral("Files to listbox"), QDialogButtonBox::ActionRole);
+    feed->setEnabled(false);
     auto *go = buttons->addButton(QStringLiteral("Go to file"), QDialogButtonBox::ActionRole);
     go->setEnabled(false);
     start->setDefault(true);
@@ -152,11 +213,15 @@ void findFiles(FilePanel *panel)
     layout->addWidget(status, 6, 0, 1, 4);
     layout->addWidget(buttons, 7, 0, 1, 4);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    constexpr int feedResult = 2;
+    QObject::connect(feed, &QPushButton::clicked, &dialog, [&] { dialog.done(feedResult); });
     QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
-    QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+    QObject::connect(list, &QTreeWidget::itemActivated, &dialog, &QDialog::accept);
     QPointer<QFutureWatcher<Results>> worker;
     QObject::connect(start, &QPushButton::clicked, &dialog, [&] {
         if (worker) {
+            timer->stop();
+            bar->hide();
             worker->cancel();
             status->setText(QStringLiteral("Search canceled."));
             start->setEnabled(false);
@@ -176,22 +241,39 @@ void findFiles(FilePanel *panel)
             return;
         }
         list->clear();
+        matches.clear();
+        feed->setEnabled(false);
         go->setEnabled(false);
         start->setText(QStringLiteral("Stop"));
-        status->setText(QStringLiteral("Searching..."));
+        progress = std::make_shared<SearchProgress>();
+        bar->setRange(0, 0);
+        bar->setVisible(!filter.text.isEmpty());
+        refresh();
+        timer->start(100);
         filters->setEnabled(false);
-        worker = startTask<Results>(&dialog, {}, [root, filter](const auto &stop) {
-            return search(root, filter, stop);
-        }, [=](const Results &results) {
-            list->addItems(results.paths);
-            status->setText(QStringLiteral("Files found: %1    Unreadable entries: %2")
-                                .arg(results.paths.size()).arg(results.unreadable));
-            if (list->count()) {
-                list->setCurrentRow(0);
+        worker = startTask<Results>(&dialog, {}, [root, filter, progress](const auto &stop) {
+            return search(root, filter, *progress, stop);
+        }, [&](const Results &results) {
+            refresh();
+            matches = results.files;
+            list->setSortingEnabled(false);
+            for (const auto &item : matches) {
+                auto *row = new QTreeWidgetItem(list, {item.fileName(), QDir::toNativeSeparators(item.absolutePath())});
+                row->setData(0, Qt::UserRole, item.absoluteFilePath());
+                row->setToolTip(1, row->text(1));
+            }
+            list->setSortingEnabled(true);
+            const auto summary = QStringLiteral("Files found: %1    Unreadable entries: %2")
+                                     .arg(matches.size()).arg(results.unreadable);
+            status->setText(text->text().isEmpty() ? status->text() + QStringLiteral("    ") + summary : summary);
+            if (!matches.isEmpty()) {
+                list->setCurrentItem(list->topLevelItem(0));
                 list->setFocus();
                 go->setEnabled(true);
+                feed->setEnabled(true);
             }
         }, {}, [&] {
+            timer->stop();
             worker.clear();
             start->setEnabled(true);
             start->setText(QStringLiteral("Search"));
@@ -199,10 +281,11 @@ void findFiles(FilePanel *panel)
         });
     });
     mask->selectAll();
-    if (dialog.exec() == QDialog::Accepted && list->currentItem()) {
-        const QFileInfo file(QDir::fromNativeSeparators(list->currentItem()->text()));
-        panel->openDirectory(file.absolutePath(), file.fileName());
-    }
+    const int result = dialog.exec();
     if (worker)
         worker->cancel();
+    if (result == feedResult)
+        panel->showResults(matches);
+    else if (result == QDialog::Accepted && list->currentItem())
+        panel->revealFile(QFileInfo(list->currentItem()->data(0, Qt::UserRole).toString()));
 }

@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 
@@ -315,7 +316,10 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
                                TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled)
 {
     FileTransferResult result;
-    const QString targetPath = resolveDestination(source, destination, !move && !targetName.isEmpty());
+    const bool mixedSources = std::any_of(items.cbegin(), items.cend(), [&](const QFileInfo &item) {
+        return item.absolutePath() != source;
+    });
+    const QString targetPath = resolveDestination(source, destination, !move && (mixedSources || !targetName.isEmpty()));
     result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;

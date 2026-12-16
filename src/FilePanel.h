@@ -46,6 +46,9 @@ public:
     QString directoryAtCursor() const;
     void refreshNetworkDirectory();
     void refresh();
+    void showResults(const QList<QFileInfo> &files);
+    void revealFile(const QFileInfo &file);
+    bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
     QList<QFileInfo> markedItems() const;
@@ -82,6 +85,8 @@ private:
                         QAbstractItemModel *source, const QModelIndex &root);
     void openItem(const QModelIndex &index);
     void goUp();
+    void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
+    void leaveTemporary();
 
     QLabel *pathLabel_;
     QLineEdit *pathEdit_;
@@ -90,6 +95,11 @@ private:
     DriveBar *driveBar_;
     QTreeView *view_;
     QLabel *selectionSummary_;
+    QLabel *resultPath_;
+    QStandardItemModel *temporaryModel_ = nullptr;
+    QString savedCursor_;
+    QSet<QString> savedMarks_;
+    QString revealPath_;
     QFileSystemModel *localModel_ = nullptr;
     QStandardItemModel *networkModel_;
     PanelFileModel *filteredModel_;

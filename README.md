@@ -6,9 +6,13 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
 
+### Search results
+
+Alt+F7 shows filename and folder path in separate columns. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
+
 ### Multi-rename
 
-Choose **File > Multi-rename** for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
+Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
 
 ### File operation queue
 
@@ -37,7 +41,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 
 | Key | Command |
 | --- | --- |
-| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
+| Ctrl+M | Multi-rename selected items |\n| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
 | Ctrl+A | Select all files and folders |
 | Num + / Num - | Select / deselect files by wildcard, such as *.txt |
 | Num * | Invert file selection |
@@ -62,7 +66,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
-Use **Options → Configure viewer, editor and terminal** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
+Use **Options → Settings** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
 
 ## Build on Windows
 

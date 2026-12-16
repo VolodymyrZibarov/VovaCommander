@@ -9,6 +9,11 @@
 #include "ZipBrowser.h"
 
 #include <QDialog>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QProgressBar>
+#include <QMenuBar>
 #include <QDir>
 #include <QFile>
 #include <QMenu>
@@ -26,6 +31,13 @@ class CommanderTests : public QObject
     Q_OBJECT
     QTemporaryDir settings_;
 
+    static void capture(QWidget *widget, const QString &name)
+    {
+        const auto path = qEnvironmentVariable("COMMANDER_CAPTURE_DIR");
+        if (!path.isEmpty())
+            widget->grab().save(QDir(path).filePath(name + ".png"));
+    }
+
 private slots:
     void initTestCase()
     {
@@ -33,6 +45,128 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
+    }
+
+    void searchList()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        for (const QString sub : {"docs", "docs/notes", "out"})
+            QVERIFY(root.mkpath(sub));
+        for (const QString name : {"docs/report.txt", "docs/notes/report.txt", "docs/notes/second.txt"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("match"), 5);
+        }
+        userSettings().setValue("panes/left", root.filePath("docs"));
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.filePath("docs"));
+        const auto runSearch = [&](bool content) {
+            QTimer poll;
+            bool started = false;
+            connect(&poll, &QTimer::timeout, [&] {
+                auto *dialog = QApplication::activeModalWidget();
+                if (!dialog)
+                    return;
+                auto *tree = dialog->findChild<QTreeWidget *>();
+                if (!tree)
+                    return;
+                if (!started) {
+                    started = true;
+                    if (content) {
+                        for (auto *edit : dialog->findChildren<QLineEdit *>())
+                            if (edit->placeholderText().contains("UTF-8"))
+                                edit->setText("match");
+                    }
+                    for (auto *button : dialog->findChildren<QPushButton *>())
+                        if (button->text() == "Search")
+                            button->click();
+                    return;
+                }
+                if (tree->topLevelItemCount() != 3)
+                    return;
+                poll.stop();
+                QCOMPARE(tree->columnCount(), 2);
+                QCOMPARE(tree->topLevelItem(0)->text(0), QString("report.txt"));
+                QVERIFY(tree->topLevelItem(0)->text(1) != tree->topLevelItem(1)->text(1));
+                auto *bar = dialog->findChild<QProgressBar *>();
+                QCOMPARE(bar->isVisible(), content);
+                if (content) {
+                    QCOMPARE(bar->value(), 3);
+                    QCOMPARE(bar->maximum(), 3);
+                } else {
+                    const auto labels = dialog->findChildren<QLabel *>();
+                    QVERIFY(std::any_of(labels.begin(), labels.end(), [](auto *label) {
+                        return label->text().contains("Files checked: 3");
+                    }));
+                }
+                capture(dialog, content ? "text-search" : "search");
+                dialog->resize(560, 380);
+                capture(dialog, content ? "text-search-small" : "search-small");
+                for (auto *button : dialog->findChildren<QPushButton *>())
+                    if (button->text() == "Files to listbox")
+                        button->click();
+            });
+            poll.start(50);
+            QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
+        };
+        runSearch(false);
+        QTRY_VERIFY(window.isActiveWindow());
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QVERIFY(!panel->temporaryView());
+        runSearch(true);
+        QVERIFY(panel->temporaryView());
+        QTRY_VERIFY(window.isActiveWindow());
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(panel->markedItems().size(), 3);
+        QTest::keyClick(view, Qt::Key_End);
+        capture(&window, "results");
+        window.resize(870, 490);
+        capture(&window, "results-small");
+        QTest::keyClick(view, Qt::Key_Escape);
+        QVERIFY(!panel->temporaryView());
+        QCOMPARE(panel->directory(), root.filePath("docs"));
+        const QList<QFileInfo> hits{QFileInfo(root.filePath("docs/report.txt")), QFileInfo(root.filePath("docs/notes/second.txt"))};
+        panel->showResults(hits);
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QVERIFY(!panel->temporaryView());
+        panel->showResults(hits);
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QTimer::singleShot(100, &window, [] {
+            auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (prompt)
+                prompt->accept();
+        });
+        QTest::keyClick(view, Qt::Key_F5);
+        QTRY_VERIFY(root.exists("out/report.txt") && root.exists("out/second.txt"));
+        QTest::keyClick(view, Qt::Key_End);
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), root.filePath("docs/notes"));
+        QCOMPARE(panel->currentItem().fileName(), QString("second.txt"));
+        QCOMPARE(panel->markedItems().size(), 1);
+        QTimer::singleShot(100, &window, [] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
+        for (auto *action : window.menuBar()->actions()) {
+            if (action->text() == "Commands" || action->text() == "Options") {
+                auto *menu = action->menu();
+                menu->popup(window.pos());
+                capture(menu, action->text());
+                menu->close();
+            }
+        }
+        userSettings().clear();
     }
 
     void moveTree()

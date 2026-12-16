@@ -185,13 +185,13 @@ private:
             auto *data = new QMimeData;
             data->setUrls(urls);
             drag.setMimeData(data);
-            drag.exec(Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
+            drag.exec(panel_->temporaryView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
             panel_->refreshNetworkDirectory();
             return true;
         } else if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove
                    || event->type() == QEvent::Drop) {
             auto *drop = static_cast<QDropEvent *>(event);
-            if (!drop->mimeData()->hasUrls() || panel_->directory().isEmpty())
+            if (panel_->temporaryView() || !drop->mimeData()->hasUrls() || panel_->directory().isEmpty())
                 return false;
             const bool move = drop->source() && qobject_cast<QTreeView *>(drop->source()) && drop->modifiers().testFlag(Qt::ShiftModifier);
             const auto action = move ? Qt::MoveAction : Qt::CopyAction;
@@ -213,6 +213,8 @@ private:
             return true;
 #ifdef Q_OS_WIN
         } else if (event->type() == QEvent::ContextMenu) {
+            if (panel_->temporaryView())
+                return true;
             auto *context = static_cast<QContextMenuEvent *>(event);
             const auto index = view_->indexAt(context->pos()).siblingAtColumn(0);
             if (index.isValid())

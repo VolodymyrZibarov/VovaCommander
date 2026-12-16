@@ -31,7 +31,6 @@
 #include <QPainter>
 #include <QPromise>
 #include <QProgressDialog>
-#include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -487,6 +486,17 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     layout->addWidget(searchEdit_);
     layout->addWidget(view_, 1);
     layout->addWidget(selectionSummary_);
+    resultPath_ = new QLabel(this);
+    resultPath_->setAccessibleName(QStringLiteral("Current result path"));
+    resultPath_->setTextFormat(Qt::PlainText);
+    resultPath_->setWordWrap(true);
+    resultPath_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    resultPath_->hide();
+    layout->addWidget(resultPath_);
+    connect(this, &FilePanel::currentItemChanged, this, [this] {
+        if (temporaryView())
+            resultPath_->setText(QDir::toNativeSeparators(currentItem().absoluteFilePath()));
+    });
 
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Type"), QStringLiteral("Date Modified")});
     filteredModel_->setFolder(networkModel_, {}, false);
@@ -561,10 +571,6 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
         runningFolder_.clear();
         startFolderSize();
     });
-    auto *parentShortcut = new QShortcut(QKeySequence(Qt::Key_Backspace), view_);
-    parentShortcut->setContext(Qt::WidgetShortcut);
-    connect(parentShortcut, &QShortcut::activated, this, &FilePanel::goUp);
-
     openDirectory(QDir::homePath());
 }
 
@@ -589,6 +595,14 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
         if (object == view_ && key->modifiers() == Qt::AltModifier
             && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
             stepHistory(key->key() == Qt::Key_Left ? -1 : 1);
+            return true;
+        }
+        if (object == view_ && key->key() == Qt::Key_Backspace && key->modifiers() == Qt::NoModifier) {
+            goUp();
+            return true;
+        }
+        if (object == view_ && temporaryView() && key->key() == Qt::Key_Escape) {
+            leaveTemporary();
             return true;
         }
         if (object == view_ && handleSelectionKey(key))
@@ -927,6 +941,8 @@ void FilePanel::stepHistory(int direction)
 
 bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination)
 {
+    leaveTemporary();
+    revealPath_.clear();
     const QString enteredPath = QDir::fromNativeSeparators(path);
     if (enteredPath.isEmpty()) {
         QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Enter a folder path."));
@@ -1086,6 +1102,9 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     if (!changed)
         restoreMarks();
     restoreCursor(cursorName);
+    if (!revealPath_.isEmpty() && currentItem().absoluteFilePath() == revealPath_)
+        view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    revealPath_.clear();
 
     const QString nativePath = QDir::toNativeSeparators(directory_);
     pathLabel_->setText(nativePath);
@@ -1106,7 +1125,7 @@ void FilePanel::refresh()
 
 void FilePanel::refreshNetworkDirectory()
 {
-    if (!loadingDirectory_ && isNetworkPath(directory_)) {
+    if (!temporaryView() && !loadingDirectory_ && isNetworkPath(directory_)) {
         const QFileInfo item = currentItem();
         openDirectory(directory_, item.fileName().isEmpty() ? QStringLiteral("..") : item.fileName());
     }
@@ -1160,8 +1179,84 @@ void FilePanel::restoreMarks()
     view_->selectionModel()->select(marks, QItemSelectionModel::Select | QItemSelectionModel::Rows);
 }
 
+void FilePanel::showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor)
+{
+    closeSearch();
+    if (!temporaryView()) {
+        savedCursor_ = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
+        for (const auto &item : markedItems())
+            savedMarks_.insert(item.fileName());
+    } else {
+        temporaryModel_->deleteLater();
+    }
+    temporaryModel_ = model;
+    filteredModel_->setFolder(model, {}, true, false);
+    view_->setRootIndex({});
+    pathLabel_->setText(title);
+    pathLabel_->setToolTip(title);
+    pathStack_->setCurrentWidget(pathLabel_);
+    restoreCursor(cursor);
+    updateSelectionSummary();
+    emit currentItemChanged();
+    focusList();
+}
+
+void FilePanel::leaveTemporary()
+{
+    if (!temporaryView())
+        return;
+    temporaryModel_->deleteLater();
+    temporaryModel_ = nullptr;
+    resultPath_->hide();
+    const QModelIndex root = localModel_ ? localModel_->index(directory_) : QModelIndex();
+    QAbstractItemModel *model = networkModel_;
+    if (localModel_)
+        model = localModel_;
+    filteredModel_->setFolder(model, root, hasParent(directory_), false);
+    view_->setRootIndex(filteredModel_->mapFromSource(root));
+    pathLabel_->setText(QDir::toNativeSeparators(directory_));
+    pathLabel_->setToolTip(pathLabel_->text());
+    previousMarks_.swap(savedMarks_);
+    restoreMarks();
+    previousMarks_.clear();
+    restoreCursor(savedCursor_);
+    updateSelectionSummary();
+    emit currentItemChanged();
+    focusList();
+}
+
+void FilePanel::showResults(const QList<QFileInfo> &files)
+{
+    if (files.isEmpty() || loadingDirectory_)
+        return;
+    auto *model = new QStandardItemModel(this);
+    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"),
+                                      QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
+    for (const auto &file : files) {
+        auto *entry = new QStandardItem(icon, file.fileName());
+        entry->setData(file.fileName(), QFileSystemModel::FileNameRole);
+        entry->setData(file.absoluteFilePath(), QFileSystemModel::FilePathRole);
+        entry->setData(QVariant::fromValue(file), FileInfoRole);
+        model->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
+    }
+    resultPath_->show();
+    showTemporary(model, QStringLiteral("Search results (%1) - %2").arg(files.size())
+                             .arg(QDir::toNativeSeparators(directory_)), {});
+}
+
+void FilePanel::revealFile(const QFileInfo &file)
+{
+    if (openDirectory(file.absolutePath(), file.fileName()))
+        revealPath_ = file.absoluteFilePath();
+}
+
 void FilePanel::openItem(const QModelIndex &index)
 {
+    if (temporaryView()) {
+        revealFile(filteredModel_->fileInfo(index));
+        return;
+    }
     if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral("..")) {
         goUp();
         return;
@@ -1191,6 +1286,10 @@ void FilePanel::openItem(const QModelIndex &index)
 
 void FilePanel::goUp()
 {
+    if (temporaryView()) {
+        leaveTemporary();
+        return;
+    }
     if (!hasParent(directory_))
         return;
     if (openDirectory(parentPath(directory_), directory_.section(u'/', -1)))
@@ -1199,7 +1298,7 @@ void FilePanel::goUp()
 
 void FilePanel::editPath()
 {
-    pathEdit_->setText(pathLabel_->text());
+    pathEdit_->setText(QDir::toNativeSeparators(directory_));
     pathStack_->setCurrentWidget(pathEdit_);
     pathEdit_->setFocus();
     pathEdit_->selectAll();
