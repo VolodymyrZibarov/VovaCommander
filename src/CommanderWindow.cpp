@@ -13,7 +13,7 @@
 #include "QuickView.h"
 #include "Terminal.h"
 #include "UserSettings.h"
-#include "ZipBrowser.h"
+#include <QTemporaryDir>
 
 #include <QAction>
 #include <QApplication>
@@ -173,17 +173,6 @@ CommanderWindow::CommanderWindow()
             report(launch([] { return false; }));
     });
     auto *file = menuBar()->addMenu(QStringLiteral("File"));
-#ifdef Q_OS_WIN
-    file->addAction(QStringLiteral("Browse ZIP..."), this, [this] {
-        const auto items = activePanel_->selectedItems();
-        if (items.size() != 1 || !items.first().isFile()
-            || items.first().suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) != 0) {
-            QMessageBox::information(this, QStringLiteral("Browse ZIP"), QStringLiteral("Select one ZIP file first."));
-            return;
-        }
-        browseZip(this, items.first(), oppositePanel(activePanel_)->directory(), operations_);
-    });
-#endif
     auto *commandMenu = menuBar()->addMenu(QStringLiteral("Commands"));
     multiRenameAction_ = commandMenu->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
@@ -264,7 +253,10 @@ CommanderWindow::CommanderWindow()
             activePanel_->openDirectory(root);
     });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_R), this, [this] { activePanel_->refresh(); });
-    new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] { findFiles(activePanel_); });
+    new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] {
+        if (!activePanel_->inArchive())
+            findFiles(activePanel_);
+    });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_Left), this, [this] { activePanel_->stepHistory(-1); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_Right), this, [this] { activePanel_->stepHistory(1); });
@@ -411,7 +403,7 @@ void CommanderWindow::updateQuickView()
         destination->addWidget(quickView_);
     }
     destination->setCurrentWidget(quickView_);
-    quickView_->showItem(activePanel_->currentItem());
+    quickView_->showItem(activePanel_->inArchive() ? QFileInfo() : activePanel_->currentItem());
 }
 
 void CommanderWindow::toggleQuickView()
@@ -431,7 +423,7 @@ void CommanderWindow::updateActions()
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
     const qsizetype count = items.size();
-    const bool singleFile = count == 1 && items.constFirst().isFile();
+    const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
     const bool writable = !activePanel_->temporaryView();
     multiRenameAction_->setEnabled(writable && count > 0);
     newFolderAction_->setEnabled(writable);
@@ -536,7 +528,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+F3 / Ctrl+F4"), QStringLiteral("Sort files by name / extension"));
     add(QStringLiteral("Ctrl+F5 / Ctrl+F6"), QStringLiteral("Sort files by modification time / size"));
     add(QStringLiteral("Shift+F4"), QStringLiteral("Create or edit a named file"));
-    add(QStringLiteral("F5"), QStringLiteral("Copy files and folders to the opposite pane"));
+    add(QStringLiteral("F5"), QStringLiteral("Copy files and folders, including from a ZIP archive"));
     add(QStringLiteral("F6"), QStringLiteral("Move files and folders to the opposite pane"));
     add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
     add(QStringLiteral("F7 / F8"), QStringLiteral("Create a folder / Move to the Recycle Bin"));
@@ -562,7 +554,8 @@ void CommanderWindow::showShortcuts()
 
 void CommanderWindow::transferFiles(bool move)
 {
-    const QList<QFileInfo> items = activePanel_->selectedItems();
+    FilePanel *panel = activePanel_;
+    QList<QFileInfo> items = activePanel_->selectedItems();
     if (items.isEmpty())
         return;
 
@@ -632,20 +625,37 @@ void CommanderWindow::transferFiles(bool move)
         }
     }
 
-    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued);
+    std::shared_ptr<QTemporaryDir> stage;
+    if (panel->inArchive()) {
+        stage = panel->extractSelection(items);
+        if (!stage)
+            return;
+    }
+    beginTransfer(items, stage ? items.first().absolutePath() : source, destination.absolutePath(),
+                  targetName, move, queued, stage);
 }
 
 void CommanderWindow::clipboardFiles(bool paste)
 {
     auto *clipboard = QApplication::clipboard();
     if (!paste) {
+        auto items = activePanel_->selectedItems();
+        if (items.isEmpty())
+            return;
+        std::shared_ptr<QTemporaryDir> stage;
+        if (activePanel_->inArchive()) {
+            stage = activePanel_->extractSelection(items);
+            if (!stage)
+                return;
+        }
         QList<QUrl> urls;
-        for (const auto &item : activePanel_->selectedItems())
+        for (const auto &item : items)
             urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
         if (!urls.isEmpty()) {
             auto *data = new QMimeData;
             data->setUrls(urls);
             clipboard->setMimeData(data);
+            clipboardStage_ = stage;
         }
         return;
     }
@@ -657,11 +667,12 @@ void CommanderWindow::clipboardFiles(bool paste)
             items.append(QFileInfo(url.toLocalFile()));
     }
     if (!items.isEmpty())
-        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false);
+        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false, false, clipboardStage_);
 }
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
-                                    const QString &destination, const QString &targetName, bool move, bool queued)
+                                    const QString &destination, const QString &targetName, bool move, bool queued,
+                                    std::shared_ptr<QTemporaryDir> stage)
 {
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     operations_->submit(queued, [=](auto state, auto done) {
@@ -674,7 +685,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                 return;
             }
             reportFailures(this, title, result.failures);
-        }, [this, done] {
+        }, [this, done, stage] {
             updateActions();
             refreshNetworkPanels();
             done();

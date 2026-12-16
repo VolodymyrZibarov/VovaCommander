@@ -6,7 +6,9 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 ### ZIP archives on Windows
 
-Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
+Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
+
+F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
 ### Search results
 
@@ -34,7 +36,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format, such as `2026-12-16 14:42:12`. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
 - Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
-- Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
+- Enter or double-click opens a folder, browses a ZIP on Windows or launches another file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
 - The file list stays blank during navigation and appears as a complete listing. Folder loads that take a second show a cancelable progress dialog on local and network drives. Cancel returns to the previous listing.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
@@ -84,7 +86,7 @@ A new copied folder appears under its final name after the full tree succeeds. F
 
 **Options → Settings** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
-**File** contains Browse ZIP on Windows and Exit. **Commands** contains Multi-rename (Ctrl+M). **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+**File** contains Exit. **Commands** contains Multi-rename (Ctrl+M). **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
 
@@ -135,3 +137,5 @@ CommanderWindow captures the paths and confirmation choices. OperationQueue seri
 Drive label verification on Windows 11 covered both drive menus, mnemonic activation, local volumes and a mapped share. Inspected QWidget captures of both menus and the main window at 1100 x 640 and 880 x 540. The MSVC x64 Qt 6.10.3 Release package launched and the Qt Test suite passed.
 
 Alt+F7 verification covered single-pass file counts, text progress totals, duplicate filenames in separate directories, Files to listbox, mixed-folder F5 copy, Backspace, Escape and Enter selection. Inspected default and resized results, Commands and Options captures under build/.
+
+In-pane ZIP verification covered opening a mixed-method archive, navigating into a subfolder and back, extracting a single member, F5 copying a folder, disabled write actions and restarting in the containing directory. Inspected default and resized pane captures. The packaged Windows app launched and all Qt tests passed. External clipboard consumers and launching the configured viewer from an archive were not exercised.

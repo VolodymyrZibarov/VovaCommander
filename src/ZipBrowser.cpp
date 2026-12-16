@@ -1,25 +1,15 @@
 #include "ZipBrowser.h"
 
 #include "FileNames.h"
-#include "FilePanel.h"
-#include "FileSize.h"
-#include "FileTransfer.h"
-#include "OperationQueue.h"
-
 #include <QApplication>
-#include <QDialogButtonBox>
 #include <QDir>
-#include <QHeaderView>
 #include <QFile>
 #include <QEventLoop>
-#include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
 #include <QProgressDialog>
-#include <QPushButton>
 #include <QTemporaryDir>
-#include <QTreeWidget>
-#include <QVBoxLayout>
+#include <QTimer>
 
 bool safeArchivePath(const QString &path)
 {
@@ -39,7 +29,7 @@ bool readZip(QWidget *owner, const QStringList &arguments, const QByteArray &sel
     QProgressDialog progress(selection.isEmpty() ? QStringLiteral("Reading archive directory...")
                                                  : QStringLiteral("Extracting selected files..."),
                              QStringLiteral("Cancel"), 0, 0, owner);
-    progress.setMinimumDuration(0);
+    progress.setMinimumDuration(1000);
     progress.setWindowModality(Qt::WindowModal);
     QEventLoop loop;
     QObject::connect(&progress, &QProgressDialog::canceled, &process, &QProcess::kill);
@@ -52,9 +42,19 @@ bool readZip(QWidget *owner, const QStringList &arguments, const QByteArray &sel
     if (process.state() != QProcess::NotRunning) {
         process.write(selection);
         process.closeWriteChannel();
-        progress.show();
+        // Keep the pane stable while the reader starts. A fast listing never
+        // takes focus away from the file list.
+        QTimer delay;
+        delay.setSingleShot(true);
+        QObject::connect(&delay, &QTimer::timeout, &loop, &QEventLoop::quit);
+        delay.start(1000);
         if (process.state() != QProcess::NotRunning)
-            loop.exec();
+            loop.exec(QEventLoop::ExcludeUserInputEvents);
+        if (process.state() != QProcess::NotRunning) {
+            progress.show();
+            if (process.state() != QProcess::NotRunning)
+                loop.exec();
+        }
     }
     const bool canceled = progress.wasCanceled();
     progress.hide();
@@ -69,43 +69,15 @@ bool readZip(QWidget *owner, const QStringList &arguments, const QByteArray &sel
     return true;
 }
 
-struct Member
-{
-    QString path;
-    QByteArray record;
-    QTreeWidgetItem *row;
-    bool directory;
-};
-
-bool selected(QTreeWidgetItem *row)
-{
-    for (; row; row = row->parent())
-        if (row->isSelected())
-            return true;
-    return false;
 }
 
-}
-
-void browseZip(QWidget *owner, const QFileInfo &archive, const QString &destination, OperationQueue *queue)
+std::unique_ptr<ZipBrowser> ZipBrowser::open(QWidget *owner, const QString &path)
 {
-    const QString zip = archive.absoluteFilePath();
     QByteArray listing;
-    if (!readZip(owner, {zip}, {}, listing))
-        return;
-    QDialog dialog(owner);
-    dialog.setWindowTitle(QStringLiteral("Browse ZIP - %1").arg(archive.fileName()));
-    dialog.resize(680, 460);
-    auto *layout = new QVBoxLayout(&dialog);
-    auto *tree = new QTreeWidget;
-    tree->setHeaderLabels({QStringLiteral("Name"), QStringLiteral("Unpacked bytes")});
-    tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    tree->header()->setStretchLastSection(false);
-    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    layout->addWidget(tree);
-    QHash<QString, QTreeWidgetItem *> nodes;
-    QList<Member> members;
+    if (!readZip(owner, {path}, {}, listing))
+        return {};
+    auto archive = std::make_unique<ZipBrowser>();
+    archive->archive_ = path;
     int skipped = 0;
     for (const auto &line : listing.split('\n')) {
         const auto record = line.trimmed();
@@ -116,95 +88,87 @@ void browseZip(QWidget *owner, const QFileInfo &archive, const QString &destinat
             ++skipped;
             continue;
         }
-        QString path = QString::fromUtf8(QByteArray::fromBase64(fields[2]));
-        const bool folder = path.endsWith(u'/');
+        QString memberPath = QString::fromUtf8(QByteArray::fromBase64(fields[2]));
+        const bool folder = memberPath.endsWith(u'/');
         if (folder)
-            path.chop(1);
-        if (!safeArchivePath(path)) {
+            memberPath.chop(1);
+        if (!safeArchivePath(memberPath)) {
             ++skipped;
             continue;
         }
-        auto *node = tree->invisibleRootItem();
-        QString prefix;
-        for (const auto &part : path.split(u'/')) {
-            prefix += u'/' + part;
-            auto *&child = nodes[prefix];
-            if (!child)
-                child = new QTreeWidgetItem(node, {part});
-            node = child;
-        }
-        if (!folder)
-            node->setText(1, formatByteCount(fields[1].toLongLong()));
-        members.append({path, record, node, folder});
+        archive->members_.append({memberPath, record, folder, fields[1].toLongLong()});
     }
-    auto *summary = new QLabel(QStringLiteral("Entries: %1    Unsafe or unsupported names skipped: %2")
-                                   .arg(members.size()).arg(skipped));
-    layout->addWidget(summary);
-    auto *pathLabel = new QLabel(QStringLiteral("Extract to: %1").arg(QDir::toNativeSeparators(destination)));
-    pathLabel->setTextFormat(Qt::PlainText);
-    pathLabel->setWordWrap(true);
-    layout->addWidget(pathLabel);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-    auto *extract = buttons->addButton(QStringLiteral("Extract selected"), QDialogButtonBox::ActionRole);
-    auto *all = buttons->addButton(QStringLiteral("Extract all"), QDialogButtonBox::ActionRole);
-    all->setEnabled(!members.isEmpty() && !destination.isEmpty());
-    extract->setEnabled(false);
-    layout->addWidget(buttons);
-    bool everything = false;
-    QObject::connect(tree, &QTreeWidget::itemSelectionChanged, &dialog, [&] {
-        extract->setEnabled(!destination.isEmpty() && !tree->selectedItems().isEmpty());
-    });
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(extract, &QPushButton::clicked, &dialog, &QDialog::accept);
-    QObject::connect(all, &QPushButton::clicked, &dialog, [&] { everything = true; dialog.accept(); });
-    if (dialog.exec() != QDialog::Accepted)
-        return;
+    archive->skipped_ = skipped;
+    return archive;
+}
 
+QString ZipBrowser::up()
+{
+    prefix_.chop(1);
+    const auto name = prefix_.section(u'/', -1);
+    prefix_.chop(name.size());
+    return name;
+}
+
+QList<ZipBrowser::Entry> ZipBrowser::children() const
+{
+    QList<Entry> result;
+    QSet<QString> seen;
+    for (const auto &member : members_) {
+        if (!member.path.startsWith(prefix_))
+            continue;
+        const auto relative = member.path.mid(prefix_.size());
+        const auto name = relative.section(u'/', 0, 0);
+        if (seen.contains(name))
+            continue;
+        seen.insert(name);
+        const bool folder = member.directory || relative.contains(u'/');
+        result.append({name, folder, folder ? 0 : member.size});
+    }
+    return result;
+}
+
+std::shared_ptr<QTemporaryDir> ZipBrowser::extract(QWidget *owner, QList<QFileInfo> &items) const
+{
+    QSet<QString> selected;
+    for (const auto &item : std::as_const(items))
+        selected.insert(item.fileName());
     auto stage = std::make_shared<QTemporaryDir>();
     QDir root(stage->path());
     if (!stage->isValid() || !root.mkdir("files") || !root.mkdir("tree")) {
         QMessageBox::warning(owner, QStringLiteral("Extract"), QStringLiteral("Cannot create temporary storage."));
-        return;
+        return {};
     }
     QDir treeRoot(root.filePath("tree"));
     QByteArray request;
     QList<Member> files;
-    for (const auto &member : members) {
-        if (!everything && !selected(member.row))
+    for (auto member : members_) {
+        if (!member.path.startsWith(prefix_))
+            continue;
+        member.path.remove(0, prefix_.size());
+        if (!selected.contains(member.path.section(u'/', 0, 0)))
             continue;
         const auto parent = member.directory ? member.path : member.path.left(qMax<qsizetype>(0, member.path.lastIndexOf(u'/')));
         if (!parent.isEmpty() && !treeRoot.mkpath(parent)) {
             QMessageBox::warning(owner, QStringLiteral("Extract"), QStringLiteral("Cannot create %1").arg(parent));
-            return;
+            return {};
         }
         if (!member.directory) {
             files.append(member);
             request += member.record + '\n';
         }
     }
-    if (!request.isEmpty() && !readZip(owner, {zip, root.filePath("files")}, request, listing))
-        return;
+    QByteArray output;
+    if (!request.isEmpty() && !readZip(owner, {archive_, root.filePath("files")}, request, output))
+        return {};
     for (const auto &file : files) {
         const QString index = QString::fromLatin1(file.record.split('\t').first());
         if (!QFile::rename(root.filePath("files/" + index), treeRoot.filePath(file.path))) {
             QMessageBox::warning(owner, QStringLiteral("Extract"),
                                  QStringLiteral("Duplicate or unusable archive path: %1").arg(file.path));
-            return;
+            return {};
         }
     }
-    const auto items = treeRoot.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
-    if (items.isEmpty())
-        return;
-    queue->submit(false, [owner, stage, items, destination, treeRoot](auto state, auto done) {
-        startFileTransfer(owner, items, treeRoot.path(), destination, {}, false,
-            [owner](const FileTransferResult &result) {
-                if (!result.validDestination || !result.failures.isEmpty())
-                    QMessageBox::warning(owner, QStringLiteral("Extract"),
-                        result.failures.isEmpty() ? QStringLiteral("Destination unavailable.") : result.failures.first());
-            }, [owner, stage, done] {
-                for (auto *panel : owner->findChildren<FilePanel *>())
-                    panel->refreshNetworkDirectory();
-                done();
-            }, state);
-    });
+    items = treeRoot.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+    return items.isEmpty() ? nullptr : stage;
 }

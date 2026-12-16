@@ -4,7 +4,9 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 ### ZIP archives on Windows
 
-Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
+Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
+
+F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
 ### Search results
 
@@ -27,7 +29,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 ## First milestone
 
 - Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
-- Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
+- Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up.
 - The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.
 - Open the pinned `..` row to go up. Alt plus a character jumps to the first name that starts with what you type, ignoring case, while the entire list stays visible. Keep typing with or without Alt, use Up and Down to move between matches, or press Enter to open the highlighted match. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.

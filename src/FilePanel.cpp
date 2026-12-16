@@ -6,6 +6,7 @@
 #include "FilePrograms.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
+#include "ZipBrowser.h"
 
 #include <QApplication>
 #include <QCollator>
@@ -53,6 +54,8 @@ struct DirectorySnapshot
 
 namespace {
 
+constexpr int ArchiveFolderRole = Qt::UserRole + 51;
+constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
@@ -284,6 +287,8 @@ public:
 
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
+        if (role == Qt::DisplayRole && index.siblingAtColumn(0).data(ArchiveFolderRole).isValid())
+            return QSortFilterProxyModel::data(index, role);
         if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Modified))
             return fileInfo(index).lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Type)) {
@@ -382,8 +387,9 @@ protected:
 
         const QFileInfo leftInfo = sourceFileInfo(leftNameIndex);
         const QFileInfo rightInfo = sourceFileInfo(rightNameIndex);
-        const bool leftIsFolder = leftInfo.isDir() || leftInfo.isJunction();
-        const bool rightIsFolder = rightInfo.isDir() || rightInfo.isJunction();
+        const bool archived = leftNameIndex.data(ArchiveFolderRole).isValid();
+        const bool leftIsFolder = archived ? leftNameIndex.data(ArchiveFolderRole).toBool() : leftInfo.isDir() || leftInfo.isJunction();
+        const bool rightIsFolder = archived ? rightNameIndex.data(ArchiveFolderRole).toBool() : rightInfo.isDir() || rightInfo.isJunction();
         if (leftIsFolder != rightIsFolder)
             return ascending ? leftIsFolder : rightIsFolder;
         if (leftIsFolder) {
@@ -393,6 +399,13 @@ protected:
 
         switch (static_cast<FilePanel::SortColumn>(left.column())) {
         case FilePanel::SortColumn::Size:
+            if (archived) {
+                const auto a = leftNameIndex.data(ArchiveSizeRole).toLongLong();
+                const auto b = rightNameIndex.data(ArchiveSizeRole).toLongLong();
+                if (a != b)
+                    return a < b;
+                break;
+            }
             if (leftInfo.size() != rightInfo.size())
                 return leftInfo.size() < rightInfo.size();
             break;
@@ -403,7 +416,7 @@ protected:
             break;
         }
         case FilePanel::SortColumn::Modified:
-            if (leftInfo.lastModified() != rightInfo.lastModified())
+            if (!archived && leftInfo.lastModified() != rightInfo.lastModified())
                 return leftInfo.lastModified() < rightInfo.lastModified();
             break;
         case FilePanel::SortColumn::Name:
@@ -494,7 +507,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     resultPath_->hide();
     layout->addWidget(resultPath_);
     connect(this, &FilePanel::currentItemChanged, this, [this] {
-        if (temporaryView())
+        if (temporaryView() && !inArchive())
             resultPath_->setText(QDir::toNativeSeparators(currentItem().absoluteFilePath()));
     });
 
@@ -682,7 +695,7 @@ bool FilePanel::handleSelectionKey(const QKeyEvent *key)
     if (insert || space || shiftArrow) {
         const QFileInfo item = currentItem();
         if (!item.filePath().isEmpty()) {
-            const bool countFolder = space && (item.isDir() || item.isJunction());
+            const bool countFolder = !inArchive() && space && (item.isDir() || item.isJunction());
             selection->select(current, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
             if (countFolder && selection->isSelected(current))
                 queueFolderSize(item);
@@ -724,7 +737,8 @@ void FilePanel::selectByMask(int key)
     for (int i = 0; i < filteredModel_->rowCount(view_->rootIndex()); ++i) {
         const auto index = filteredModel_->index(i, 0, view_->rootIndex());
         const auto item = filteredModel_->fileInfo(index);
-        if (item.isFile() && pattern.match(item.fileName()).hasMatch())
+        const bool file = inArchive() ? !index.data(ArchiveFolderRole).toBool() : item.isFile();
+        if (file && pattern.match(item.fileName()).hasMatch())
             rows.select(index, index);
     }
     const auto mode = invert ? QItemSelectionModel::Toggle
@@ -794,6 +808,19 @@ void FilePanel::selectSearchMatch(int direction)
 
 void FilePanel::updateSelectionSummary()
 {
+    if (inArchive()) {
+        const auto rows = view_->selectionModel()->selectedRows();
+        qint64 total = 0;
+        for (const auto &index : rows)
+            total += index.data(ArchiveSizeRole).toLongLong();
+        QString summary;
+        if (!rows.isEmpty())
+            summary = QStringLiteral("%1 selected - %2").arg(rows.size()).arg(formatByteCount(total));
+        if (archive_->skipped())
+            summary += QStringLiteral("   Unsafe names skipped: %1").arg(archive_->skipped());
+        selectionSummary_->setText(summary);
+        return;
+    }
     const QList<QFileInfo> marked = markedItems();
     if (marked.isEmpty()) {
         selectionSummary_->clear();
@@ -876,6 +903,8 @@ QString FilePanel::directory() const
 
 QString FilePanel::directoryAtCursor() const
 {
+    if (inArchive())
+        return directory_;
     if (view_->currentIndex().data(QFileSystemModel::FileNameRole).toString() == QStringLiteral("..")
         && hasParent(directory_))
         return parentPath(directory_);
@@ -1119,6 +1148,10 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
 
 void FilePanel::refresh()
 {
+    if (inArchive()) {
+        showArchiveFolder(currentItem().fileName());
+        return;
+    }
     if (!loadingDirectory_ && !directory_.isEmpty())
         openDirectory(directory_, currentItem().fileName(), historyIndex_);
 }
@@ -1207,6 +1240,8 @@ void FilePanel::leaveTemporary()
         return;
     temporaryModel_->deleteLater();
     temporaryModel_ = nullptr;
+    archive_.reset();
+    view_->setColumnHidden(3, false);
     resultPath_->hide();
     const QModelIndex root = localModel_ ? localModel_->index(directory_) : QModelIndex();
     QAbstractItemModel *model = networkModel_;
@@ -1225,9 +1260,42 @@ void FilePanel::leaveTemporary()
     focusList();
 }
 
+std::shared_ptr<QTemporaryDir> FilePanel::extractSelection(QList<QFileInfo> &items)
+{
+    return archive_ ? archive_->extract(this, items) : nullptr;
+}
+
+void FilePanel::showArchiveFolder(const QString &cursor)
+{
+    auto *model = new QStandardItemModel(this);
+    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"),
+                                      QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    const auto path = archive_->currentPath();
+    const auto folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
+    const auto fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
+    const auto add = [&](const ZipBrowser::Entry &entry) {
+        auto *row = new QStandardItem(entry.folder ? folderIcon : fileIcon, entry.name);
+        row->setData(entry.name, QFileSystemModel::FileNameRole);
+        row->setData(entry.folder, ArchiveFolderRole);
+        row->setData(entry.size, ArchiveSizeRole);
+        if (entry.name != u"..") {
+            row->setData(path + entry.name, QFileSystemModel::FilePathRole);
+            row->setData(QVariant::fromValue(QFileInfo(path + entry.name)), FileInfoRole);
+        }
+        auto *size = new QStandardItem(entry.folder ? QString() : formatByteCount(entry.size));
+        auto *type = new QStandardItem(entry.folder ? QString() : fileExtension(entry.name).toString());
+        model->appendRow({row, size, type, new QStandardItem});
+    };
+    add({QStringLiteral(".."), true, 0});
+    for (const auto &entry : archive_->children())
+        add(entry);
+    showTemporary(model, QDir::toNativeSeparators(path), cursor);
+    view_->setColumnHidden(3, true);
+}
+
 void FilePanel::showResults(const QList<QFileInfo> &files)
 {
-    if (files.isEmpty() || loadingDirectory_)
+    if (files.isEmpty() || loadingDirectory_ || inArchive())
         return;
     auto *model = new QStandardItemModel(this);
     model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"),
@@ -1253,6 +1321,26 @@ void FilePanel::revealFile(const QFileInfo &file)
 
 void FilePanel::openItem(const QModelIndex &index)
 {
+    if (inArchive()) {
+        const auto row = index.siblingAtColumn(0);
+        const QString name = row.data(QFileSystemModel::FileNameRole).toString();
+        if (name == u"..") {
+            goUp();
+        } else if (row.data(ArchiveFolderRole).toBool()) {
+            archive_->enter(name);
+            showArchiveFolder();
+        } else {
+            QList<QFileInfo> file{filteredModel_->fileInfo(row)};
+            auto stage = extractSelection(file);
+            if (stage) {
+                if (FilePrograms::open(file.first(), FilePrograms::Mode::View))
+                    viewedFiles_.append(stage);
+                else
+                    QMessageBox::warning(this, QStringLiteral("View"), QStringLiteral("Could not open this file."));
+            }
+        }
+        return;
+    }
     if (temporaryView()) {
         revealFile(filteredModel_->fileInfo(index));
         return;
@@ -1266,6 +1354,16 @@ void FilePanel::openItem(const QModelIndex &index)
         openDirectory(entry.absoluteFilePath());
         return;
     }
+#ifdef Q_OS_WIN
+    if (entry.suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0 && entry.isFile()) {
+        auto archive = ZipBrowser::open(this, entry.absoluteFilePath());
+        if (archive) {
+            archive_ = std::move(archive);
+            showArchiveFolder();
+        }
+        return;
+    }
+#endif
     if (isNetworkPath(entry.absoluteFilePath())) {
         startTask<bool>(this, QStringLiteral("Opening network file…"), [entry](const auto &canceled) {
             const QString target = linkTarget(entry);
@@ -1286,6 +1384,10 @@ void FilePanel::openItem(const QModelIndex &index)
 
 void FilePanel::goUp()
 {
+    if (inArchive() && !archive_->atRoot()) {
+        showArchiveFolder(archive_->up());
+        return;
+    }
     if (temporaryView()) {
         leaveTemporary();
         return;

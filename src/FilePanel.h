@@ -7,6 +7,10 @@
 #include <QSet>
 #include <QStringList>
 #include <QWidget>
+#include <memory>
+
+class ZipBrowser;
+class QTemporaryDir;
 
 class QFileSystemModel;
 class QAbstractItemModel;
@@ -48,6 +52,8 @@ public:
     void refresh();
     void showResults(const QList<QFileInfo> &files);
     void revealFile(const QFileInfo &file);
+    bool inArchive() const { return bool(archive_); }
+    std::shared_ptr<QTemporaryDir> extractSelection(QList<QFileInfo> &items);
     bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
@@ -87,6 +93,7 @@ private:
     void goUp();
     void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
     void leaveTemporary();
+    void showArchiveFolder(const QString &cursor = QStringLiteral(".."));
 
     QLabel *pathLabel_;
     QLineEdit *pathEdit_;
@@ -96,6 +103,8 @@ private:
     QTreeView *view_;
     QLabel *selectionSummary_;
     QLabel *resultPath_;
+    std::unique_ptr<ZipBrowser> archive_;
+    QList<std::shared_ptr<QTemporaryDir>> viewedFiles_;
     QStandardItemModel *temporaryModel_ = nullptr;
     QString savedCursor_;
     QSet<QString> savedMarks_;

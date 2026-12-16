@@ -169,7 +169,7 @@ private:
         if (event->type() == QEvent::MouseButtonPress) {
             auto *mouse = static_cast<QMouseEvent *>(event);
             pressed_ = mouse->position().toPoint();
-            dragging_ = mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier;
+            dragging_ = !panel_->inArchive() && mouse->button() == Qt::LeftButton && mouse->modifiers() == Qt::NoModifier;
         } else if (event->type() == QEvent::MouseMove && dragging_) {
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (!(mouse->buttons() & Qt::LeftButton)

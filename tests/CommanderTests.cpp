@@ -116,6 +116,10 @@ private slots:
                     if (button->text() == "Files to listbox")
                         button->click();
             });
+            QTimer::singleShot(5000, &poll, [] {
+                if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                    dialog->reject();
+            });
             poll.start(50);
             QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
         };
@@ -153,11 +157,16 @@ private slots:
         QTRY_COMPARE(panel->directory(), root.filePath("docs/notes"));
         QCOMPARE(panel->currentItem().fileName(), QString("second.txt"));
         QCOMPARE(panel->markedItems().size(), 1);
-        QTimer::singleShot(100, &window, [] {
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+        QTRY_VERIFY(window.isActiveWindow());
+        QString dialogTitle;
+        QTimer::singleShot(100, &window, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                dialogTitle = dialog->windowTitle();
                 dialog->reject();
+            }
         });
         QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
+        QCOMPARE(dialogTitle, QString("Multi-rename"));
         for (auto *action : window.menuBar()->actions()) {
             if (action->text() == "Commands" || action->text() == "Options") {
                 auto *menu = action->menu();
@@ -287,36 +296,75 @@ private slots:
             "wJouAAAACgAAAA4AAAAAAAAAAAAAAIABNQAAAHVuc2VsZWN0ZWQuYmluUEsBAhQAFAAAAAAAtoqQXab96rUHAAAABw"
             "AAAAoAAAAAAAAAAAAAAIABjwAAAC4uL291dHNpZGVQSwUGAAAAAAMAAwCyAAAAvgAAAAAA"));
         zip.close();
-        QWidget owner;
-        OperationQueue queue(&owner);
-        QTimer timer;
-        bool visited = false;
-        connect(&timer, &QTimer::timeout, [&] {
-            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            auto *tree = dialog->findChild<QTreeWidget *>();
-            if (!tree)
-                return;
-            timer.stop();
-            tree->topLevelItem(0)->setSelected(true);
-            visited = tree->topLevelItemCount() == 2;
-            for (auto *button : dialog->findChildren<QPushButton *>()) {
-                if (button->text() == "Extract selected") {
-                    button->click();
-                    return;
-                }
+        const auto out = temp.filePath("out");
+        QVERIFY(QDir().mkdir(out));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", out);
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        panel->focusCreatedFolder(temp.path(), "sample.zip");
+        QTRY_COMPARE(panel->currentItem().fileName(), QString("sample.zip"));
+        QTest::keyClick(view, Qt::Key_Return);
+        QVERIFY(panel->inArchive());
+        QCOMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QCOMPARE(userSettings().value("panes/left").toString(), temp.path());
+        QTest::keyClick(view, Qt::Key_Down);
+        QCOMPARE(panel->currentItem().fileName(), QString("folder"));
+        QTRY_VERIFY(window.isActiveWindow());
+        capture(&window, "archive");
+        QTest::keyClick(view, Qt::Key_Return);
+        window.resize(860, 480);
+        QTest::keyClick(view, Qt::Key_Down);
+        QCOMPARE(panel->currentItem().fileName(), QString("hello.txt"));
+        capture(&window, "archive-small");
+        for (auto *action : window.findChildren<QAction *>()) {
+            if (action->text() == "F6 Move" || action->text() == "F7 New folder" || action->text() == "F8 Delete")
+                QVERIFY(!action->isEnabled());
+            QVERIFY(action->text() != "Browse ZIP...");
+        }
+        auto files = panel->selectedItems();
+        auto stage = panel->extractSelection(files);
+        QVERIFY(stage);
+        QCOMPARE(files.size(), 1);
+        QCOMPARE(files.first().fileName(), QString("hello.txt"));
+        QCOMPARE(files.first().size(), 5);
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QCOMPARE(panel->currentItem().fileName(), QString("folder"));
+        QTRY_VERIFY(window.isActiveWindow());
+        QString requested;
+        QTimer::singleShot(100, &window, [&] {
+            auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (prompt) {
+                requested = QDir::fromNativeSeparators(prompt->textValue());
+                prompt->accept();
             }
-            dialog->reject();
         });
-        timer.start(30);
-        browseZip(&owner, QFileInfo(zip), temp.path(), &queue);
-        QVERIFY(visited);
-        QTRY_VERIFY(!queue.busy());
-        QFile result(temp.filePath("folder/hello.txt"));
+        QTest::keyClick(view, Qt::Key_F5);
+        QCOMPARE(requested, out + "/folder");
+        QFile result(temp.filePath("out/folder/hello.txt"));
+        QTRY_VERIFY(result.exists());
         QVERIFY(result.open(QIODevice::ReadOnly));
         QCOMPARE(result.readAll(), QByteArray("hello"));
-        QVERIFY(!QFile::exists(temp.filePath("unselected.bin")));
+        QVERIFY(!QFile::exists(temp.filePath("out/unselected.bin")));
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QVERIFY(!panel->temporaryView());
+        QCOMPARE(panel->currentItem().fileName(), QString("sample.zip"));
+        QTest::keyClick(view, Qt::Key_Return);
+        QVERIFY(panel->inArchive());
+        window.close();
+        CommanderWindow restored;
+        const auto panes = restored.findChildren<FilePanel *>();
+        QTRY_VERIFY(std::any_of(panes.begin(), panes.end(), [&](auto *p) {
+            return p->directory() == temp.path() && !p->temporaryView();
+        }));
+        userSettings().clear();
     }
 #endif
 
