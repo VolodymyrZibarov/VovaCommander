@@ -123,3 +123,7 @@ Qt Test and CTest passed with VOVACOMMANDER_TESTS enabled for moves, overlap rej
 Multi-rename checks covered counter and substring expansion, duplicate, invalid and occupied names, a two-file swap, cancellation rollback and default/resized preview captures.
 
 ZIP tests covered unsafe path rejection and selective extraction from an archive containing a deflated member, an unsupported bzip2 member and a parent traversal entry. The extracted bytes matched and the unselected file was absent. Inspected default and resized ZIP tree captures.
+
+### Source map for file operations
+
+CommanderWindow captures the paths and confirmation choices. OperationQueue serializes work. OperationProgress owns the dialog, background worker and pause checkpoints. FileTransfer plans and executes copies and moves, FileConflicts handles name conflicts, and FileRemoval plans and performs deletions. FileOperations_p.h is the private interface between the workers and progress UI. The Windows Release build, Qt tests and portable smoke checks passed after this split.

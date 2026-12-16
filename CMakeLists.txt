@@ -27,6 +27,9 @@ set(commander_sources
     src/FileSearch.h
     src/FileConflicts.cpp
     src/FileConflicts.h
+    src/FileOperations_p.h
+    src/FileRemoval.cpp
+    src/OperationProgress.cpp
     src/FileTransfer.cpp
     src/FileTransfer.h
     src/FileNames.h
@@ -150,6 +153,7 @@ if(VOVACOMMANDER_TESTS)
     enable_testing()
     find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Test)
     qt_add_executable(CommanderTests tests/CommanderTests.cpp ${commander_sources})
+    set_target_properties(CommanderTests PROPERTIES WIN32_EXECUTABLE FALSE)
     target_compile_features(CommanderTests PRIVATE cxx_std_17)
     target_include_directories(CommanderTests PRIVATE src)
     target_link_libraries(CommanderTests PRIVATE Qt6::Test Qt6::Widgets Qt6::Concurrent)

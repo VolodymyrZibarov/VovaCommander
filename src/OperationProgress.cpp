@@ -1,0 +1,240 @@
+#include "FileOperations_p.h"
+#include "OperationQueue.h"
+
+#include "FileConflicts.h"
+#include "FileSize.h"
+
+#include <QApplication>
+#include <QDialog>
+#include <QElapsedTimer>
+#include <QFontMetrics>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QThread>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <deque>
+#include <memory>
+
+using namespace FileOperations;
+
+namespace {
+
+class TransferDialog final : public QDialog
+{
+public:
+    TransferDialog(QWidget *owner, const QString &title, const QString &countFormat,
+                   std::shared_ptr<TransferProgress> progress, std::shared_ptr<OperationState> state)
+        : QDialog(owner), progress_(std::move(progress)), state_(std::move(state)),
+          fileLabel_(new QLabel(this)), fileBar_(new QProgressBar(this)),
+          filesLabel_(new QLabel(this)), bytesLabel_(new QLabel(this)), totalBar_(new QProgressBar(this)),
+          speedLabel_(new QLabel(this)), cancel_(new QPushButton(QStringLiteral("Cancel"), this)),
+          countFormat_(countFormat)
+    {
+        setWindowTitle(title);
+        setWindowModality(Qt::WindowModal);
+
+        fileLabel_->setTextFormat(Qt::PlainText);
+        fileLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        fileBar_->setAccessibleName(QStringLiteral("Current file progress"));
+        totalBar_->setAccessibleName(QStringLiteral("Overall transfer progress"));
+        auto *layout = new QVBoxLayout(this);
+        layout->addWidget(fileLabel_);
+        layout->addWidget(fileBar_);
+        layout->addSpacing(8);
+        layout->addWidget(filesLabel_);
+        layout->addWidget(bytesLabel_);
+        layout->addWidget(totalBar_);
+        layout->addWidget(speedLabel_);
+        auto *buttons = new QHBoxLayout;
+        auto *queue = new QPushButton(QStringLiteral("F2 Queue"));
+        queue->setShortcut(Qt::Key_F2);
+        auto *pause = new QPushButton(QStringLiteral("Pause"));
+        buttons->addWidget(queue);
+        buttons->addStretch();
+        buttons->addWidget(pause);
+        buttons->addWidget(cancel_);
+        layout->addLayout(buttons);
+        connect(queue, &QPushButton::clicked, this, [this] {
+            state_->background = true;
+            hide();
+        });
+        connect(pause, &QPushButton::clicked, this, [this, pause] {
+            state_->paused = !state_->paused;
+            pause->setText(state_->paused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
+        });
+        connect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
+        resize(500, sizeHint().height());
+
+        clock_.start();
+        samples_.push_back({0, 0});
+        refresh();
+        auto *timer = new QTimer(this);
+        connect(timer, &QTimer::timeout, this, [this] { refresh(); });
+        timer->start(100);
+    }
+
+    void refresh()
+    {
+        const Progress progress = progress_->snapshot();
+        if (!cancel_->isEnabled())
+            return;
+        const qint64 total = progress.completedBytes + (progress.fileFinished ? 0 : progress.fileBytes);
+        updateBar(fileBar_, progress.fileBytes, progress.fileSize, progress.preparing || progress.fileBusy,
+                  progress.fileFinished);
+        updateBar(totalBar_, total, progress.totalBytes, progress.preparing,
+                  progress.totalFiles > 0 && progress.totalFiles == progress.completedFiles);
+
+        const QString fileName = progress.preparing ? QStringLiteral("Collecting files…") : progress.fileName;
+        fileLabel_->setText(fileLabel_->fontMetrics().elidedText(fileName, Qt::ElideMiddle, fileLabel_->width()));
+        if (fileLabel_->toolTip() != fileName)
+            fileLabel_->setToolTip(fileName);
+        filesLabel_->setText(countFormat_.arg(formatByteCount(progress.completedFiles),
+                                              formatByteCount(progress.totalFiles)));
+        bytesLabel_->setText(QStringLiteral("Total size: %1 / %2 bytes")
+                                 .arg(formatByteCount(total), formatByteCount(progress.totalBytes)));
+        state_->progress = windowTitle() + QStringLiteral("   ") + filesLabel_->text()
+            + QStringLiteral("   ") + fileName;
+        speedLabel_->setText(QStringLiteral("Speed: %1 MB/s").arg(speed(progress.transferredBytes), 0, 'f', 1));
+    }
+
+    void reject() override
+    {
+        if (!cancel_->isEnabled())
+            return;
+        cancel_->setEnabled(false);
+        fileLabel_->setText(QStringLiteral("Canceling…"));
+        cancellationRequested();
+    }
+
+    // Called only on the GUI thread after the watcher is assigned.
+    std::function<void()> cancellationRequested;
+
+private:
+    static void updateBar(QProgressBar *bar, qint64 bytes, qint64 size, bool preparing, bool complete)
+    {
+        constexpr int maximum = 1000;
+        bar->setRange(0, preparing ? 0 : maximum);
+        if (!preparing) {
+            const int value = size > 0 ? int(double(qMin(bytes, size)) / double(size) * maximum) : 0;
+            bar->setValue(complete ? maximum : value);
+        }
+    }
+
+    double speed(qint64 bytes)
+    {
+        const qint64 now = clock_.elapsed();
+        if (samples_.back().time == now)
+            samples_.back().bytes = bytes;
+        else
+            samples_.push_back({now, bytes});
+        const qint64 start = qMax<qint64>(0, now - 1000);
+        while (samples_.size() > 1 && samples_[1].time <= start)
+            samples_.pop_front();
+        const auto &first = samples_.front();
+        if (now == start)
+            return 0;
+        double baseline = double(first.bytes);
+        if (first.time < start) {
+            const auto &next = samples_[1];
+            baseline += double(next.bytes - first.bytes) * double(start - first.time) / double(next.time - first.time);
+        }
+        return (double(bytes) - baseline) / double(now - start) / 1000.0;
+    }
+
+    struct Sample { qint64 time; qint64 bytes; };
+    std::shared_ptr<TransferProgress> progress_;
+    std::shared_ptr<OperationState> state_;
+    QLabel *fileLabel_;
+    QProgressBar *fileBar_;
+    QLabel *filesLabel_;
+    QLabel *bytesLabel_;
+    QProgressBar *totalBar_;
+    QLabel *speedLabel_;
+    QPushButton *cancel_;
+    QString countFormat_;
+    QElapsedTimer clock_;
+    std::deque<Sample> samples_;
+};
+
+template <typename Result, typename Work, typename Report>
+void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, const QString &countFormat,
+                            Work work, Report report, std::function<void()> finished,
+                            std::shared_ptr<OperationState> state)
+{
+    if (!state)
+        state = std::make_shared<OperationState>();
+    auto progress = std::make_shared<TransferProgress>();
+    auto *dialog = new TransferDialog(owner, title, countFormat, progress, state);
+    auto *watcher = startTask<Result>(owner, {}, [progress, state, work = std::move(work)](const auto &canceled) {
+        return work(*progress, [&] {
+            while (state->paused && !canceled())
+                QThread::msleep(40);
+            return canceled();
+        });
+    }, std::move(report), {}, [owner, dialog, finished = std::move(finished)] {
+        const bool wasActive = dialog->isActiveWindow();
+        dialog->done(QDialog::Accepted);
+        if (wasActive)
+            owner->activateWindow();
+        dialog->deleteLater();
+        finished();
+    });
+    state->cancel = [dialog] { dialog->reject(); };
+    dialog->cancellationRequested = [watcher] { watcher->cancel(); };
+    QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
+
+    if (state->background)
+        return;
+    if (delayed) {
+        QTimer::singleShot(1000, dialog, [dialog, watcher] {
+            const auto showProgress = [dialog, watcher] {
+                if (watcher->isRunning() && !watcher->isCanceled()) {
+                    dialog->show();
+                    dialog->refresh();
+                }
+            };
+            auto *modal = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (modal && modal->parentWidget() == dialog->parentWidget()) {
+                QObject::connect(modal, &QDialog::finished, dialog, showProgress, Qt::SingleShotConnection);
+            } else {
+                showProgress();
+            }
+        });
+    } else {
+        dialog->show();
+        dialog->refresh();
+    }
+}
+
+}
+
+void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
+                       const QString &destination, const QString &targetName, bool move,
+                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished,
+                            std::shared_ptr<OperationState> state)
+{
+    auto conflicts = std::make_shared<FileConflicts>(owner);
+    startMeasuredOperation<FileTransferResult>(
+        owner, true, move ? QStringLiteral("Moving items") : QStringLiteral("Copying items"),
+        move ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"),
+        [items, source, destination, targetName, move, conflicts](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runTransfer(items, source, destination, targetName, move, progress, *conflicts, canceled);
+        }, std::move(report), std::move(finished), std::move(state));
+}
+
+void startFileRemoval(QWidget *owner, const QList<QFileInfo> &items, bool permanently,
+                      std::function<void(const QStringList &)> report, std::function<void()> finished,
+                            std::shared_ptr<OperationState> state)
+{
+    startMeasuredOperation<QStringList>(
+        owner, isNetworkPath(items.constFirst().absoluteFilePath()),
+        permanently ? QStringLiteral("Deleting items") : QStringLiteral("Moving items to the Recycle Bin"),
+        permanently ? QStringLiteral("Files deleted: %1 / %2") : QStringLiteral("Files sent to trash: %1 / %2"),
+        [items, permanently](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runRemoval(items, permanently, progress, canceled);
+        }, std::move(report), std::move(finished), std::move(state));
+}
