@@ -43,6 +43,8 @@ set(commander_sources
     src/Terminal.cpp
     src/Terminal.h
     src/UserSettings.h
+    src/ZipBrowser.cpp
+    src/ZipBrowser.h
 )
 
 qt_add_executable(VovaCommander WIN32 src/main.cpp ${commander_sources})
@@ -86,6 +88,18 @@ if(WIN32)
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
     target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid)
+    set(framework "$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319")
+    set(zip_reader "${CMAKE_CURRENT_BINARY_DIR}/ZipReader.exe")
+    file(TO_NATIVE_PATH "${framework}" references)
+    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src/ZipReader.cs" zip_source)
+    add_custom_command(OUTPUT "${zip_reader}"
+        COMMAND "${framework}/csc.exe" /nologo /optimize+ /platform:x64
+            "/reference:${references}\\System.IO.Compression.dll"
+            "/reference:${references}\\System.IO.Compression.FileSystem.dll"
+            /out:ZipReader.exe "${zip_source}"
+        DEPENDS src/ZipReader.cs VERBATIM)
+    add_custom_target(BuildZipReader DEPENDS "${zip_reader}")
+    add_dependencies(VovaCommander BuildZipReader)
     set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
     if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
         set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
@@ -109,7 +123,7 @@ if(WIN32)
     ]])
     install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CleanLocalInstall.cmake")
     install(TARGETS VovaCommander RUNTIME DESTINATION ".")
-    install(FILES LICENSE ${msvc_runtime_dlls} DESTINATION ".")
+    install(FILES "${zip_reader}" LICENSE ${msvc_runtime_dlls} DESTINATION ".")
     qt_generate_deploy_app_script(
         TARGET VovaCommander
         OUTPUT_SCRIPT deploy_app
@@ -141,6 +155,7 @@ if(VOVACOMMANDER_TESTS)
     target_link_libraries(CommanderTests PRIVATE Qt6::Test Qt6::Widgets Qt6::Concurrent)
     target_precompile_headers(CommanderTests PRIVATE src/Pch.h)
     if(WIN32)
+        add_dependencies(CommanderTests BuildZipReader)
         target_compile_options(CommanderTests PRIVATE /utf-8)
         target_link_libraries(CommanderTests PRIVATE ole32 shell32 shlwapi comctl32 uuid)
     endif()

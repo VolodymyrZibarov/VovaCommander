@@ -5,7 +5,9 @@
 #include "OperationQueue.h"
 #include "MultiRename.h"
 #include "UserSettings.h"
+#include "ZipBrowser.h"
 
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QPushButton>
@@ -13,6 +15,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
+#include <QTreeWidget>
+#include <QTimer>
 
 class CommanderTests : public QObject
 {
@@ -99,6 +103,62 @@ private slots:
         state->cancel();
         QTRY_VERIFY(finished);
         QVERIFY(file.exists());
+    }
+
+#ifdef Q_OS_WIN
+    void selectiveZip()
+    {
+        // Deflated text, an unsupported bzip2 member and a traversal path.
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile zip(temp.filePath("sample.zip"));
+        QVERIFY(zip.open(QIODevice::WriteOnly));
+        zip.write(QByteArray::fromBase64(
+            "UEsDBBQAAAAIALaKkF2GphA2BwAAAAUAAAAQAAAAZm9sZGVyL2hlbGxvLnR4dMtIzcnJBwBQSwMELgAAAAwAtoqQXX"
+            "McwJouAAAACgAAAA4AAAB1bnNlbGVjdGVkLmJpbkJaaDkxQVkmU1l8iShfAAAEgYAOBQ4AIAAxDAggaZqbSkQQ8Xck"
+            "U4UJB8iShfBQSwMEFAAAAAAAtoqQXab96rUHAAAABwAAAAoAAAAuLi9vdXRzaWRlb3V0c2lkZVBLAQIUABQAAAAIAL"
+            "aKkF2GphA2BwAAAAUAAAAQAAAAAAAAAAAAAACAAQAAAABmb2xkZXIvaGVsbG8udHh0UEsBAi4ALgAAAAwAtoqQXXMc"
+            "wJouAAAACgAAAA4AAAAAAAAAAAAAAIABNQAAAHVuc2VsZWN0ZWQuYmluUEsBAhQAFAAAAAAAtoqQXab96rUHAAAABw"
+            "AAAAoAAAAAAAAAAAAAAIABjwAAAC4uL291dHNpZGVQSwUGAAAAAAMAAwCyAAAAvgAAAAAA"));
+        zip.close();
+        QWidget owner;
+        OperationQueue queue(&owner);
+        QTimer timer;
+        bool visited = false;
+        connect(&timer, &QTimer::timeout, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto *tree = dialog->findChild<QTreeWidget *>();
+            if (!tree)
+                return;
+            timer.stop();
+            tree->topLevelItem(0)->setSelected(true);
+            visited = tree->topLevelItemCount() == 2;
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (button->text() == "Extract selected") {
+                    button->click();
+                    return;
+                }
+            }
+            dialog->reject();
+        });
+        timer.start(30);
+        browseZip(&owner, QFileInfo(zip), temp.path(), &queue);
+        QVERIFY(visited);
+        QTRY_VERIFY(!queue.busy());
+        QFile result(temp.filePath("folder/hello.txt"));
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), QByteArray("hello"));
+        QVERIFY(!QFile::exists(temp.filePath("unselected.bin")));
+    }
+#endif
+
+    void archivePaths()
+    {
+        QVERIFY(safeArchivePath("folder/file.txt"));
+        for (const QString path : {"../escape", "a/../b", "a//b", "/absolute", "C:/file", "x:stream", "a\\b"})
+            QVERIFY(!safeArchivePath(path));
     }
 
     void batchRename()

@@ -4,6 +4,10 @@
 
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
+### ZIP archives on Windows
+
+Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
+
 ### Multi-rename
 
 Choose **File > Multi-rename** for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
@@ -76,7 +80,7 @@ A new copied folder appears under its final name after the full tree succeeds. F
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
-**File** contains Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+**File** contains Browse ZIP on Windows, Multi-rename and Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
 
@@ -112,8 +116,10 @@ Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered 
 
 The same kit passed checks for Space rescans, both external junction choices, refresh with marks retained, Ctrl+A, keypad selection, wildcard and text search across a 64 KiB boundary, size and date filters, and result navigation. Ctrl+C and Ctrl+V passed with an isolated Qt clipboard. Inspected widget captures under build/ including resized search and shortcut dialogs. Real cross-volume transfers, Windows Explorer clipboard interchange, remote shares and network enumeration failures remain unverified.
 
-Windows desktop checks covered root navigation, restoration after closing maximized, a synthetic file URL drop and QWidget captures at 1100 x 640 and 880 x 540. Live third-party shell verbs and external application drag sessions still need manual verification.
+Windows desktop checks covered root navigation, restoration after closing maximized, a synthetic file URL drop and QWidget captures at 1100 x 640 and 880 x 540. The harness confirmed that Windows opened native popup menus for both a file and the folder background. Individual third-party verbs and external application drag sessions still need manual verification.
 
 Qt Test and CTest passed with VOVACOMMANDER_TESTS enabled for moves, overlap rejection, queue ordering, pause and cancellation, and normal window restoration. A portable-build harness also exercised F2 in copy, move, permanent deletion and progress dialogs. Inspected the queue strip and dialogs under build/.
 
 Multi-rename checks covered counter and substring expansion, duplicate, invalid and occupied names, a two-file swap, cancellation rollback and default/resized preview captures.
+
+ZIP tests covered unsafe path rejection and selective extraction from an archive containing a deflated member, an unsupported bzip2 member and a parent traversal entry. The extracted bytes matched and the unselected file was absent. Inspected default and resized ZIP tree captures.

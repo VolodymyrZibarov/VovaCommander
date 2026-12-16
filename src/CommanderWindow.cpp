@@ -13,6 +13,7 @@
 #include "QuickView.h"
 #include "Terminal.h"
 #include "UserSettings.h"
+#include "ZipBrowser.h"
 
 #include <QAction>
 #include <QApplication>
@@ -172,6 +173,17 @@ CommanderWindow::CommanderWindow()
             report(launch([] { return false; }));
     });
     auto *file = menuBar()->addMenu(QStringLiteral("File"));
+#ifdef Q_OS_WIN
+    file->addAction(QStringLiteral("Browse ZIP..."), this, [this] {
+        const auto items = activePanel_->selectedItems();
+        if (items.size() != 1 || !items.first().isFile()
+            || items.first().suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) != 0) {
+            QMessageBox::information(this, QStringLiteral("Browse ZIP"), QStringLiteral("Select one ZIP file first."));
+            return;
+        }
+        browseZip(this, items.first(), oppositePanel(activePanel_)->directory(), operations_);
+    });
+#endif
     file->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
             QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));

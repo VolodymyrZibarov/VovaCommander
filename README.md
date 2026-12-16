@@ -2,6 +2,10 @@
 
 VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.2.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
+### ZIP archives on Windows
+
+Select one ZIP and choose **File > Browse ZIP**. The tree reads the archive directory without unpacking its contents. Extract selected files or folders, or all supported entries, into the opposite pane. Archive paths are preserved. Extraction stages the requested contents in the user temporary directory and uses the normal copy conflict prompts. Allow temporary space for the selected data. Unsafe paths are skipped. Encrypted entries and compression methods unsupported by Windows .NET Framework are unavailable.
+
 ### Multi-rename
 
 Choose **File > Multi-rename** for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
@@ -61,6 +65,8 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 Use **Options → Configure viewer, editor and terminal** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
 
 ## Build on Windows
+
+The ZIP reader builds with the Windows .NET Framework 4.x compiler (Framework64/v4.0.30319) and uses the system System.IO.Compression assemblies. Keep ZipReader.exe beside VovaCommander.exe on machines with .NET Framework 4.8.
 
 Install Qt 6.10.3 for MSVC 2022 64-bit, the Visual Studio **Desktop development with C++** workload with an x64 MSVC toolset, CMake 3.22 or newer, and Ninja. Run these commands from an **x64 Native Tools Command Prompt**. Change the Qt path if your kit is installed elsewhere. [Qt command-line build guide](https://doc.qt.io/qt-6.10/cmake-build-on-cmdline.html)
 
