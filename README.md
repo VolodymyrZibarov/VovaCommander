@@ -1,0 +1,28 @@
+# VovaCommander
+
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. The first release targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
+
+## First milestone
+
+- Browse independent directories with editable paths, a drive picker, sortable columns, and a parent-folder button.
+- Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
+- Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
+- Confirm transfers and deletion, skip destination conflicts, and report failures.
+
+Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
+
+## Build on Windows
+
+Install Qt 6.10.3 for MSVC 2022 64-bit, the Visual Studio **Desktop development with C++** workload with an x64 MSVC toolset, CMake 3.22 or newer, and Ninja. Run these commands from an **x64 Native Tools Command Prompt**. Change the Qt path if your kit is installed elsewhere. [Qt command-line build guide](https://doc.qt.io/qt-6.10/cmake-build-on-cmdline.html)
+
+```bat
+set "QT_DIR=C:\Qt\6.10.3\msvc2022_64"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%QT_DIR%"
+cmake --build build
+"%QT_DIR%\bin\windeployqt.exe" --release build\VovaCommander.exe
+build\VovaCommander.exe
+```
+
+## License
+
+VovaCommander is distributed under the [MIT License](LICENSE).
