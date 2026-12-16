@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -53,26 +54,17 @@ QString gitBash()
     return {};
 }
 
-}
-
 QString windowsCommandProcessor()
 {
     const QDir windows(qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows")));
     return qEnvironmentVariable("ComSpec", windows.filePath(QStringLiteral("System32/cmd.exe")));
 }
-#endif
 
-bool openTerminal(const QString &directory)
+bool openCommandPrompt(const QString &path, const QString &arguments = {})
 {
-#ifdef Q_OS_WIN
-    const QString path = QDir::toNativeSeparators(directory);
-    const QString bash = gitBash();
-    if (!bash.isEmpty() && QProcess::startDetached(bash, {QStringLiteral("--cd=") + path}, path))
-        return true;
-
     QProcess prompt;
     prompt.setProgram(windowsCommandProcessor());
-    prompt.setArguments({QStringLiteral("/d")});
+    prompt.setNativeArguments(QStringLiteral("/d ") + arguments);
     prompt.setWorkingDirectory(path);
     prompt.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
         args->flags = (args->flags & ~CREATE_NO_WINDOW) | CREATE_NEW_CONSOLE;
@@ -82,11 +74,25 @@ bool openTerminal(const QString &directory)
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert(QStringLiteral("VOVACOMMANDER_TERMINAL_DIRECTORY"), path);
         prompt.setProcessEnvironment(environment);
-        prompt.setArguments({});
         prompt.setWorkingDirectory(QDir::toNativeSeparators(QDir::rootPath()));
-        prompt.setNativeArguments(QStringLiteral("/d /v:off /k pushd \"%VOVACOMMANDER_TERMINAL_DIRECTORY%\""));
+        if (arguments.trimmed().isEmpty())
+            prompt.setNativeArguments(QStringLiteral("/d /v:off /k pushd \"%VOVACOMMANDER_TERMINAL_DIRECTORY%\""));
+        else
+            return false;
     }
     return prompt.startDetached();
+}
+
+}
+#endif
+
+bool openTerminal(const QString &directory)
+{
+#ifdef Q_OS_WIN
+    const QString path = QDir::toNativeSeparators(directory);
+    const QString bash = gitBash();
+    return (!bash.isEmpty() && QProcess::startDetached(bash, {QStringLiteral("--cd=") + path}, path))
+        || openCommandPrompt(path);
 #else
     for (const QString &name : {QStringLiteral("xdg-terminal-exec"), QStringLiteral("x-terminal-emulator")}) {
         const QString program = QStandardPaths::findExecutable(name);
@@ -95,4 +101,36 @@ bool openTerminal(const QString &directory)
     }
     return false;
 #endif
+}
+
+bool startShellCommand(const QString &command, const QString &directory)
+{
+    QProcess shell;
+    shell.setWorkingDirectory(directory);
+    shell.setStandardInputFile(QProcess::nullDevice());
+    shell.setStandardOutputFile(QProcess::nullDevice());
+    shell.setStandardErrorFile(QProcess::nullDevice());
+#ifdef Q_OS_WIN
+    static const QRegularExpression cmd(
+        QStringLiteral(R"(^(?:cmd(?:\.exe)?|"cmd(?:\.exe)?")(?:\s|$))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QString trimmed = command.trimmed();
+    const auto match = cmd.match(trimmed);
+    const QString path = QDir::toNativeSeparators(directory);
+    if (match.hasMatch())
+        return openCommandPrompt(path, trimmed.mid(match.capturedEnd()).trimmed());
+    if (path.startsWith(QStringLiteral("\\\\")))
+        return false;
+
+    shell.setWorkingDirectory(path);
+    shell.setProgram(windowsCommandProcessor());
+    shell.setNativeArguments(QStringLiteral("/d /s /c \"") + command + u'"');
+    shell.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#else
+    shell.setProgram(QStringLiteral("/bin/sh"));
+    shell.setArguments({QStringLiteral("-c"), command});
+#endif
+    return shell.startDetached();
 }

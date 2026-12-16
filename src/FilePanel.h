@@ -29,6 +29,7 @@ public:
     void setActive(bool active);
     void focusList();
     void showDriveMenu();
+    bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     QString directory() const;
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
@@ -37,6 +38,8 @@ public:
 signals:
     void selectionChanged();
     void currentItemChanged();
+    void directoryChanged(const QString &directory);
+    void driveRequested(const QString &drive);
     void commandTextEntered(const QString &text);
 
 private:
@@ -49,7 +52,6 @@ private:
     void updateDriveButtons();
     void updateFilterSelection();
     void closeFilter();
-    bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     void restoreCursor(bool folderLoaded);
     void openItem(const QModelIndex &index);
     void goUp();

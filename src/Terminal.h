@@ -2,8 +2,5 @@
 
 #include <QString>
 
-#ifdef Q_OS_WIN
-QString windowsCommandProcessor();
-#endif
-
 bool openTerminal(const QString &directory);
+bool startShellCommand(const QString &command, const QString &directory);

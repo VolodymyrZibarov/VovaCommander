@@ -451,15 +451,17 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName)
     const QString enteredPath = QDir::fromNativeSeparators(path);
     const QString absolutePath = QDir::isAbsolutePath(enteredPath)
         ? enteredPath : QDir(directory_).absoluteFilePath(enteredPath);
-    const QFileInfo folder(linkTarget(QFileInfo(absolutePath)));
+    const QFileInfo entry(absolutePath);
+    const QFileInfo folder(linkTarget(entry));
     if (enteredPath.isEmpty() || !folder.isDir() || !folder.isReadable()) {
         QMessageBox::warning(this, tr("Open folder"), tr("Cannot open folder:\n%1").arg(path));
         return false;
     }
 
-    const QString canonical = folder.canonicalFilePath();
+    const QString canonical = entry.isJunction() || entry.isSymLink() ? folder.canonicalFilePath() : QString();
     const QString directory = QDir::cleanPath(canonical.isEmpty() ? folder.absoluteFilePath() : canonical);
-    if (directory != directory_) {
+    const bool changed = directory != directory_;
+    if (changed) {
         pendingFolders_.clear();
         runningFolderValid_ = false;
         folderSizeWatcher_->cancel();
@@ -482,6 +484,8 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName)
     pathStack_->setCurrentWidget(pathLabel_);
     upButton_->setEnabled(!QDir(directory_).isRoot());
     updateDriveButtons();
+    if (changed)
+        emit directoryChanged(directory_);
     return true;
 }
 
@@ -516,9 +520,10 @@ void FilePanel::openItem(const QModelIndex &index)
         goUp();
         return;
     }
-    const QFileInfo item(linkTarget(model_->fileInfo(source)));
+    const QFileInfo entry = model_->fileInfo(source);
+    const QFileInfo item(linkTarget(entry));
     if (item.isDir()) {
-        openDirectory(item.absoluteFilePath());
+        openDirectory(entry.absoluteFilePath());
     } else if (!item.exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(item.absoluteFilePath()))) {
         QMessageBox::warning(this, tr("Open file"), tr("Cannot open:\n%1").arg(model_->fileName(source)));
     }
@@ -566,10 +571,8 @@ void FilePanel::refreshDriveButtons()
         driveBar_->insertWidget(driveBar_->count() - 1, button);
         driveButtons_.append(button);
         connect(button, &QToolButton::clicked, this, [this, path] {
-            if (openDirectory(path))
-                focusList();
-            else
-                updateDriveButtons();
+            emit driveRequested(path);
+            updateDriveButtons();
         });
     }
     updateDriveButtons();
@@ -590,10 +593,7 @@ void FilePanel::showDriveMenu()
         QAction *action = menu.addAction(driveButtons_[i]->text());
         action->setCheckable(true);
         action->setChecked(driveButtons_[i]->isChecked());
-        connect(action, &QAction::triggered, this, [this, path] {
-            if (openDirectory(path))
-                focusList();
-        });
+        connect(action, &QAction::triggered, this, [this, path] { emit driveRequested(path); });
     }
     menu.exec(mapToGlobal(QPoint(9, driveBar_->geometry().bottom() + 1)));
 }

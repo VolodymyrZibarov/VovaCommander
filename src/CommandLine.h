@@ -1,11 +1,8 @@
 #pragma once
 
-#include <QProcess>
-#include <QStringConverter>
 #include <QWidget>
 
 class QLineEdit;
-class QPlainTextEdit;
 class QPushButton;
 
 class CommandLine final : public QWidget
@@ -15,19 +12,13 @@ class CommandLine final : public QWidget
 public:
     explicit CommandLine(QWidget *parent = nullptr);
     void typeText(const QString &text);
-    void execute(const QString &directory);
+    void acceptCommand();
 
 signals:
-    void runRequested();
+    void runRequested(const QString &command);
     void returnToPanelRequested();
 
 private:
-    void readOutput();
-
     QLineEdit *input_;
-    QPlainTextEdit *output_;
     QPushButton *run_;
-    QPushButton *outputToggle_;
-    QProcess process_;
-    QStringDecoder decoder_{QStringConverter::System};
 };

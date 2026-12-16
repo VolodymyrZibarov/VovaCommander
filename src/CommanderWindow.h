@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QMainWindow>
 
 class FilePanel;
@@ -16,6 +17,12 @@ public:
     void focusActivePanel();
 
 private:
+    FilePanel *oppositePanel(FilePanel *panel) const;
+    void rememberDrivePath(const QString &directory);
+    bool changeDrive(FilePanel *panel, const QString &drive);
+    void openOppositeFolder(FilePanel *destination);
+    void swapDirectories();
+    void runCommand(const QString &command);
     void setActivePanel(FilePanel *panel);
     void updateQuickView();
     void toggleQuickView();
@@ -36,6 +43,7 @@ private:
     QStackedWidget *rightStack_;
     QuickView *quickView_;
     bool quickViewEnabled_ = false;
+    QHash<QString, QString> lastDrivePaths_;
     CommandLine *commandLine_;
     QLabel *selectionSummary_;
     QAction *renameAction_;

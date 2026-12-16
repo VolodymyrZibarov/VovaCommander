@@ -4,12 +4,12 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 ## First milestone
 
-- Browse independent directories with drive buttons, sortable columns, and a parent-folder button. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu.
+- Browse independent directories with drive buttons, sortable columns, and a parent-folder button. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
 - Open the pinned `..` row to go up. Press Alt plus a character to filter the active file list, then Enter to open the highlighted match. Hidden and system entries are included.
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
-- Start typing in a file list to enter a shell command. Press Enter to run it in the active pane's folder and Escape to return to the list.
+- Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives.
 - Use Insert, Space, or Shift+Up/Down to select rows. The status bar shows the selected count and combined file size. Space on a folder also queues its size calculation.
 
 Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
@@ -28,6 +28,8 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |
+| Ctrl+Left / Ctrl+Right | Open the opposite pane's folder or highlighted subfolder on the left / right |
+| Ctrl+U | Swap the two pane folders |
 
 Use **Options → Configure viewer and editor** to choose the programs for F3 and F4. An empty field uses the Windows default app for `.txt` files.
 

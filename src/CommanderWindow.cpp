@@ -56,6 +56,18 @@ bool entryExists(const QFileInfo &item)
     return item.exists() || item.isSymLink() || item.isJunction();
 }
 
+QString driveRoot(const QString &path)
+{
+#ifdef Q_OS_WIN
+    const QString directory = QDir::fromNativeSeparators(path);
+    if (directory.size() >= 3 && directory.at(1) == u':' && directory.at(2) == u'/')
+        return directory.left(3).toUpper();
+    return {};
+#else
+    return QDir::isAbsolutePath(path) ? QStringLiteral("/") : QString();
+#endif
+}
+
 void reportFailures(QWidget *parent, const QString &title, const QStringList &failures)
 {
     if (failures.isEmpty())
@@ -101,14 +113,17 @@ CommanderWindow::CommanderWindow()
     setCentralWidget(center);
 
     for (FilePanel *panel : {leftPanel_, rightPanel_}) {
+        rememberDrivePath(panel->directory());
+        connect(panel, &FilePanel::directoryChanged, this, &CommanderWindow::rememberDrivePath);
+        connect(panel, &FilePanel::driveRequested, this, [this, panel](const QString &drive) {
+            changeDrive(panel, drive);
+        });
         connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
             setActivePanel(panel);
             commandLine_->typeText(text);
         });
     }
-    connect(commandLine_, &CommandLine::runRequested, this, [this] {
-        commandLine_->execute(activePanel_->directory());
-    });
+    connect(commandLine_, &CommandLine::runRequested, this, &CommanderWindow::runCommand);
     connect(commandLine_, &CommandLine::returnToPanelRequested, this, &CommanderWindow::focusActivePanel);
 
     auto *commands = new QToolBar(tr("File commands"), this);
@@ -191,7 +206,78 @@ CommanderWindow::CommanderWindow()
                   [this, selectDrive] { selectDrive(leftPanel_); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F2), this,
                   [this, selectDrive] { selectDrive(rightPanel_); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Left), this,
+                  [this] { openOppositeFolder(leftPanel_); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Right), this,
+                  [this] { openOppositeFolder(rightPanel_); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
     setActivePanel(leftPanel_);
+}
+
+FilePanel *CommanderWindow::oppositePanel(FilePanel *panel) const
+{
+    return panel == leftPanel_ ? rightPanel_ : leftPanel_;
+}
+
+void CommanderWindow::rememberDrivePath(const QString &directory)
+{
+    const QString root = driveRoot(directory);
+    if (!root.isEmpty())
+        lastDrivePaths_.insert(root, directory);
+}
+
+bool CommanderWindow::changeDrive(FilePanel *panel, const QString &drive)
+{
+    const QString other = oppositePanel(panel)->directory();
+    const QString root = driveRoot(drive);
+    const QString remembered = driveRoot(other) == root ? other : lastDrivePaths_.value(root);
+    const QFileInfo folder(remembered);
+    if (!panel->openDirectory(folder.isDir() && folder.isReadable() ? remembered : drive))
+        return false;
+
+    setActivePanel(panel);
+    focusActivePanel();
+    return true;
+}
+
+void CommanderWindow::openOppositeFolder(FilePanel *destination)
+{
+    const FilePanel *source = oppositePanel(destination);
+    const QFileInfo item = source->currentItem();
+    const bool hasFolder = item.isDir() || item.isJunction()
+        || (item.isSymLink() && QFileInfo(item.symLinkTarget()).isDir());
+    if (destination->openDirectory(hasFolder ? item.absoluteFilePath() : source->directory())) {
+        setActivePanel(destination);
+        focusActivePanel();
+    }
+}
+
+void CommanderWindow::swapDirectories()
+{
+    const QString left = leftPanel_->directory();
+    const QString right = rightPanel_->directory();
+    if (left != right && leftPanel_->openDirectory(right) && !rightPanel_->openDirectory(left))
+        leftPanel_->openDirectory(left);
+    focusActivePanel();
+}
+
+void CommanderWindow::runCommand(const QString &command)
+{
+#ifdef Q_OS_WIN
+    static const QRegularExpression driveLetter(QStringLiteral("^[A-Za-z]:$"));
+    const QString trimmed = command.trimmed();
+    if (driveLetter.match(trimmed).hasMatch()) {
+        if (changeDrive(activePanel_, trimmed.toUpper() + u'/')) {
+            commandLine_->acceptCommand();
+            focusActivePanel();
+        }
+        return;
+    }
+#endif
+    if (startShellCommand(command, activePanel_->directory()))
+        commandLine_->acceptCommand();
+    else
+        QMessageBox::warning(this, tr("Run command"), tr("Could not start a command in the active folder."));
 }
 
 void CommanderWindow::focusActivePanel()
@@ -323,6 +409,8 @@ void CommanderWindow::showShortcuts()
     add(tr("Tab / Shift+Tab"), tr("Switch file panes"));
     add(tr("Enter / Backspace"), tr("Open the current item / Go to the parent folder"));
     add(tr("Alt+F1 / Alt+F2"), tr("Select a drive for the left / right pane"));
+    add(tr("Ctrl+Left / Ctrl+Right"), tr("Open the opposite pane's folder or highlighted subfolder"));
+    add(tr("Ctrl+U"), tr("Swap pane folders"));
     add(tr("Alt+character"), tr("Filter files and folders by name"));
     add(tr("F1"), tr("Show keyboard shortcuts"));
     add(tr("F3 / F4"), tr("View / Edit the selected file"));
@@ -353,7 +441,7 @@ void CommanderWindow::transferFiles(bool move)
     if (items.isEmpty())
         return;
 
-    const FilePanel *otherPanel = activePanel_ == leftPanel_ ? rightPanel_ : leftPanel_;
+    const FilePanel *otherPanel = oppositePanel(activePanel_);
     const QDir destination(otherPanel->directory());
     const QString title = move ? tr("Move files") : tr("Copy files");
     const QString sourcePath = QFileInfo(activePanel_->directory()).canonicalFilePath();

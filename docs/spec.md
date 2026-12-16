@@ -7,7 +7,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 ### Browse
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
-- Drive buttons at the top of each pane open the corresponding drive root. Alt+F1 opens the left pane's drive menu and Alt+F2 opens the right pane's drive menu. The parent-folder button opens the parent.
+- Drive buttons and the Alt+F1/F2 drive menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
+- Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. If the opposite pane's cursor is on a folder, the shortcut opens that subfolder instead. Ctrl+U exchanges the panes' folders.
 - Each pane shows sortable name, size, type, and modification time columns. Rows support multiple selection.
 - Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
@@ -42,9 +43,9 @@ Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary 
 
 ### Run a command
 
-Plain typing in the file list opens the bottom command field and inserts the typed text. Enter or Run executes the command in the active pane's current folder. Escape returns focus to the file list. The output panel shows standard output, errors, and the exit code.
+Plain typing in the file list starts entering a command. Enter or Run launches it as a separate process in the active pane's folder. Commands have no embedded output panel. Typing `cmd` opens a new Command Prompt window. A drive command such as `U:` behaves like clicking that drive. Escape returns focus to the file list.
 
-Commands run one at a time through `cmd.exe` on Windows. Each command starts a fresh shell with standard input closed. Network folders need a mapped drive for command execution.
+Other Windows commands use a detached `cmd.exe` with standard streams closed. Network folders need a mapped drive for these commands.
 
 F9 opens an interactive terminal in the active folder. Windows uses Git Bash when available and otherwise opens Command Prompt. Linux tries the desktop default terminal via `xdg-terminal-exec` or `x-terminal-emulator`; Linux validation is pending.
 
