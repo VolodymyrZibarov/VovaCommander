@@ -25,8 +25,8 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPromise>
-#include <QRegularExpression>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
@@ -98,11 +98,17 @@ QStringView fileExtension(QStringView name)
     return dot > 0 ? name.mid(dot + 1) : QStringView();
 }
 
+bool matchesSearch(const QModelIndex &index, const QString &prefix)
+{
+    const QString name = index.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString();
+    return !prefix.isEmpty() && name != QStringLiteral("..") && name.startsWith(prefix, Qt::CaseInsensitive);
+}
+
 class FileSelectionDelegate final : public QStyledItemDelegate
 {
 public:
-    FileSelectionDelegate(FilePanel *panel, QObject *parent)
-        : QStyledItemDelegate(parent), panel_(panel)
+    FileSelectionDelegate(FilePanel *panel, QTreeView *view, const QLineEdit *searchEdit)
+        : QStyledItemDelegate(view), panel_(panel), view_(view), searchEdit_(searchEdit)
     {
     }
 
@@ -118,17 +124,24 @@ public:
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
-        if (!option.state.testFlag(QStyle::State_Selected)) {
+        const bool marked = option.state.testFlag(QStyle::State_Selected);
+        const bool searchCursor = !searchEdit_->isHidden()
+            && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)
+            && matchesSearch(index, searchEdit_->text());
+        if (!marked && !searchCursor) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
 
         QStyleOptionViewItem item(option);
         initStyleOption(&item, index);
-        item.state.setFlag(QStyle::State_Selected, false);
-        item.palette.setColor(QPalette::Text, QColor(197, 89, 11));
+        item.state.setFlag(QStyle::State_Selected, searchCursor);
+        if (marked)
+            item.palette.setColor(searchCursor ? QPalette::HighlightedText : QPalette::Text, QColor(197, 89, 11));
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+        if (searchCursor && index.column() == 0)
+            painter->fillRect(QRect(item.rect.topLeft(), QSize(2, item.rect.height())), item.palette.accent());
     }
 
 protected:
@@ -161,6 +174,8 @@ protected:
 
 private:
     FilePanel *panel_;
+    QTreeView *view_;
+    const QLineEdit *searchEdit_;
 };
 
 bool hasParent(const QString &path)
@@ -214,8 +229,6 @@ public:
         : QSortFilterProxyModel(parent), files_(files)
     {
         setSourceModel(files);
-        setFilterRole(QFileSystemModel::FileNameRole);
-        setFilterCaseSensitivity(Qt::CaseInsensitive);
         names_.setCaseSensitivity(Qt::CaseInsensitive);
         names_.setNumericMode(true);
     }
@@ -315,8 +328,8 @@ protected:
         if (parent != folder_)
             return true;
         if (sourceModel()->index(row, 0, parent).data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
-            return showParent_ && filterRegularExpression().pattern().isEmpty();
-        return QSortFilterProxyModel::filterAcceptsRow(row, parent);
+            return showParent_;
+        return true;
     }
 
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
@@ -398,7 +411,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathLabel_(new QLabel(this)),
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
-      filterEdit_(new QLineEdit(this)),
+      searchEdit_(new QLineEdit(this)),
       driveBar_(new QHBoxLayout),
       view_(new FileTreeView(this)),
       selectionSummary_(new QLabel(this)),
@@ -421,16 +434,16 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     selectionSummary_->setAccessibleName(QStringLiteral("%1 selection total").arg(name));
     selectionSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     selectionSummary_->setMinimumHeight(selectionSummary_->fontMetrics().height());
-    filterEdit_->setAccessibleName(QStringLiteral("%1 file filter").arg(name));
-    filterEdit_->setPlaceholderText(QStringLiteral("Filter files and folders"));
-    filterEdit_->setClearButtonEnabled(true);
-    filterEdit_->hide();
+    searchEdit_->setAccessibleName(QStringLiteral("%1 file search").arg(name));
+    searchEdit_->setPlaceholderText(QStringLiteral("Find files and folders by name"));
+    searchEdit_->setClearButtonEnabled(true);
+    searchEdit_->hide();
 
     auto *layout = new QVBoxLayout(this);
     driveBar_->addStretch(1);
     layout->addLayout(driveBar_);
     layout->addWidget(pathStack_);
-    layout->addWidget(filterEdit_);
+    layout->addWidget(searchEdit_);
     layout->addWidget(view_, 1);
     layout->addWidget(selectionSummary_);
 
@@ -438,10 +451,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Type"), QStringLiteral("Date Modified")});
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view_->setModel(filteredModel_);
-    view_->setItemDelegate(new FileSelectionDelegate(this, view_));
+    view_->setItemDelegate(new FileSelectionDelegate(this, view_, searchEdit_));
     view_->installEventFilter(this);
     view_->viewport()->installEventFilter(this);
-    filterEdit_->installEventFilter(this);
+    searchEdit_->installEventFilter(this);
     view_->setRootIsDecorated(false);
     view_->setItemsExpandable(false);
     view_->setUniformRowHeights(true);
@@ -461,21 +474,21 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
             focusList();
     });
     connect(view_, &QTreeView::activated, this, &FilePanel::openItem);
-    connect(filterEdit_, &QLineEdit::textChanged, this, [this](const QString &text) {
-        const QString pattern = text.isEmpty() ? QString() : u'^' + QRegularExpression::escape(text);
-        filteredModel_->setFilterRegularExpression(QRegularExpression(pattern, QRegularExpression::CaseInsensitiveOption));
-        updateFilterSelection();
-    });
-    connect(filterEdit_, &QLineEdit::returnPressed, this, [this] {
-        if (view_->currentIndex().isValid())
-            openItem(view_->currentIndex());
+    connect(searchEdit_, &QLineEdit::textChanged, this, [this] { selectSearchMatch(); });
+    connect(searchEdit_, &QLineEdit::returnPressed, this, [this] {
+        const QModelIndex match = view_->currentIndex();
+        if (!matchesSearch(match, searchEdit_->text()))
+            return;
+        closeSearch();
+        focusList();
+        openItem(match);
     });
     connect(filteredModel_, &QAbstractItemModel::rowsInserted, this,
             [this](const QModelIndex &parent) {
         if (parent != view_->rootIndex())
             return;
-        if (!filterEdit_->isHidden() && !view_->currentIndex().isValid())
-            updateFilterSelection();
+        if (!searchEdit_->text().isEmpty() && !matchesSearch(view_->currentIndex(), searchEdit_->text()))
+            selectSearchMatch();
         else
             restoreCursor(false);
     });
@@ -546,7 +559,7 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
             focusList();
             return true;
         }
-        if (object == view_ || object == filterEdit_) {
+        if (object == view_ || object == searchEdit_) {
             QString text = key->text();
             const auto modifiers = key->modifiers();
             const bool alt = modifiers == Qt::AltModifier
@@ -557,9 +570,9 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
             }
             if (!text.isEmpty() && text.front().isPrint() && !text.front().isSpace()) {
                 if (alt) {
-                    filterEdit_->show();
-                    filterEdit_->setFocus();
-                    filterEdit_->insert(text);
+                    searchEdit_->show();
+                    searchEdit_->setFocus();
+                    searchEdit_->insert(text);
                     return true;
                 }
                 if (object == view_ && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
@@ -568,10 +581,16 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
                 }
             }
         }
-        if (object == filterEdit_ && key->key() == Qt::Key_Escape) {
-            closeFilter();
-            focusList();
-            return true;
+        if (object == searchEdit_) {
+            if (key->key() == Qt::Key_Escape) {
+                closeSearch();
+                focusList();
+                return true;
+            }
+            if (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down) {
+                selectSearchMatch(key->key() == Qt::Key_Up ? -1 : 1);
+                return true;
+            }
         }
     }
     return QWidget::eventFilter(object, event);
@@ -645,17 +664,31 @@ void FilePanel::startFolderSize()
     }));
 }
 
-void FilePanel::updateFilterSelection()
+void FilePanel::selectSearchMatch(int direction)
 {
+    view_->viewport()->update();
+    const QString prefix = searchEdit_->text();
+    if (prefix.isEmpty())
+        return;
+
     pendingCursorName_.clear();
     const QModelIndex root = view_->rootIndex();
-    auto index = filteredModel_->index(0, 0, root);
-    if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
-        index = filteredModel_->index(1, 0, root);
+    const int count = filteredModel_->rowCount(root);
+    if (count == 0)
+        return;
 
-    view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    if (index.isValid())
-        view_->scrollTo(index);
+    const QModelIndex current = view_->currentIndex();
+    const int step = direction < 0 ? -1 : 1;
+    int row = direction != 0 && current.isValid() ? (current.row() + step + count) % count
+                                                  : (step < 0 ? count - 1 : 0);
+    for (int examined = 0; examined < count; ++examined, row = (row + step + count) % count) {
+        const QModelIndex candidate = filteredModel_->index(row, 0, root);
+        if (matchesSearch(candidate, prefix)) {
+            view_->selectionModel()->setCurrentIndex(candidate, QItemSelectionModel::NoUpdate);
+            view_->scrollTo(candidate);
+            return;
+        }
+    }
 }
 
 void FilePanel::updateSelectionSummary()
@@ -691,10 +724,10 @@ void FilePanel::updateSelectionSummary()
     selectionSummary_->setText(text);
 }
 
-void FilePanel::closeFilter()
+void FilePanel::closeSearch()
 {
-    filterEdit_->hide();
-    filterEdit_->clear();
+    searchEdit_->hide();
+    searchEdit_->clear();
 }
 
 void FilePanel::focusList()
@@ -867,8 +900,8 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     }
     if (changed || listing) {
         directory_ = directory;
-        const bool returnToList = filterEdit_->hasFocus();
-        closeFilter();
+        const bool returnToList = searchEdit_->hasFocus();
+        closeSearch();
         view_->selectionModel()->clear();
         QModelIndex root;
         if (listing) {

@@ -63,8 +63,8 @@ private:
     void editPath();
     void refreshDriveButtons();
     void updateDriveButtons();
-    void updateFilterSelection();
-    void closeFilter();
+    void selectSearchMatch(int direction = 0);
+    void closeSearch();
     void restoreCursor(bool folderLoaded);
     bool openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination);
     void applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
@@ -75,7 +75,7 @@ private:
     QLabel *pathLabel_;
     QLineEdit *pathEdit_;
     QStackedWidget *pathStack_;
-    QLineEdit *filterEdit_;
+    QLineEdit *searchEdit_;
     QHBoxLayout *driveBar_;
     QStringList drives_;
     QList<QToolButton *> driveButtons_;

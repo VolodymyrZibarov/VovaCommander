@@ -493,7 +493,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open the opposite pane's current or highlighted folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
-    add(QStringLiteral("Alt+character"), QStringLiteral("Filter files and folders by name"));
+    add(QStringLiteral("Alt+character"), QStringLiteral("Find files and folders by name. Use Up and Down to move between matches."));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
     add(QStringLiteral("F1"), QStringLiteral("Show keyboard shortcuts"));
     add(QStringLiteral("F3 / F4"), QStringLiteral("View / Edit the selected file"));
@@ -511,7 +511,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Shift+Up / Shift+Down"), QStringLiteral("Extend the selection"));
     add(QStringLiteral("Page Up / Page Down"), QStringLiteral("Move the cursor without changing selection"));
     add(QStringLiteral("Shift+Click / Ctrl+Click"), QStringLiteral("Select a range / Add an item"));
-    add(QStringLiteral("Escape"), QStringLiteral("Return from the command line, path editor, or filter"));
+    add(QStringLiteral("Escape"), QStringLiteral("Return from the command line, path editor, or name search"));
     list->resizeColumnToContents(0);
     list->setColumnWidth(0, list->columnWidth(0) + 10);
 
