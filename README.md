@@ -2,6 +2,10 @@
 
 VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.2.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
+### File operation queue
+
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.
+
 ### Desktop integration
 
 Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
@@ -66,6 +70,17 @@ install\VovaCommander.exe
 The Release build clears the repository's `install` folder and runs CMake install. Copy the entire folder to another Windows x64 computer and run `VovaCommander.exe` inside it. It contains the Qt libraries, plugins, and MSVC runtime DLLs needed by the app. Close any running copy from `install` before rebuilding.
 
 The build uses precompiled Qt headers. With Ninja, CMake uses [ccache](https://ccache.dev/download) when it is on `PATH` or in `build/tools/ccache`. MSVC caching is configured for precompiled headers and uses embedded debug information on CMake 3.25 and later. The build works without ccache. Pass `-DVOVACOMMANDER_USE_CCACHE=OFF` to disable its automatic detection.
+
+## Tests
+
+From the same developer prompt with the Qt kit on PATH, enable the optional Qt Test executable and run CTest.
+
+```bat
+set "PATH=%QT_DIR%\bin;%PATH%"
+cmake -S . -B build -DVOVACOMMANDER_TESTS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
 
 ## Development
 

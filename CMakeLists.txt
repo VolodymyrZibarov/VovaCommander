@@ -11,8 +11,7 @@ endif()
 find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Widgets Concurrent)
 qt_standard_project_setup()
 
-qt_add_executable(VovaCommander WIN32
-    src/main.cpp
+set(commander_sources
     src/CommandLine.cpp
     src/CommandLine.h
     src/CommanderWindow.cpp
@@ -32,6 +31,8 @@ qt_add_executable(VovaCommander WIN32
     src/FileTransfer.h
     src/NetworkTask.cpp
     src/NetworkTask.h
+    src/OperationQueue.cpp
+    src/OperationQueue.h
     src/PaneIntegration.cpp
     src/PaneIntegration.h
     src/QuickView.cpp
@@ -41,6 +42,7 @@ qt_add_executable(VovaCommander WIN32
     src/UserSettings.h
 )
 
+qt_add_executable(VovaCommander WIN32 src/main.cpp ${commander_sources})
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_compile_definitions(VovaCommander PRIVATE VOVACOMMANDER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent)
@@ -124,4 +126,21 @@ if(WIN32)
         COMMENT "Refreshing the portable install folder"
         VERBATIM
     )
+endif()
+
+option(VOVACOMMANDER_TESTS "Build Qt regression tests" OFF)
+if(VOVACOMMANDER_TESTS)
+    enable_testing()
+    find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Test)
+    qt_add_executable(CommanderTests tests/CommanderTests.cpp ${commander_sources})
+    target_compile_features(CommanderTests PRIVATE cxx_std_17)
+    target_include_directories(CommanderTests PRIVATE src)
+    target_link_libraries(CommanderTests PRIVATE Qt6::Test Qt6::Widgets Qt6::Concurrent)
+    target_precompile_headers(CommanderTests PRIVATE src/Pch.h)
+    if(WIN32)
+        target_compile_options(CommanderTests PRIVATE /utf-8)
+        target_link_libraries(CommanderTests PRIVATE ole32 shell32 shlwapi comctl32 uuid)
+    endif()
+    add_test(NAME CommanderTests COMMAND CommanderTests)
+    set_tests_properties(CommanderTests PROPERTIES TIMEOUT 60)
 endif()

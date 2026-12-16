@@ -4,6 +4,7 @@
 #include <QMainWindow>
 
 class FilePanel;
+class OperationQueue;
 class QAction;
 class CommandLine;
 class QFileInfo;
@@ -32,7 +33,7 @@ private:
     void transferFiles(bool move);
     void clipboardFiles(bool paste);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
-                       const QString &destination, const QString &targetName, bool move);
+                       const QString &destination, const QString &targetName, bool move, bool queued = false);
     void renameItem(const QFileInfo &item, const QString &name);
     void openSelectedFile(bool edit);
     void createAndEditFile();
@@ -44,7 +45,7 @@ private:
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;
     FilePanel *activePanel_ = nullptr;
-    bool transferInProgress_ = false;
+    OperationQueue *operations_;
     QStackedWidget *leftStack_;
     QStackedWidget *rightStack_;
     QuickView *quickView_;

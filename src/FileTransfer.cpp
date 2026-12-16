@@ -1,4 +1,7 @@
 #include "FileTransfer.h"
+#include "OperationQueue.h"
+#include <QThread>
+#include <QHBoxLayout>
 
 #include "FileConflicts.h"
 #include "FileSize.h"
@@ -88,8 +91,8 @@ class TransferDialog final : public QDialog
 {
 public:
     TransferDialog(QWidget *owner, const QString &title, const QString &countFormat,
-                   std::shared_ptr<TransferProgress> progress)
-        : QDialog(owner), progress_(std::move(progress)),
+                   std::shared_ptr<TransferProgress> progress, std::shared_ptr<OperationState> state)
+        : QDialog(owner), progress_(std::move(progress)), state_(std::move(state)),
           fileLabel_(new QLabel(this)), fileBar_(new QProgressBar(this)),
           filesLabel_(new QLabel(this)), bytesLabel_(new QLabel(this)), totalBar_(new QProgressBar(this)),
           speedLabel_(new QLabel(this)), cancel_(new QPushButton(QStringLiteral("Cancel"), this)),
@@ -110,7 +113,23 @@ public:
         layout->addWidget(bytesLabel_);
         layout->addWidget(totalBar_);
         layout->addWidget(speedLabel_);
-        layout->addWidget(cancel_, 0, Qt::AlignRight);
+        auto *buttons = new QHBoxLayout;
+        auto *queue = new QPushButton(QStringLiteral("F2 Queue"));
+        queue->setShortcut(Qt::Key_F2);
+        auto *pause = new QPushButton(QStringLiteral("Pause"));
+        buttons->addWidget(queue);
+        buttons->addStretch();
+        buttons->addWidget(pause);
+        buttons->addWidget(cancel_);
+        layout->addLayout(buttons);
+        connect(queue, &QPushButton::clicked, this, [this] {
+            state_->background = true;
+            hide();
+        });
+        connect(pause, &QPushButton::clicked, this, [this, pause] {
+            state_->paused = !state_->paused;
+            pause->setText(state_->paused ? QStringLiteral("Resume") : QStringLiteral("Pause"));
+        });
         connect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
         resize(500, sizeHint().height());
 
@@ -141,6 +160,8 @@ public:
                                               formatByteCount(progress.totalFiles)));
         bytesLabel_->setText(QStringLiteral("Total size: %1 / %2 bytes")
                                  .arg(formatByteCount(total), formatByteCount(progress.totalBytes)));
+        state_->progress = windowTitle() + QStringLiteral("   ") + filesLabel_->text()
+            + QStringLiteral("   ") + fileName;
         speedLabel_->setText(QStringLiteral("Speed: %1 MB/s").arg(speed(progress.transferredBytes), 0, 'f', 1));
     }
 
@@ -190,6 +211,7 @@ private:
 
     struct Sample { qint64 time; qint64 bytes; };
     std::shared_ptr<TransferProgress> progress_;
+    std::shared_ptr<OperationState> state_;
     QLabel *fileLabel_;
     QProgressBar *fileBar_;
     QLabel *filesLabel_;
@@ -663,12 +685,18 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
 
 template <typename Result, typename Work, typename Report>
 void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, const QString &countFormat,
-                            Work work, Report report, std::function<void()> finished)
+                            Work work, Report report, std::function<void()> finished, std::shared_ptr<OperationState> state)
 {
+    if (!state)
+        state = std::make_shared<OperationState>();
     auto progress = std::make_shared<TransferProgress>();
-    auto *dialog = new TransferDialog(owner, title, countFormat, progress);
-    auto *watcher = startTask<Result>(owner, {}, [progress, work = std::move(work)](const auto &canceled) {
-        return work(*progress, canceled);
+    auto *dialog = new TransferDialog(owner, title, countFormat, progress, state);
+    auto *watcher = startTask<Result>(owner, {}, [progress, state, work = std::move(work)](const auto &canceled) {
+        return work(*progress, [&] {
+            while (state->paused && !canceled())
+                QThread::msleep(40);
+            return canceled();
+        });
     }, std::move(report), {}, [owner, dialog, finished = std::move(finished)] {
         const bool wasActive = dialog->isActiveWindow();
         dialog->done(QDialog::Accepted);
@@ -677,9 +705,12 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
         dialog->deleteLater();
         finished();
     });
+    state->cancel = [dialog] { dialog->reject(); };
     dialog->cancellationRequested = [watcher] { watcher->cancel(); };
     QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
 
+    if (state->background)
+        return;
     if (delayed) {
         QTimer::singleShot(1000, dialog, [dialog, watcher] {
             const auto showProgress = [dialog, watcher] {
@@ -705,7 +736,7 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
 
 void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move,
-                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
+                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished, std::shared_ptr<OperationState> state)
 {
     auto conflicts = std::make_shared<FileConflicts>(owner);
     startMeasuredOperation<FileTransferResult>(
@@ -713,11 +744,11 @@ void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
         move ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"),
         [items, source, destination, targetName, move, conflicts](TransferProgress &progress, const CancellationCheck &canceled) {
             return runTransfer(items, source, destination, targetName, move, progress, *conflicts, canceled);
-        }, std::move(report), std::move(finished));
+        }, std::move(report), std::move(finished), std::move(state));
 }
 
 void startFileRemoval(QWidget *owner, const QList<QFileInfo> &items, bool permanently,
-                      std::function<void(const QStringList &)> report, std::function<void()> finished)
+                      std::function<void(const QStringList &)> report, std::function<void()> finished, std::shared_ptr<OperationState> state)
 {
     startMeasuredOperation<QStringList>(
         owner, isNetworkPath(items.constFirst().absoluteFilePath()),
@@ -725,5 +756,5 @@ void startFileRemoval(QWidget *owner, const QList<QFileInfo> &items, bool perman
         permanently ? QStringLiteral("Files deleted: %1 / %2") : QStringLiteral("Files sent to trash: %1 / %2"),
         [items, permanently](TransferProgress &progress, const CancellationCheck &canceled) {
             return runRemoval(items, permanently, progress, canceled);
-        }, std::move(report), std::move(finished));
+        }, std::move(report), std::move(finished), std::move(state));
 }

@@ -6,6 +6,8 @@
 #include "FileSearch.h"
 #include "FileTransfer.h"
 #include "NetworkTask.h"
+#include "OperationQueue.h"
+#include <QPushButton>
 #include "QuickView.h"
 #include "Terminal.h"
 #include "UserSettings.h"
@@ -118,6 +120,8 @@ CommanderWindow::CommanderWindow()
     auto *layout = new QVBoxLayout(center);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(splitter, 1);
+    operations_ = new OperationQueue(this);
+    layout->addWidget(operations_);
     layout->addWidget(commandLine_);
     setCentralWidget(center);
 
@@ -278,6 +282,12 @@ CommanderWindow::CommanderWindow()
 
 void CommanderWindow::closeEvent(QCloseEvent *event)
 {
+    if (operations_->busy()) {
+        event->ignore();
+        QMessageBox::information(this, QStringLiteral("Operations in progress"),
+                                 QStringLiteral("Finish or cancel file operations before closing."));
+        return;
+    }
     const QSize normal = normalGeometry().size();
     if (normal.isValid())
         userSettings().setValue(QStringLiteral("window/size"), normal);
@@ -421,9 +431,9 @@ void CommanderWindow::updateActions()
     renameAction_->setEnabled(count == 1);
     viewAction_->setEnabled(singleFile);
     editAction_->setEnabled(singleFile);
-    copyAction_->setEnabled(count > 0 && !transferInProgress_);
-    moveAction_->setEnabled(count > 0 && !transferInProgress_);
-    trashAction_->setEnabled(count > 0 && !transferInProgress_ && QFile::supportsMoveToTrash());
+    copyAction_->setEnabled(count > 0);
+    moveAction_->setEnabled(count > 0);
+    trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
 
 }
 
@@ -510,6 +520,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Find by prefix. Up and Down cycle through matches."));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
+    add(QStringLiteral("F2"), QStringLiteral("Queue a copy, move or deletion in its dialog"));
     add(QStringLiteral("F1"), QStringLiteral("Show keyboard shortcuts"));
     add(QStringLiteral("F3 / F4"), QStringLiteral("View / Edit the selected file"));
     add(QStringLiteral("Ctrl+F3 / Ctrl+F4"), QStringLiteral("Sort files by name / extension"));
@@ -542,7 +553,7 @@ void CommanderWindow::showShortcuts()
 void CommanderWindow::transferFiles(bool move)
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
-    if (items.isEmpty() || transferInProgress_)
+    if (items.isEmpty())
         return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
@@ -555,13 +566,18 @@ void CommanderWindow::transferFiles(bool move)
     }
 
     QString targetName;
+    bool queued = false;
     if (move) {
         const QString prompt = QStringLiteral("Move %1 selected item(s) to\n%2?")
             .arg(items.size()).arg(QDir::toNativeSeparators(destination.path()));
-        if (QMessageBox::question(this, title, prompt, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes)
-            != QMessageBox::Yes) {
+        QMessageBox confirmation(QMessageBox::Question, title, prompt, QMessageBox::Yes | QMessageBox::Cancel, this);
+        confirmation.setDefaultButton(QMessageBox::Yes);
+        auto *queue = confirmation.addButton(QStringLiteral("F2 Queue"), QMessageBox::ActionRole);
+        queue->setShortcut(Qt::Key_F2);
+        const int result = confirmation.exec();
+        queued = confirmation.clickedButton() == queue;
+        if (!queued && result != QMessageBox::Yes)
             return;
-        }
     } else {
         if (otherPanel->directory().isEmpty())
             destination = QDir(source);
@@ -578,6 +594,9 @@ void CommanderWindow::transferFiles(bool move)
         if (auto *edit = prompt.findChild<QLineEdit *>())
             edit->selectAll();
         prompt.resize(qBound(540, fontMetrics().horizontalAdvance(nativePath) + 60, 820), prompt.sizeHint().height());
+        auto *queue = prompt.findChild<QDialogButtonBox *>()->addButton(QStringLiteral("F2 Queue"), QDialogButtonBox::ActionRole);
+        queue->setShortcut(Qt::Key_F2);
+        connect(queue, &QPushButton::clicked, &prompt, [&] { queued = true; prompt.accept(); });
         if (prompt.exec() != QDialog::Accepted)
             return;
         const QString entered = QDir::fromNativeSeparators(prompt.textValue());
@@ -599,7 +618,7 @@ void CommanderWindow::transferFiles(bool move)
         }
     }
 
-    beginTransfer(items, source, destination.absolutePath(), targetName, move);
+    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued);
 }
 
 void CommanderWindow::clipboardFiles(bool paste)
@@ -616,7 +635,7 @@ void CommanderWindow::clipboardFiles(bool paste)
         }
         return;
     }
-    if (transferInProgress_ || activePanel_->directory().isEmpty() || !clipboard->mimeData())
+    if (activePanel_->directory().isEmpty() || !clipboard->mimeData())
         return;
     QList<QFileInfo> items;
     for (const auto &url : clipboard->mimeData()->urls()) {
@@ -628,24 +647,24 @@ void CommanderWindow::clipboardFiles(bool paste)
 }
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
-                                    const QString &destination, const QString &targetName, bool move)
+                                    const QString &destination, const QString &targetName, bool move, bool queued)
 {
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
-    transferInProgress_ = true;
-    updateActions();
-    startFileTransfer(this, items, source, destination, targetName, move,
-                      [this, title, move](const FileTransferResult &result) {
-        if (!result.validDestination) {
-            QMessageBox::warning(this, title, move
-                ? QStringLiteral("Open a different destination folder in the opposite pane.")
-                : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
-            return;
-        }
-        reportFailures(this, title, result.failures);
-    }, [this] {
-        transferInProgress_ = false;
-        updateActions();
-        refreshNetworkPanels();
+    operations_->submit(queued, [=](auto state, auto done) {
+        startFileTransfer(this, items, source, destination, targetName, move,
+                          [this, title, move](const FileTransferResult &result) {
+            if (!result.validDestination) {
+                QMessageBox::warning(this, title, move
+                    ? QStringLiteral("Open a different destination folder in the opposite pane.")
+                    : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
+                return;
+            }
+            reportFailures(this, title, result.failures);
+        }, [this, done] {
+            updateActions();
+            refreshNetworkPanels();
+            done();
+        }, state);
     });
 }
 
@@ -708,7 +727,7 @@ void CommanderWindow::createFolder()
 void CommanderWindow::deleteItems(bool permanently)
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
-    if (items.isEmpty() || transferInProgress_)
+    if (items.isEmpty())
         return;
 
     const QString title = permanently ? QStringLiteral("Permanently delete") : QStringLiteral("Move to trash");
@@ -727,17 +746,21 @@ void CommanderWindow::deleteItems(bool permanently)
     confirmation.setInformativeText(names.constFirst());
     if (names.size() > 1)
         confirmation.setDetailedText(names.join(u'\n'));
-    if (confirmation.exec() != QMessageBox::Yes)
+    auto *queue = confirmation.addButton(QStringLiteral("F2 Queue"), QMessageBox::ActionRole);
+    queue->setShortcut(Qt::Key_F2);
+    const int result = confirmation.exec();
+    const bool queued = confirmation.clickedButton() == queue;
+    if (!queued && result != QMessageBox::Yes)
         return;
 
-    transferInProgress_ = true;
-    updateActions();
-    startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
-        reportFailures(this, title, failures);
-    }, [this] {
-        transferInProgress_ = false;
-        updateActions();
-        refreshNetworkPanels();
+    operations_->submit(queued, [=](auto state, auto done) {
+        startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
+            reportFailures(this, title, failures);
+        }, [this, done] {
+            updateActions();
+            refreshNetworkPanels();
+            done();
+        }, state);
     });
 }
 

@@ -4,6 +4,10 @@
 
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
+### File operation queue
+
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.
+
 ### Desktop integration
 
 Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
@@ -105,3 +109,5 @@ Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered 
 The same kit passed checks for Space rescans, both external junction choices, refresh with marks retained, Ctrl+A, keypad selection, wildcard and text search across a 64 KiB boundary, size and date filters, and result navigation. Ctrl+C and Ctrl+V passed with an isolated Qt clipboard. Inspected widget captures under build/ including resized search and shortcut dialogs. Real cross-volume transfers, Windows Explorer clipboard interchange, remote shares and network enumeration failures remain unverified.
 
 Windows desktop checks covered root navigation, restoration after closing maximized, a synthetic file URL drop and QWidget captures at 1100 x 640 and 880 x 540. Live third-party shell verbs and external application drag sessions still need manual verification.
+
+Qt Test and CTest passed with VOVACOMMANDER_TESTS enabled for moves, overlap rejection, queue ordering, pause and cancellation, and normal window restoration. A portable-build harness also exercised F2 in copy, move, permanent deletion and progress dialogs. Inspected the queue strip and dialogs under build/.
