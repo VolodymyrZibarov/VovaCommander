@@ -2,6 +2,10 @@
 
 VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.2.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
+### Multi-rename
+
+Choose **File > Multi-rename** for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
+
 ### File operation queue
 
 Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.

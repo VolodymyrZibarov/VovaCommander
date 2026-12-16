@@ -29,6 +29,9 @@ set(commander_sources
     src/FileConflicts.h
     src/FileTransfer.cpp
     src/FileTransfer.h
+    src/FileNames.h
+    src/MultiRename.cpp
+    src/MultiRename.h
     src/NetworkTask.cpp
     src/NetworkTask.h
     src/OperationQueue.cpp

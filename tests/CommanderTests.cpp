@@ -3,6 +3,7 @@
 #include "FilePanel.h"
 #include "FileTransfer.h"
 #include "OperationQueue.h"
+#include "MultiRename.h"
 #include "UserSettings.h"
 
 #include <QDir>
@@ -98,6 +99,33 @@ private slots:
         state->cancel();
         QTRY_VERIFY(finished);
         QVERIFY(file.exists());
+    }
+
+    void batchRename()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile a(temp.filePath("alpha.txt")), b(temp.filePath("beta.txt"));
+        QVERIFY(a.open(QIODevice::WriteOnly));
+        QVERIFY(b.open(QIODevice::WriteOnly));
+        QCOMPARE(a.write("first"), 5);
+        QCOMPARE(b.write("second"), 6);
+        a.close();
+        b.close();
+        const QList<QFileInfo> items{QFileInfo(a), QFileInfo(b)};
+        RenamePattern pattern;
+        pattern.name = "[N1-3]-[C]";
+        pattern.digits = 3;
+        QCOMPARE(pattern.expand(items.first(), 1), QString("alp-002.txt"));
+        QVERIFY(!applyNames(items, {"same", "same"}).isEmpty());
+        QVERIFY(!applyNames(items, {"../outside", "new"}).isEmpty());
+        QVERIFY(!applyNames({items.first()}, {"beta.txt"}).isEmpty());
+        int checks = 0;
+        applyNames(items, {"a", "b"}, [&] { return ++checks == 4; });
+        QVERIFY(a.exists() && b.exists());
+        QVERIFY(applyNames(items, {"beta.txt", "alpha.txt"}).isEmpty());
+        QVERIFY(a.open(QIODevice::ReadOnly));
+        QCOMPARE(a.readAll(), QByteArray("second"));
     }
 
     void restoreNormalSize()

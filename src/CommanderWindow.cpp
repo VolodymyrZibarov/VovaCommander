@@ -2,6 +2,8 @@
 
 #include "CommandLine.h"
 #include "FilePanel.h"
+#include "FileNames.h"
+#include "MultiRename.h"
 #include "FilePrograms.h"
 #include "FileSearch.h"
 #include "FileTransfer.h"
@@ -38,25 +40,6 @@
 #include <QVBoxLayout>
 
 namespace {
-
-bool validName(const QString &name)
-{
-    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")
-        || name.contains(u'/') || name.contains(u'\0')) {
-        return false;
-    }
-#ifdef Q_OS_WIN
-    static const QRegularExpression invalidCharacters(QStringLiteral(R"([<>:"\\|?*\x01-\x1f])"));
-    static const QRegularExpression reservedNames(
-        QStringLiteral(R"(^(CON|PRN|AUX|NUL|COM[1-9\x{b9}\x{b2}\x{b3}]|LPT[1-9\x{b9}\x{b2}\x{b3}])$)"),
-        QRegularExpression::CaseInsensitiveOption);
-    return !name.endsWith(u'.') && !name.endsWith(u' ')
-        && !name.contains(invalidCharacters)
-        && !name.section(u'.', 0, 0).trimmed().contains(reservedNames);
-#else
-    return true;
-#endif
-}
 
 bool entryExists(const QFileInfo &item)
 {
@@ -189,6 +172,13 @@ CommanderWindow::CommanderWindow()
             report(launch([] { return false; }));
     });
     auto *file = menuBar()->addMenu(QStringLiteral("File"));
+    file->addAction(QStringLiteral("Multi-rename..."), this, [this] {
+        if (operations_->busy()) {
+            QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));
+            return;
+        }
+        multiRename(activePanel_);
+    });
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
     options->addAction(QStringLiteral("Configure viewer, editor and terminal…"), this, [this] { FilePrograms::configure(this); });
