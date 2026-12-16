@@ -8,6 +8,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
+- Start typing in a file list to enter a shell command. Press Enter to run it in the active pane's folder and Escape to return to the list.
 
 Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
 

@@ -10,6 +10,8 @@ qt_standard_project_setup()
 
 qt_add_executable(VovaCommander WIN32
     src/main.cpp
+    src/CommandLine.cpp
+    src/CommandLine.h
     src/CommanderWindow.cpp
     src/CommanderWindow.h
     src/FilePanel.cpp

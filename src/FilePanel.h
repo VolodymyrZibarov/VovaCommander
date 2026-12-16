@@ -23,8 +23,10 @@ public:
 
 signals:
     void selectionChanged();
+    void commandTextEntered(const QString &text);
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override;
     bool openDirectory(const QString &path);
     void openItem(const QModelIndex &index);
     void goUp();

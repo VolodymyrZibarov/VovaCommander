@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
@@ -44,6 +45,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
 
     model_->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
     view_->setModel(model_);
+    view_->installEventFilter(this);
     view_->setRootIsDecorated(false);
     view_->setItemsExpandable(false);
     view_->setUniformRowHeights(true);
@@ -72,6 +74,21 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     connect(parentShortcut, &QShortcut::activated, this, &FilePanel::goUp);
 
     openDirectory(QDir::homePath());
+}
+
+bool FilePanel::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == view_ && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        const QString text = key->text();
+        const auto modifiers = key->modifiers();
+        if (!(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+            && !text.isEmpty() && text.front().isPrint() && !text.front().isSpace()) {
+            emit commandTextEntered(text);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(object, event);
 }
 
 void FilePanel::focusList()

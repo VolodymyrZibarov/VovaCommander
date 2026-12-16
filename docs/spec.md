@@ -22,6 +22,12 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
 
+### Run a command
+
+Plain typing in the file list opens the bottom command field and inserts the typed text. Enter or Run executes the command in the active pane's current folder. Escape returns focus to the file list. The output panel shows standard output, errors, and the exit code.
+
+Commands run one at a time through `cmd.exe` on Windows. Each command starts a fresh shell with standard input closed. Network folders need a mapped drive for command execution.
+
 ### Verification
 
 Build a Windows x64 Release executable with MSVC and Qt 6.10.3. Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.

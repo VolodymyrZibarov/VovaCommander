@@ -1,5 +1,6 @@
 #include "CommanderWindow.h"
 
+#include "CommandLine.h"
 #include "FilePanel.h"
 
 #include <QAction>
@@ -15,6 +16,7 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QVBoxLayout>
 
 namespace {
 
@@ -60,7 +62,8 @@ void reportFailures(QWidget *parent, const QString &title, const QStringList &fa
 
 CommanderWindow::CommanderWindow()
     : leftPanel_(new FilePanel(tr("Left pane"), this)),
-      rightPanel_(new FilePanel(tr("Right pane"), this))
+      rightPanel_(new FilePanel(tr("Right pane"), this)),
+      commandLine_(new CommandLine(this))
 {
     setWindowTitle(QStringLiteral("VovaCommander"));
     resize(1100, 640);
@@ -71,7 +74,23 @@ CommanderWindow::CommanderWindow()
     splitter->setChildrenCollapsible(false);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
-    setCentralWidget(splitter);
+    auto *center = new QWidget(this);
+    auto *layout = new QVBoxLayout(center);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(splitter, 1);
+    layout->addWidget(commandLine_);
+    setCentralWidget(center);
+
+    for (FilePanel *panel : {leftPanel_, rightPanel_}) {
+        connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
+            setActivePanel(panel);
+            commandLine_->typeText(text);
+        });
+    }
+    connect(commandLine_, &CommandLine::runRequested, this, [this] {
+        commandLine_->execute(activePanel_->directory());
+    });
+    connect(commandLine_, &CommandLine::returnToPanelRequested, this, &CommanderWindow::focusActivePanel);
 
     auto *commands = new QToolBar(tr("File commands"), this);
     commands->setMovable(false);
