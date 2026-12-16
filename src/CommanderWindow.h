@@ -5,6 +5,7 @@
 class FilePanel;
 class QAction;
 class CommandLine;
+class QLabel;
 
 class CommanderWindow final : public QMainWindow
 {
@@ -28,6 +29,7 @@ private:
     FilePanel *rightPanel_;
     FilePanel *activePanel_ = nullptr;
     CommandLine *commandLine_;
+    QLabel *selectionSummary_;
     QAction *renameAction_;
     QAction *viewAction_;
     QAction *editAction_;

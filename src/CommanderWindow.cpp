@@ -14,7 +14,9 @@
 #include <QFile>
 #include <QInputDialog>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -71,7 +73,8 @@ void reportFailures(QWidget *parent, const QString &title, const QStringList &fa
 CommanderWindow::CommanderWindow()
     : leftPanel_(new FilePanel(tr("Left pane"), this)),
       rightPanel_(new FilePanel(tr("Right pane"), this)),
-      commandLine_(new CommandLine(this))
+      commandLine_(new CommandLine(this)),
+      selectionSummary_(new QLabel(this))
 {
     setWindowTitle(QStringLiteral("VovaCommander"));
     resize(1100, 640);
@@ -127,6 +130,7 @@ CommanderWindow::CommanderWindow()
             QMessageBox::warning(this, tr("Open terminal"), tr("Could not start a terminal in the active folder."));
     });
     statusBar()->showMessage(tr("Tab switches panes"));
+    statusBar()->addPermanentWidget(selectionSummary_);
     auto *file = menuBar()->addMenu(tr("File"));
     file->addAction(tr("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(tr("Options"));
@@ -145,6 +149,8 @@ CommanderWindow::CommanderWindow()
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
+    connect(leftPanel_, &FilePanel::currentItemChanged, this, &CommanderWindow::updateActions);
+    connect(rightPanel_, &FilePanel::currentItemChanged, this, &CommanderWindow::updateActions);
 
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
         if (!now)
@@ -197,6 +203,15 @@ void CommanderWindow::updateActions()
     copyAction_->setEnabled(count > 0);
     moveAction_->setEnabled(count > 0);
     trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
+
+    const QList<QFileInfo> marked = activePanel_->markedItems();
+    qint64 size = 0;
+    for (const QFileInfo &item : marked) {
+        if (item.isFile())
+            size += item.size();
+    }
+    selectionSummary_->setText(marked.isEmpty() ? QString()
+        : tr("%n selected, %1 in files", nullptr, marked.size()).arg(QLocale().formattedDataSize(size)));
 }
 
 void CommanderWindow::openSelectedFile(bool edit)
@@ -268,6 +283,8 @@ void CommanderWindow::showShortcuts()
     add(tr("F7 / F8"), tr("Create a folder / Move to the Recycle Bin"));
     add(tr("F9"), tr("Open a terminal"));
     add(tr("Ctrl+N"), tr("Copy full paths to the clipboard"));
+    add(tr("Insert / Space"), tr("Toggle the current selection (Insert also moves down)"));
+    add(tr("Shift+Up / Shift+Down"), tr("Extend the selection"));
     add(tr("Escape"), tr("Return from the command line, path editor, or filter"));
     list->resizeColumnToContents(0);
 

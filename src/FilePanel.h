@@ -7,6 +7,7 @@
 
 class QFileSystemModel;
 class QHBoxLayout;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
@@ -25,20 +26,25 @@ public:
     void focusList();
     void showDriveMenu();
     QString directory() const;
+    QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
+    QList<QFileInfo> markedItems() const;
 
 signals:
     void selectionChanged();
+    void currentItemChanged();
     void commandTextEntered(const QString &text);
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
+    bool handleSelectionKey(const QKeyEvent *key);
     void editPath();
     void refreshDriveButtons();
     void updateDriveButtons();
     void updateFilterSelection();
     void closeFilter();
-    bool openDirectory(const QString &path);
+    bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
+    void restoreCursor(bool folderLoaded);
     void openItem(const QModelIndex &index);
     void goUp();
 
@@ -54,4 +60,6 @@ private:
     QFileSystemModel *model_;
     PanelFileModel *filteredModel_;
     QString directory_;
+    QString pendingCursorName_;
+    bool keepMarks_ = false;
 };
