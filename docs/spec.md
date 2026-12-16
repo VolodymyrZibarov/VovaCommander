@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.3.2
+## Windows v0.3.3
 
 ### Distribution
 
