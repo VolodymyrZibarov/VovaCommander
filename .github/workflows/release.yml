@@ -61,7 +61,21 @@ jobs:
         run: cmake --build build --parallel 4 2>&1 | Tee-Object build.log
       - name: Run Qt tests
         working-directory: source
-        run: ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | Tee-Object tests.log
+        env:
+          # Fit the 910 x 580 restoration test on a small runner desktop.
+          QT_SCALE_FACTOR: '0.8'
+        run: |
+          # Qt's Windows GUI test process can leave CTest's stdout empty.
+          # Request a Qt Test file from the same run, including on older tags.
+          $file = 'build/CTestTestfile.cmake'
+          $tests = Get-Content $file -Raw
+          $tests.Replace('CommanderTests.exe")', 'CommanderTests.exe" "-o" "qt-tests.txt,txt")') | Set-Content $file
+          ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | Tee-Object tests.log
+          $result = $LASTEXITCODE
+          if (Test-Path build/qt-tests.txt) {
+            Get-Content build/qt-tests.txt | Tee-Object -Append tests.log
+          }
+          exit $result
       - name: Package and check portable app
         working-directory: source
         run: python ../scripts/package.py ${{ steps.version.outputs.tag }} 2>&1 | Tee-Object package.log
