@@ -18,17 +18,21 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 | Key | Operation | Behavior |
 | --- | --- | --- |
-| F3 | View | Opens one selected file using the configured viewer or the system file association. |
-| F4 | Edit | Opens one selected file using the configured editor or Notepad on Windows. |
+| F3 | View | Opens one selected file using the configured viewer or the Windows default app for `.txt` files. |
+| F4 | Edit | Opens one selected file using the configured editor or the Windows default app for `.txt` files. |
+| Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files to the opposite pane after confirmation. |
 | F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
 | F7 | New folder | Creates one folder in the active pane. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
+| Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
 
 **Options → Configure viewer and editor** saves the two program choices per user. Each program takes the selected file's absolute path as one argument. Leave a field blank to restore its default.
+
+**File** contains Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 ### Run a command
 

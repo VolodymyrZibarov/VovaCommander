@@ -18,6 +18,9 @@ private:
     void transferFiles(bool move);
     void renameItem();
     void openSelectedFile(bool edit);
+    void createAndEditFile();
+    void copySelectedPaths();
+    void showShortcuts();
     void createFolder();
     void trashItems();
 

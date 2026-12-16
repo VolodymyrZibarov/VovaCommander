@@ -7,6 +7,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QInputDialog>
@@ -20,6 +23,7 @@
 #include <QSplitter>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -108,8 +112,10 @@ CommanderWindow::CommanderWindow()
         connect(action, &QAction::triggered, this, handler);
         return action;
     };
-    renameAction_ = addCommand(tr("Shift+F6 Rename"), Qt::ShiftModifier | Qt::Key_F6,
-                               &CommanderWindow::renameItem);
+    renameAction_ = new QAction(tr("Rename"), this);
+    renameAction_->setShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F6));
+    addAction(renameAction_);
+    connect(renameAction_, &QAction::triggered, this, &CommanderWindow::renameItem);
     viewAction_ = addCommand(tr("F3 View"), Qt::Key_F3, [this] { openSelectedFile(false); });
     editAction_ = addCommand(tr("F4 Edit"), Qt::Key_F4, [this] { openSelectedFile(true); });
     copyAction_ = addCommand(tr("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
@@ -121,8 +127,21 @@ CommanderWindow::CommanderWindow()
             QMessageBox::warning(this, tr("Open terminal"), tr("Could not start a terminal in the active folder."));
     });
     statusBar()->showMessage(tr("Tab switches panes"));
+    auto *file = menuBar()->addMenu(tr("File"));
+    file->addAction(tr("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(tr("Options"));
     options->addAction(tr("Configure viewer and editor…"), this, [this] { FilePrograms::configure(this); });
+    auto *help = menuBar()->addMenu(tr("Help"));
+    auto *shortcuts = help->addAction(tr("Shortcuts"), this, &CommanderWindow::showShortcuts);
+    shortcuts->setShortcut(QKeySequence(Qt::Key_F1));
+    help->addAction(tr("About VovaCommander"), this, [this] {
+        QMessageBox::about(this, tr("About VovaCommander"),
+                           tr("VovaCommander %1\n\nA two-pane file manager.\nReleased under the MIT License.")
+                               .arg(QApplication::applicationVersion()));
+    });
+    help->addAction(tr("About Qt"), this, [this] { QMessageBox::aboutQt(this); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_N), this, this, &CommanderWindow::copySelectedPaths);
+    new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F4), this, this, &CommanderWindow::createAndEditFile);
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
@@ -191,6 +210,73 @@ void CommanderWindow::openSelectedFile(bool edit)
                              tr("Could not open “%1”. Check the program in Options.")
                                  .arg(items.constFirst().fileName()));
     }
+}
+
+void CommanderWindow::createAndEditFile()
+{
+    const QDir directory(activePanel_->directory());
+    bool accepted = false;
+    const QString title = tr("Create or edit file");
+    const QString name = QInputDialog::getText(this, title, tr("File name"), QLineEdit::Normal, {}, &accepted);
+    if (!accepted)
+        return;
+    if (!validName(name)) {
+        QMessageBox::warning(this, title, tr("Enter a valid file name."));
+        return;
+    }
+
+    QFileInfo item(directory.filePath(name));
+    if (!entryExists(item)) {
+        QFile file(item.absoluteFilePath());
+        if (file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            file.close();
+        item.refresh();
+    }
+    if (!item.isFile() || !FilePrograms::open(item, FilePrograms::Mode::Edit))
+        QMessageBox::warning(this, title, tr("Could not create or edit “%1”.").arg(name));
+}
+
+void CommanderWindow::copySelectedPaths()
+{
+    QStringList paths;
+    for (const QFileInfo &item : activePanel_->selectedItems())
+        paths.append(QDir::toNativeSeparators(item.absoluteFilePath()));
+    if (!paths.isEmpty())
+        QApplication::clipboard()->setText(paths.join(u'\n'));
+}
+
+void CommanderWindow::showShortcuts()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Keyboard shortcuts"));
+    dialog.resize(520, 520);
+    auto *list = new QTreeWidget(&dialog);
+    list->setHeaderLabels({tr("Shortcut"), tr("Action")});
+    list->setRootIsDecorated(false);
+    const auto add = [list](const QString &keys, const QString &description) {
+        new QTreeWidgetItem(list, {keys, description});
+    };
+    add(tr("Tab / Shift+Tab"), tr("Switch file panes"));
+    add(tr("Enter / Backspace"), tr("Open the current item / Go to the parent folder"));
+    add(tr("Alt+F1 / Alt+F2"), tr("Select a drive for the left / right pane"));
+    add(tr("Alt+character"), tr("Filter files and folders by name"));
+    add(tr("F1"), tr("Show keyboard shortcuts"));
+    add(tr("F3 / F4"), tr("View / Edit the selected file"));
+    add(tr("Shift+F4"), tr("Create or edit a named file"));
+    add(tr("F5 / F6"), tr("Copy / Move files to the opposite pane"));
+    add(tr("Shift+F6"), tr("Rename"));
+    add(tr("F7 / F8"), tr("Create a folder / Move to the Recycle Bin"));
+    add(tr("F9"), tr("Open a terminal"));
+    add(tr("Ctrl+N"), tr("Copy full paths to the clipboard"));
+    add(tr("Escape"), tr("Return from the command line, path editor, or filter"));
+    list->resizeColumnToContents(0);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(list);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void CommanderWindow::transferFiles(bool move)

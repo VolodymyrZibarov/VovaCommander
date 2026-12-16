@@ -14,6 +14,11 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QUrl>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+#endif
 
 namespace {
 
@@ -28,17 +33,30 @@ QString settingsKey(FilePrograms::Mode mode)
                                           : QStringLiteral("programs/editor");
 }
 
-QString defaultProgram(FilePrograms::Mode mode)
+bool openWithDefaultTextApp(const QString &path)
 {
 #ifdef Q_OS_WIN
-    if (mode == FilePrograms::Mode::Edit) {
-        const QDir windows(qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows")));
-        return windows.filePath(QStringLiteral("System32/notepad.exe"));
-    }
+    DWORD length = 0;
+    if (AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, L".txt", nullptr, nullptr, &length) != S_FALSE
+        || length == 0)
+        return false;
+    QString programId(length, Qt::Uninitialized);
+    if (FAILED(AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, L".txt", nullptr,
+                                 reinterpret_cast<wchar_t *>(programId.data()), &length)))
+        return false;
+
+    const QString nativePath = QDir::toNativeSeparators(path);
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_CLASSNAME | SEE_MASK_FLAG_NO_UI;
+    launch.lpVerb = L"open";
+    launch.lpFile = reinterpret_cast<const wchar_t *>(nativePath.utf16());
+    launch.lpClass = reinterpret_cast<const wchar_t *>(programId.utf16());
+    launch.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&launch);
 #else
-    Q_UNUSED(mode);
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 #endif
-    return {};
 }
 
 }
@@ -52,9 +70,7 @@ void FilePrograms::configure(QWidget *parent)
 
     auto addProgram = [&dialog, form, &settings](const QString &label, Mode mode) {
         auto *edit = new QLineEdit(QDir::toNativeSeparators(settings.value(settingsKey(mode)).toString()), &dialog);
-        const QString defaultPath = defaultProgram(mode);
-        edit->setPlaceholderText(defaultPath.isEmpty() ? QObject::tr("Default application")
-                                                        : QDir::toNativeSeparators(defaultPath));
+        edit->setPlaceholderText(QObject::tr("Default text application"));
         auto *browse = new QPushButton(QObject::tr("Browse…"), &dialog);
         auto *row = new QHBoxLayout;
         row->addWidget(edit, 1);
@@ -90,13 +106,10 @@ void FilePrograms::configure(QWidget *parent)
 bool FilePrograms::open(const QFileInfo &file, Mode mode)
 {
     const QSettings settings = fileProgramSettings();
-    QString program = settings.value(settingsKey(mode)).toString();
-    if (program.isEmpty())
-        program = defaultProgram(mode);
-
+    const QString program = settings.value(settingsKey(mode)).toString();
     const QString path = file.absoluteFilePath();
     if (program.isEmpty())
-        return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        return openWithDefaultTextApp(path);
 
     return QProcess::startDetached(program, {QDir::toNativeSeparators(path)},
                                    QDir::toNativeSeparators(file.absolutePath()));

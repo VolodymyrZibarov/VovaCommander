@@ -24,11 +24,18 @@ qt_add_executable(VovaCommander WIN32
 
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_link_libraries(VovaCommander PRIVATE Qt6::Widgets)
+qt_add_resources(VovaCommander app_icon
+    PREFIX "/"
+    BASE assets
+    FILES assets/vovacommander.ico
+)
 if(MSVC)
     target_compile_options(VovaCommander PRIVATE /utf-8)
 endif()
 
 if(WIN32)
+    target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
+    target_link_libraries(VovaCommander PRIVATE shell32 shlwapi)
     set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
     if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
         set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
