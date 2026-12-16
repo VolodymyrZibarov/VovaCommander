@@ -39,7 +39,9 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
-Copy and move build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Initial conflicts and unsupported items are reported and excluded from the totals. Local transfers show the dialog immediately. Network transfers show it after one second if they are still running. Cancel stops the current transfer and skips the remaining items. Completed files and folders remain in place.
+Move first tries a direct rename for each selected file. Successful renames skip byte totals and the progress dialog. Files that require copying are added to the transfer list, and their originals are removed only after each copy succeeds.
+
+Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Initial conflicts and unsupported items are reported and excluded from the totals. Local copies show the dialog immediately. Network copies show it after one second if they are still running. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
 
 Each copied folder appears under its final name after the full tree succeeds. An existing destination name, a destination inside the source, or a linked entry prevents that folder copy.
 
@@ -68,6 +70,8 @@ Browsing Windows network shares and mapped network drives, previews, folder size
 Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install` through CMake install. Verify that a copied folder launches with its own Qt plugins and runtime DLLs.
 
 Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
+
+Check that a same-volume move completes without a progress dialog. Use a destination that requires copying to verify that the transfer dialog reports the copy and the original is removed after success.
 
 ## Follow-up scope
 

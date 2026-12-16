@@ -36,6 +36,12 @@ struct TransferItem
     bool directory = false;
 };
 
+struct MovePreparation
+{
+    FileTransferResult result;
+    QList<QFileInfo> copyItems;
+};
+
 struct Progress
 {
     QString fileName;
@@ -191,6 +197,48 @@ bool destinationExists(const QString &path)
 {
     const QFileInfo item(path);
     return item.exists() || item.isSymLink() || item.isJunction();
+}
+
+QString resolveDestination(const QString &source, const QString &destination)
+{
+    const QString target = QFileInfo(destination).canonicalFilePath();
+    if (target.isEmpty() || !QDir(target).exists() || target == QFileInfo(source).canonicalFilePath())
+        return {};
+    return target;
+}
+
+MovePreparation moveByRename(const QList<QFileInfo> &items, const QString &source, const QString &destination,
+                             const CancellationCheck &canceled)
+{
+    MovePreparation preparation;
+    const QString target = resolveDestination(source, destination);
+    preparation.result.validDestination = !target.isEmpty();
+    if (!preparation.result.validDestination)
+        return preparation;
+
+    const QDir directory(target);
+    for (QFileInfo item : items) {
+        if (canceled())
+            break;
+        item.refresh();
+        const QString name = item.fileName();
+        const QString destinationPath = directory.filePath(name);
+        QString error;
+        if (!item.isFile() || item.isSymLink() || item.isJunction()) {
+            error = QStringLiteral("Select a regular file to move.");
+        } else if (destinationExists(destinationPath)) {
+            error = QStringLiteral("The destination already contains this name.");
+        } else {
+            const RenameAttempt attempt = tryDirectRename(item.absoluteFilePath(), destinationPath);
+            if (attempt.status == RenameStatus::CopyRequired)
+                preparation.copyItems.append(item);
+            else if (attempt.status == RenameStatus::Failed)
+                error = attempt.error;
+        }
+        if (!error.isEmpty())
+            preparation.result.failures.append(QStringLiteral("%1 — %2").arg(name, error));
+    }
+    return preparation;
 }
 
 bool isWithinFolder(const QFileInfo &source, const QFileInfo &destination, const CancellationCheck &canceled)
@@ -351,9 +399,8 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
                                bool move, TransferProgress &progress, const CancellationCheck &canceled)
 {
     FileTransferResult result;
-    const QString targetPath = QFileInfo(destination).canonicalFilePath();
-    result.validDestination = !targetPath.isEmpty() && QDir(targetPath).exists()
-        && targetPath != QFileInfo(source).canonicalFilePath();
+    const QString targetPath = resolveDestination(source, destination);
+    result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;
     const QDir target(targetPath);
@@ -392,12 +439,9 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     return result;
 }
 
-}
-
-void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
+void startCopyTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, bool move,
-                       std::function<void(const FileTransferResult &)> report,
-                       std::function<void()> finished)
+                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
 {
     auto progress = std::make_shared<TransferProgress>();
     auto *dialog = new TransferDialog(owner, move, progress);
@@ -425,4 +469,31 @@ void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QStr
         dialog->show();
         dialog->refresh();
     }
+}
+
+}
+
+void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
+                       const QString &destination, bool move,
+                       std::function<void(const FileTransferResult &)> report, std::function<void()> finished)
+{
+    if (!move) {
+        startCopyTransfer(owner, items, source, destination, false, std::move(report), std::move(finished));
+        return;
+    }
+
+    auto *watcher = startTask<MovePreparation>(owner, {}, [items, source, destination](const auto &canceled) {
+        return moveByRename(items, source, destination, canceled);
+    }, [owner, source, destination, report = std::move(report), finished = std::move(finished)](const MovePreparation &preparation) {
+        if (preparation.copyItems.isEmpty()) {
+            finished();
+            report(preparation.result);
+            return;
+        }
+        startCopyTransfer(owner, preparation.copyItems, source, destination, true,
+                          [report, failures = preparation.result.failures](const FileTransferResult &result) {
+            report({result.validDestination, failures + result.failures});
+        }, finished);
+    });
+    QObject::connect(owner, &QObject::destroyed, watcher, [watcher] { watcher->cancel(); });
 }

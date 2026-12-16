@@ -8,13 +8,13 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
 - Open the pinned `..` row to go up. Alt plus a character jumps to the first name that starts with what you type, ignoring case, while the entire list stays visible. Keep typing with or without Alt, use Up and Down to move between matches, or press Enter to open the highlighted match. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
-- Copy files and folders or move regular files to the opposite pane. The transfer dialog shows the current file, overall progress, completed file and byte totals, and speed in MB/s. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
+- Copy files and folders or move regular files to the opposite pane. Moves that can be done by renaming skip the progress dialog. Copies and moves that require copying show the current file, overall progress, completed file and byte totals, and speed in MB/s. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
 - Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane.
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows its selected count and total size in exact bytes, grouped with spaces.
 
-Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
+Recursive folder moves and Linux packaging are follow-up work.
 
 | Key | Command |
 | --- | --- |

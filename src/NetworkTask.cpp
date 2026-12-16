@@ -10,7 +10,29 @@
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#elif defined(Q_OS_LINUX)
+#include <cerrno>
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include <system_error>
+
+#ifdef Q_OS_WIN
+namespace {
+
+QString windowsLongPath(const QString &path)
+{
+    const QString native = QDir::toNativeSeparators(path);
+    if (native.startsWith(QStringLiteral("\\\\?\\")))
+        return native;
+    if (native.startsWith(QStringLiteral("\\\\")))
+        return QStringLiteral("\\\\?\\UNC\\") + native.mid(2);
+    return QStringLiteral("\\\\?\\") + native;
+}
+
+}
 #endif
 
 bool isNetworkPath(const QString &path)
@@ -57,22 +79,43 @@ void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QStr
     QObject::connect(watcher, &QObject::destroyed, dialog, &QProgressDialog::deleteLater);
 }
 
+RenameAttempt tryDirectRename(const QString &source, const QString &destination)
+{
+#ifdef Q_OS_WIN
+    const QString from = windowsLongPath(source);
+    const QString to = windowsLongPath(destination);
+    if (MoveFileExW(reinterpret_cast<const wchar_t *>(from.utf16()),
+                    reinterpret_cast<const wchar_t *>(to.utf16()), 0)) {
+        return {RenameStatus::Renamed, {}};
+    }
+    const DWORD error = GetLastError();
+    if (error == ERROR_NOT_SAME_DEVICE || error == ERROR_NOT_SUPPORTED)
+        return {RenameStatus::CopyRequired, {}};
+    return {RenameStatus::Failed, QString::fromLocal8Bit(std::system_category().message(int(error)).c_str())};
+#elif defined(Q_OS_LINUX) && defined(SYS_renameat2)
+    const QByteArray from = QFile::encodeName(source);
+    const QByteArray to = QFile::encodeName(destination);
+    if (::syscall(SYS_renameat2, AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE) == 0)
+        return {RenameStatus::Renamed, {}};
+    const int error = errno;
+    if (error == EXDEV || error == ENOSYS || error == EINVAL || error == EOPNOTSUPP)
+        return {RenameStatus::CopyRequired, {}};
+    return {RenameStatus::Failed, QString::fromLocal8Bit(std::generic_category().message(error).c_str())};
+#else
+    Q_UNUSED(source);
+    Q_UNUSED(destination);
+    return {RenameStatus::CopyRequired, {}};
+#endif
+}
+
 QString transferFile(const QString &source, const QString &destination, bool move,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress)
 {
     if (canceled())
         return {};
 #ifdef Q_OS_WIN
-    const auto longPath = [](const QString &path) {
-        const QString native = QDir::toNativeSeparators(path);
-        if (native.startsWith(QStringLiteral("\\\\?\\")))
-            return native;
-        if (native.startsWith(QStringLiteral("\\\\")))
-            return QStringLiteral("\\\\?\\UNC\\") + native.mid(2);
-        return QStringLiteral("\\\\?\\") + native;
-    };
-    const QString from = longPath(source);
-    const QString to = longPath(destination);
+    const QString from = windowsLongPath(source);
+    const QString to = windowsLongPath(destination);
     struct Callbacks {
         const CancellationCheck &canceled;
         const std::function<void(qint64)> &progress;
@@ -87,11 +130,9 @@ QString transferFile(const QString &source, const QString &destination, bool mov
     };
     const auto sourceName = reinterpret_cast<const wchar_t *>(from.utf16());
     const auto targetName = reinterpret_cast<const wchar_t *>(to.utf16());
-    const BOOL succeeded = move ? MoveFileWithProgressW(sourceName, targetName, callback, &callbacks, MOVEFILE_COPY_ALLOWED)
-                                : CopyFileExW(sourceName, targetName, callback, &callbacks, nullptr, COPY_FILE_FAIL_IF_EXISTS);
-    if (!succeeded)
+    if (!CopyFileExW(sourceName, targetName, callback, &callbacks, nullptr, COPY_FILE_FAIL_IF_EXISTS))
         return QString::fromLocal8Bit(std::system_category().message(static_cast<int>(GetLastError())).c_str());
-    if (move && QFileInfo::exists(source))
+    if (move && !DeleteFileW(sourceName))
         return QStringLiteral("The file was copied, but its source could not be removed.");
     return {};
 #else

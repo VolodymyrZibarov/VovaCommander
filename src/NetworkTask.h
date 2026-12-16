@@ -11,6 +11,15 @@
 
 bool isNetworkPath(const QString &path);
 using CancellationCheck = std::function<bool()>;
+
+enum class RenameStatus { Renamed, CopyRequired, Failed };
+struct RenameAttempt
+{
+    RenameStatus status;
+    QString error;
+};
+
+RenameAttempt tryDirectRename(const QString &source, const QString &destination);
 QString transferFile(const QString &source, const QString &destination, bool move,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
