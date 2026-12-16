@@ -30,6 +30,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QProcess>
 #include <QPromise>
 #include <QProgressDialog>
 #include <QSortFilterProxyModel>
@@ -1396,6 +1397,16 @@ void FilePanel::openItem(const QModelIndex &index)
         }
         return;
     }
+#ifdef Q_OS_LINUX
+    if (fileExtension(entry.fileName()).isEmpty()) {
+        const QFileInfo program(entry.absoluteFilePath());
+        if (program.isFile() && program.isExecutable()) {
+            if (!QProcess::startDetached(program.absoluteFilePath(), {}, program.absolutePath()))
+                QMessageBox::warning(this, QStringLiteral("Run file"), QStringLiteral("Cannot run:\n%1").arg(program.fileName()));
+            return;
+        }
+    }
+#endif
     if (isNetworkPath(entry.absoluteFilePath())) {
         startTask<bool>(this, QStringLiteral("Opening network file…"), [entry](const auto &canceled) {
             const QString target = linkTarget(entry);

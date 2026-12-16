@@ -50,7 +50,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format, such as `2026-12-16 14:42:12`. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
 - Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
-- Enter or double-click opens a folder, browses a ZIP or launches another file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
+- Enter or double-click opens a folder, browses a ZIP or launches another file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection. On Linux, Enter or double-click runs an extensionless file directly if you have execute permission. The program starts in the active folder. Without execute permission, the file opens with its default application.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
 - The file list stays blank during navigation and appears as a complete listing. Folder loads that take a second show a cancelable progress dialog on local and network drives. Cancel returns to the previous listing.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
@@ -141,6 +141,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Extensionless launch passed the Qt 6.10.3 Release suite on XCB (23 cases, test-only D-Bus machine ID). Enter ran a temporary script with a space in its name in the pane directory. Removing execute permission routed the same path to a test desktop URL handler. A missing interpreter produced the inspected warning in build/search/run-failed.png. No Windows build was run for this Linux change.
 
 Qt 6.10.3 Release on XCB passed all 22 Qt Test cases with a temporary test-only D-Bus machine ID. Fixtures covered preserving relative and broken links, following file and folder links, rejecting cycles, aborting link handling, moving and deleting an external directory link, nested copy and move failures, deletion errors, Skip, Skip all and Abort. Verified the first ten entries and the full 12-entry UTF-8 report with a stand-in editor. Inspected default and resized prompt and summary captures under build/search. Windows, cross-volume moves, live trash failures and a desktop editor remain unverified for this change.
 

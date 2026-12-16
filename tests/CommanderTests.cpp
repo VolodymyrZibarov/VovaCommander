@@ -12,6 +12,8 @@
 #include "UserSettings.h"
 #include "ZipBrowser.h"
 
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDialog>
 #include <QInputDialog>
 #include <QLabel>
@@ -37,6 +39,10 @@ class CommanderTests : public QObject
 {
     Q_OBJECT
     QTemporaryDir settings_;
+#ifdef Q_OS_LINUX
+    QUrl openedUrl_;
+    Q_INVOKABLE void recordOpen(const QUrl &url) { openedUrl_ = url; }
+#endif
 
     static void capture(QWidget *widget, const QString &name)
     {
@@ -490,6 +496,53 @@ private slots:
     }
 
 #ifdef Q_OS_LINUX
+    void runExtensionlessFile()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile program(temp.filePath("test program"));
+        QVERIFY(program.open(QIODevice::WriteOnly));
+        QVERIFY(program.write("#!/bin/sh\nprintf done > marker\n") > 0);
+        program.close();
+        QVERIFY(program.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(view->currentIndex().data().toString(), QString("test program"));
+        QDesktopServices::setUrlHandler("file", this, "recordOpen");
+        const auto reset = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(QFileInfo(temp.filePath("marker")).size(), 4);
+        QVERIFY(openedUrl_.isEmpty());
+
+        QVERIFY(program.setPermissions(QFile::ReadOwner | QFile::WriteOwner));
+        QTest::keyClick(view, Qt::Key_Return);
+        QCOMPARE(openedUrl_.toLocalFile(), program.fileName());
+        QVERIFY(program.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+
+        QVERIFY(program.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(program.write("#!/missing/interpreter\n") > 0);
+        program.close();
+        bool warned = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                warned = box->text().contains("test program");
+                capture(box, "run-failed");
+                box->accept();
+            }
+        });
+        QCOMPARE(view->currentIndex().data().toString(), QString("test program"));
+        QTest::keyClick(view, Qt::Key_Return);
+        QVERIFY(warned);
+    }
+
     void symbolicLinks()
     {
         QTemporaryDir temp;

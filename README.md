@@ -47,7 +47,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 ## First milestone
 
 - Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
-- Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up.
+- Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up. On Linux, Enter or double-click runs an extensionless file directly if you have execute permission. The program starts in the active folder. Without execute permission, the file opens with its default application.
 - The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.
 - Open the pinned `..` row to go up. Alt plus a character opens a search field between the file list and the pane totals. The list stays in place as the cursor jumps to the first name starting with what you type, ignoring case. Keep typing with or without Alt, use Up and Down to move between matches, or press Enter to open the highlighted match. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
