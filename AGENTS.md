@@ -2,6 +2,8 @@
 
 ## Scope
 
+- Read `AGENTS.local.md` in the repository root when present. Its local workflow overrides take precedence over the defaults below.
+
 - Read [README.md](README.md) for build commands and [docs/spec.md](docs/spec.md) for the current behavior and deferred work.
 - Build the Windows x64 application with MSVC and exactly Qt 6.10.3. Keep shared code portable through Qt where practical. Treat Linux as pending until there is a verified Linux build and desktop smoke test.
 - Use Qt Widgets and native desktop conventions. Keep the two panes independent. Apply file commands to the active pane and use the other pane as the transfer destination.

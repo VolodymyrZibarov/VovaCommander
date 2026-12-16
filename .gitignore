@@ -5,3 +5,4 @@
 /.vs/
 /CMakeUserPresets.json
 /CMakeLists.txt.user*
+/AGENTS.local.md
