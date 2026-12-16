@@ -3,6 +3,7 @@
 #include "CommandLine.h"
 #include "FilePanel.h"
 #include "FilePrograms.h"
+#include "QuickView.h"
 #include "Terminal.h"
 
 #include <QAction>
@@ -23,6 +24,7 @@
 #include <QRegularExpression>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeWidget>
@@ -73,6 +75,9 @@ void reportFailures(QWidget *parent, const QString &title, const QStringList &fa
 CommanderWindow::CommanderWindow()
     : leftPanel_(new FilePanel(tr("Left pane"), this)),
       rightPanel_(new FilePanel(tr("Right pane"), this)),
+      leftStack_(new QStackedWidget(this)),
+      rightStack_(new QStackedWidget(this)),
+      quickView_(new QuickView(this)),
       commandLine_(new CommandLine(this)),
       selectionSummary_(new QLabel(this))
 {
@@ -80,8 +85,11 @@ CommanderWindow::CommanderWindow()
     resize(1100, 640);
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->addWidget(leftPanel_);
-    splitter->addWidget(rightPanel_);
+    leftStack_->addWidget(leftPanel_);
+    rightStack_->addWidget(rightPanel_);
+    quickView_->hide();
+    splitter->addWidget(leftStack_);
+    splitter->addWidget(rightStack_);
     splitter->setChildrenCollapsible(false);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
@@ -146,11 +154,18 @@ CommanderWindow::CommanderWindow()
     help->addAction(tr("About Qt"), this, [this] { QMessageBox::aboutQt(this); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_N), this, this, &CommanderWindow::copySelectedPaths);
     new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F4), this, this, &CommanderWindow::createAndEditFile);
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Q), this, this, &CommanderWindow::toggleQuickView);
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
-    connect(leftPanel_, &FilePanel::currentItemChanged, this, &CommanderWindow::updateActions);
-    connect(rightPanel_, &FilePanel::currentItemChanged, this, &CommanderWindow::updateActions);
+    for (FilePanel *panel : {leftPanel_, rightPanel_}) {
+        connect(panel, &FilePanel::currentItemChanged, this, [this, panel] {
+            if (panel == activePanel_) {
+                updateActions();
+                updateQuickView();
+            }
+        });
+    }
 
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
         if (!now)
@@ -186,10 +201,43 @@ void CommanderWindow::focusActivePanel()
 
 void CommanderWindow::setActivePanel(FilePanel *panel)
 {
+    if (activePanel_ == panel)
+        return;
     activePanel_ = panel;
     leftPanel_->setActive(panel == leftPanel_);
     rightPanel_->setActive(panel == rightPanel_);
     updateActions();
+    updateQuickView();
+}
+
+void CommanderWindow::updateQuickView()
+{
+    if (!quickViewEnabled_)
+        return;
+
+    const bool leftIsActive = activePanel_ == leftPanel_;
+    auto *source = leftIsActive ? leftStack_ : rightStack_;
+    auto *destination = leftIsActive ? rightStack_ : leftStack_;
+    source->setCurrentWidget(activePanel_);
+    if (destination->indexOf(quickView_) < 0) {
+        source->removeWidget(quickView_);
+        destination->addWidget(quickView_);
+    }
+    destination->setCurrentWidget(quickView_);
+    quickView_->showItem(activePanel_->currentItem());
+}
+
+void CommanderWindow::toggleQuickView()
+{
+    quickViewEnabled_ = !quickViewEnabled_;
+    if (quickViewEnabled_) {
+        updateQuickView();
+    } else {
+        leftStack_->setCurrentWidget(leftPanel_);
+        rightStack_->setCurrentWidget(rightPanel_);
+        quickView_->cancel();
+        focusActivePanel();
+    }
 }
 
 void CommanderWindow::updateActions()
@@ -212,6 +260,7 @@ void CommanderWindow::updateActions()
     }
     selectionSummary_->setText(marked.isEmpty() ? QString()
         : tr("%n selected, %1 in files", nullptr, marked.size()).arg(QLocale().formattedDataSize(size)));
+    selectionSummary_->setVisible(!marked.isEmpty());
 }
 
 void CommanderWindow::openSelectedFile(bool edit)
@@ -283,10 +332,12 @@ void CommanderWindow::showShortcuts()
     add(tr("F7 / F8"), tr("Create a folder / Move to the Recycle Bin"));
     add(tr("F9"), tr("Open a terminal"));
     add(tr("Ctrl+N"), tr("Copy full paths to the clipboard"));
-    add(tr("Insert / Space"), tr("Toggle the current selection (Insert also moves down)"));
+    add(tr("Ctrl+Q"), tr("Toggle Quick View in the opposite pane"));
+    add(tr("Insert / Space"), tr("Toggle selection (Space on a folder also counts its size)"));
     add(tr("Shift+Up / Shift+Down"), tr("Extend the selection"));
     add(tr("Escape"), tr("Return from the command line, path editor, or filter"));
     list->resizeColumnToContents(0);
+    list->setColumnWidth(0, list->columnWidth(0) + 10);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

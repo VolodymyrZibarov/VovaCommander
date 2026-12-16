@@ -14,6 +14,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
 - Hidden and system files and folders are always included in the listing.
 - Insert toggles the current row and advances. Space toggles the current row. Shift+Up/Down extends the selection. The active pane's selection count and combined file size appear in the status bar.
+- Space on a folder also queues a recursive size calculation. Its Size cell shows `?` while queued or running. Leaving the directory cancels that pane's current scan and clears its queue.
 - Alt plus a character in the file list starts a case-insensitive name filter in that pane. Further typing narrows the list by substring. Enter opens the first match, skipping `..`. Escape clears the filter and returns focus to the file list.
 
 ### Manage files
@@ -29,12 +30,15 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | F7 | New folder | Creates one folder in the active pane. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
+| Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
 
 **Options → Configure viewer and editor** saves the two program choices per user. Each program takes the selected file's absolute path as one argument. Leave a field blank to restore its default.
 
 **File** contains Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+
+Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
 
 ### Run a command
 

@@ -5,7 +5,7 @@ if(WIN32 AND NOT MSVC)
     message(FATAL_ERROR "Use MSVC to build VovaCommander on Windows.")
 endif()
 
-find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Widgets Concurrent)
 qt_standard_project_setup()
 
 qt_add_executable(VovaCommander WIN32
@@ -14,16 +14,20 @@ qt_add_executable(VovaCommander WIN32
     src/CommandLine.h
     src/CommanderWindow.cpp
     src/CommanderWindow.h
+    src/DirectoryScan.cpp
+    src/DirectoryScan.h
     src/FilePanel.cpp
     src/FilePanel.h
     src/FilePrograms.cpp
     src/FilePrograms.h
+    src/QuickView.cpp
+    src/QuickView.h
     src/Terminal.cpp
     src/Terminal.h
 )
 
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
-target_link_libraries(VovaCommander PRIVATE Qt6::Widgets)
+target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent)
 qt_add_resources(VovaCommander app_icon
     PREFIX "/"
     BASE assets

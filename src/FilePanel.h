@@ -2,10 +2,13 @@
 
 #include <QFileInfo>
 #include <QList>
+#include <QQueue>
 #include <QStringList>
 #include <QWidget>
 
 class QFileSystemModel;
+struct DirectoryStats;
+template <typename T> class QFutureWatcher;
 class QHBoxLayout;
 class QKeyEvent;
 class QLabel;
@@ -22,6 +25,7 @@ class FilePanel final : public QWidget
 
 public:
     explicit FilePanel(const QString &name, QWidget *parent = nullptr);
+    ~FilePanel() override;
     void setActive(bool active);
     void focusList();
     void showDriveMenu();
@@ -38,6 +42,8 @@ signals:
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
     bool handleSelectionKey(const QKeyEvent *key);
+    void queueFolderSize(const QFileInfo &folder);
+    void startFolderSize();
     void editPath();
     void refreshDriveButtons();
     void updateDriveButtons();
@@ -59,7 +65,10 @@ private:
     QTreeView *view_;
     QFileSystemModel *model_;
     PanelFileModel *filteredModel_;
+    QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
+    QQueue<QString> pendingFolders_;
+    QString runningFolder_;
+    bool runningFolderValid_ = false;
     QString directory_;
     QString pendingCursorName_;
-    bool keepMarks_ = false;
 };

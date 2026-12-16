@@ -10,7 +10,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
 - Start typing in a file list to enter a shell command. Press Enter to run it in the active pane's folder and Escape to return to the list.
-- Use Insert, Space, or Shift+Up/Down to select rows. The status bar shows the selected count and combined file size.
+- Use Insert, Space, or Shift+Up/Down to select rows. The status bar shows the selected count and combined file size. Space on a folder also queues its size calculation.
 
 Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
 
@@ -27,6 +27,7 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | F8 | Send selected items to the Recycle Bin |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+N | Copy selected full paths to the clipboard |
+| Ctrl+Q | Toggle Quick View in the opposite pane |
 
 Use **Options → Configure viewer and editor** to choose the programs for F3 and F4. An empty field uses the Windows default app for `.txt` files.
 
