@@ -107,6 +107,7 @@ private:
     QLabel *pathLabel_;
     QLineEdit *pathEdit_;
     QStackedWidget *pathStack_;
+    QWidget *pathRow_;
     QLineEdit *searchEdit_;
     DriveBar *driveBar_;
     QTreeView *view_;

@@ -90,6 +90,8 @@ QuickView::QuickView(QWidget *parent)
     content_->setReadOnly(true);
     content_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(2, 2, 2, 2);
+    layout->setSpacing(2);
     layout->addWidget(path_);
     layout->addWidget(content_, 1);
 }

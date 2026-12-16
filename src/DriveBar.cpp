@@ -82,6 +82,7 @@ protected:
 DriveBar::DriveBar(QWidget *parent) : QWidget(parent), row_(new QHBoxLayout(this))
 {
     row_->setContentsMargins(0, 0, 0, 0);
+    row_->setSpacing(2);
     row_->addStretch();
     refresh();
     auto *poll = new QTimer(this);

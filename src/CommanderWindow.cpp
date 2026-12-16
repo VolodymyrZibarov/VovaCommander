@@ -143,11 +143,13 @@ CommanderWindow::CommanderWindow()
     splitter->addWidget(leftStack_);
     splitter->addWidget(rightStack_);
     splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(3);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
     auto *center = new QWidget(this);
     auto *layout = new QVBoxLayout(center);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
     layout->addWidget(splitter, 1);
     operations_ = new OperationQueue(this);
     layout->addWidget(operations_);
@@ -181,7 +183,7 @@ CommanderWindow::CommanderWindow()
     commands->setContextMenuPolicy(Qt::PreventContextMenu);
     commands->setStyleSheet(QStringLiteral(
         "QToolButton { background: palette(button); border: 1px solid palette(mid);"
-        " border-radius: 4px; padding: 3px 8px; margin: 1px 2px; }"
+        " border-radius: 4px; padding: 2px 6px; margin: 1px; }"
         "QToolButton:enabled:hover { background: palette(midlight); }"
         "QToolButton:enabled:pressed { background: palette(mid); }"));
     addToolBar(Qt::BottomToolBarArea, commands);
@@ -562,7 +564,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+M"), QStringLiteral("Multi-rename selected items"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
     add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));
-    add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files by wildcard"));
+    add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files and folders by wildcard"));
     add(QStringLiteral("Num *"), QStringLiteral("Invert file selection"));
     add(QStringLiteral("Alt+F7"), QStringLiteral("Find files by name, text, size or date"));
     add(QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copy items / Paste into the active folder"));

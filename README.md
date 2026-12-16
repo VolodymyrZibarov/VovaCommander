@@ -40,7 +40,7 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 ### Desktop integration
 
-Drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
+Drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units, and the active pane's entire path row is orange. Compact margins and a slim, draggable divider leave more room for the file lists. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
 
 Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
 
@@ -65,7 +65,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | --- | --- |
 | Ctrl+M | Multi-rename selected items |\n| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
 | Ctrl+A | Select all files and folders |
-| Num + / Num - | Select / deselect files by wildcard, such as *.txt |
+| Num + / Num - | Select / deselect files and folders by wildcard, such as *.txt |
 | Num * | Invert file selection |
 | Alt+F7 | Search subfolders by filename fragment or wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
 | Ctrl+C / Ctrl+V | Copy file and folder references / paste copies into the active folder |

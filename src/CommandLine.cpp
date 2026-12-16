@@ -91,7 +91,8 @@ CommandLine::CommandLine(QWidget *parent)
     connect(saveTimer_, &QTimer::timeout, this, &CommandLine::saveHistory);
 
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(9, 0, 9, 6);
+    layout->setContentsMargins(2, 0, 2, 2);
+    layout->setSpacing(3);
     layout->addWidget(input_, 1);
     layout->addWidget(run_);
 

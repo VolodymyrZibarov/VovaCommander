@@ -17,6 +17,7 @@
 #include <QUrl>
 #include <QDialog>
 #include <QInputDialog>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
@@ -30,6 +31,8 @@
 #include <QToolButton>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QSplitter>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
@@ -50,6 +53,32 @@ class CommanderTests : public QObject
         const auto path = qEnvironmentVariable("COMMANDER_CAPTURE_DIR");
         if (!path.isEmpty())
             widget->grab().save(QDir(path).filePath(name + ".png"));
+    }
+
+    static bool applyMask(QTreeView *view, Qt::Key key, const QString &mask, bool accept = true)
+    {
+        bool handled = false;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!prompt)
+                return;
+            poll.stop();
+            prompt->setTextValue(mask);
+            capture(prompt, key == Qt::Key_Plus ? "wildcard-select" : "wildcard-deselect");
+            handled = true;
+            if (accept)
+                prompt->accept();
+            else
+                prompt->reject();
+        });
+        QTimer::singleShot(5000, &poll, [] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        poll.start(15);
+        QTest::keyClick(view, key, Qt::KeypadModifier);
+        return handled;
     }
 
     static void answerOperation(QTimer &timer, QStringList &answers)
@@ -80,6 +109,107 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
+    }
+
+    void activePaneLayout()
+    {
+        const QString requestedScheme = qEnvironmentVariable("COMMANDER_TEST_PANE_SCHEME");
+        if (requestedScheme == "light" || requestedScheme == "dark")
+            qApp->styleHints()->setColorScheme(requestedScheme == "dark" ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        const auto restoreScheme = qScopeGuard([requestedScheme] {
+            if (!requestedScheme.isEmpty())
+                qApp->styleHints()->unsetColorScheme();
+        });
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("Left files"));
+        QVERIFY(root.mkdir("Right files"));
+        userSettings().setValue("panes/left", root.filePath("Left files"));
+        userSettings().setValue("panes/right", root.filePath("Right files"));
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *leftView = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(leftView);
+        auto *left = qobject_cast<FilePanel *>(leftView->parentWidget());
+        QVERIFY(left);
+        const auto panels = window.findChildren<FilePanel *>();
+        QCOMPARE(panels.size(), 2);
+        auto *right = panels.first() == left ? panels.last() : panels.first();
+        auto *rightView = right->findChild<QTreeView *>();
+        QVERIFY(rightView);
+        QTRY_COMPARE(left->directory(), root.filePath("Left files"));
+        QTRY_COMPARE(right->directory(), root.filePath("Right files"));
+        auto *leftRow = left->findChild<QWidget *>("panePathRow");
+        auto *rightRow = right->findChild<QWidget *>("panePathRow");
+        QVERIFY(leftRow && rightRow);
+        QLabel *capacity = nullptr;
+        QLabel *path = nullptr;
+        for (auto *label : leftRow->findChildren<QLabel *>()) {
+            if (label->accessibleName() == "Available and total space")
+                capacity = label;
+            else if (label->accessibleName() == "Left pane current path")
+                path = label;
+        }
+        QVERIFY(capacity && path);
+        QTRY_VERIFY(!capacity->text().isEmpty());
+        QTRY_VERIFY(capacity->width() >= capacity->sizeHint().width());
+        const auto otherLabels = rightRow->findChildren<QLabel *>();
+        for (auto *label : otherLabels) {
+            if (label->accessibleName() == "Available and total space") {
+                QTRY_VERIFY(!label->text().isEmpty());
+                QTRY_VERIFY(label->width() >= label->sizeHint().width());
+            }
+        }
+        const QColor orange(242, 154, 54);
+        const auto orangeRow = [orange](QWidget *row) {
+            const QImage image = row->grab().toImage();
+            return image.pixelColor(0, 0) == orange
+                && image.pixelColor(image.width() / 2, 0) == orange
+                && image.pixelColor(image.width() - 1, image.height() - 1) == orange;
+        };
+        QTRY_VERIFY(orangeRow(leftRow));
+        QVERIFY(!orangeRow(rightRow));
+        QVERIFY(capacity->palette().color(QPalette::WindowText).lightness() < 80);
+        QVERIFY(path->palette().color(QPalette::WindowText).lightness() < 80);
+        auto *splitter = window.findChild<QSplitter *>();
+        QVERIFY(splitter);
+        QCOMPARE(splitter->handleWidth(), 3);
+        QCOMPARE(leftRow->geometry().left(), 2);
+        capture(&window, "active-left");
+        QTest::keyClick(leftView, Qt::Key_Tab);
+        QTRY_VERIFY(rightView->hasFocus());
+        QTRY_VERIFY(orangeRow(rightRow));
+        QVERIFY(!orangeRow(leftRow));
+        window.resize(880, 540);
+        capture(&window, "active-right-small");
+
+        QTest::mouseClick(path, Qt::LeftButton);
+        auto *edit = leftRow->findChild<QLineEdit *>();
+        QVERIFY(edit);
+        QTRY_VERIFY(edit->isVisible() && edit->hasFocus());
+        QTRY_VERIFY(orangeRow(leftRow));
+        QVERIFY(!orangeRow(rightRow));
+        capture(&window, "active-path-edit-small");
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QTRY_VERIFY(leftView->hasFocus());
+        auto *handle = splitter->handle(1);
+        const QList<int> before = splitter->sizes();
+        const QPoint middle = handle->rect().center();
+        QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, middle);
+        QTest::mouseMove(handle, middle + QPoint(40, 0));
+        QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, middle);
+        QTRY_VERIFY(splitter->sizes() != before);
+        capture(&window, "active-splitter-small");
+        QTest::keyClick(leftView, Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(!rightRow->isVisible());
+        QTRY_VERIFY(orangeRow(leftRow));
+        capture(&window, "active-quick-view-small");
+        QTest::keyClick(leftView, Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(rightRow->isVisible());
     }
 
     void prefixSearchPosition()
@@ -299,6 +429,55 @@ private slots:
         QCOMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
         window.close();
         userSettings().clear();
+    }
+
+    void wildcardSelection()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("Match folder"));
+        QVERIFY(root.mkdir("Other folder"));
+        for (const QString name : {"match.txt", "other.txt"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 5);
+        const auto marked = [&] {
+            QSet<QString> names;
+            for (const auto &item : panel->markedItems())
+                names.insert(item.fileName());
+            return names;
+        };
+        QVERIFY(applyMask(view, Qt::Key_Plus, "MATCH*"));
+        QCOMPARE(marked(), (QSet<QString>{"Match folder", "match.txt"}));
+        QTRY_VERIFY(window.isActiveWindow());
+        capture(&window, "wildcard-marks");
+        QTest::keyClick(view, Qt::Key_Asterisk, Qt::KeypadModifier);
+        QCOMPARE(marked(), (QSet<QString>{"Match folder", "other.txt"}));
+        QVERIFY(applyMask(view, Qt::Key_Plus, "*"));
+        QCOMPARE(marked(), (QSet<QString>{"Match folder", "Other folder", "match.txt", "other.txt"}));
+        QCOMPARE(view->selectionModel()->selectedRows().size(), 4);
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(applyMask(view, Qt::Key_Minus, "match*"));
+        QCOMPARE(marked(), (QSet<QString>{"Other folder", "other.txt"}));
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(applyMask(view, Qt::Key_Minus, "*", false));
+        QCOMPARE(marked(), (QSet<QString>{"Other folder", "other.txt"}));
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(applyMask(view, Qt::Key_Minus, "*"));
+        QVERIFY(marked().isEmpty());
+        capture(&window, "wildcard-marks-cleared");
     }
 
     void compareTextFiles()
@@ -1020,6 +1199,18 @@ private slots:
         QCOMPARE(view->model()->rowCount(view->rootIndex()), 3);
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
                      "Files 0/1    Folders 0/1    Bytes 0/10    Unsafe names skipped: 1");
+        QVERIFY(applyMask(view, Qt::Key_Plus, "*"));
+        QCOMPARE(panel->markedItems().size(), 2);
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
+                     "Files 1/1    Folders 1/1    Bytes 10/10    Unsafe names skipped: 1");
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(applyMask(view, Qt::Key_Minus, "folder"));
+        QCOMPARE(panel->markedItems().size(), 1);
+        QCOMPARE(panel->markedItems().first().fileName(), QString("unselected.bin"));
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(applyMask(view, Qt::Key_Minus, "*"));
+        QVERIFY(panel->markedItems().isEmpty());
+        QTRY_VERIFY(window.isActiveWindow());
         QCOMPARE(userSettings().value("panes/left").toString(), temp.path());
         QTest::keyClick(view, Qt::Key_Down);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));

@@ -465,6 +465,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathLabel_(new PathLabel(this)),
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
+      pathRow_(new QWidget(this)),
       searchEdit_(new QLineEdit(this)),
       driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
@@ -496,14 +497,20 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     searchEdit_->hide();
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(2, 2, 2, 2);
+    layout->setSpacing(2);
     layout->addWidget(driveBar_);
     connect(driveBar_, &DriveBar::driveRequested, this, &FilePanel::driveRequested);
-    auto *pathRow = new QHBoxLayout;
+    pathRow_->setObjectName(QStringLiteral("panePathRow"));
+    pathRow_->setAttribute(Qt::WA_StyledBackground);
+    auto *pathRow = new QHBoxLayout(pathRow_);
+    pathRow->setContentsMargins(3, 1, 3, 1);
+    pathRow->setSpacing(4);
     pathRow->addWidget(pathStack_, 1);
-    auto *capacity = new QLabel(this);
+    auto *capacity = new QLabel(pathRow_);
     capacity->setAccessibleName(QStringLiteral("Available and total space"));
     pathRow->addWidget(capacity);
-    layout->addLayout(pathRow);
+    layout->addWidget(pathRow_);
     installPaneIntegration(this, view_, capacity);
     layout->addWidget(view_, 1);
     layout->addWidget(searchEdit_);
@@ -741,8 +748,8 @@ void FilePanel::selectByMask(int key)
     const bool select = key == Qt::Key_Plus;
     QString mask = QStringLiteral("*");
     if (!invert) {
-        mask = QInputDialog::getText(this, select ? QStringLiteral("Select files") : QStringLiteral("Deselect files"),
-                                     QStringLiteral("File mask"), QLineEdit::Normal, mask);
+        mask = QInputDialog::getText(this, select ? QStringLiteral("Select items") : QStringLiteral("Deselect items"),
+                                     QStringLiteral("Name mask"), QLineEdit::Normal, mask);
         if (mask.isEmpty())
             return;
     }
@@ -750,9 +757,12 @@ void FilePanel::selectByMask(int key)
     QItemSelection rows;
     for (int i = 0; i < filteredModel_->rowCount(view_->rootIndex()); ++i) {
         const auto index = filteredModel_->index(i, 0, view_->rootIndex());
-        const auto item = filteredModel_->fileInfo(index);
-        const bool file = inArchive() ? !index.data(ArchiveFolderRole).toBool() : item.isFile();
-        if (file && pattern.match(item.fileName()).hasMatch())
+        if (!(index.flags() & Qt::ItemIsSelectable))
+            continue;
+        if (invert && (inArchive() ? index.data(ArchiveFolderRole).toBool()
+                                   : !filteredModel_->fileInfo(index).isFile()))
+            continue;
+        if (pattern.match(index.data(QFileSystemModel::FileNameRole).toString()).hasMatch())
             rows.select(index, index);
     }
     const auto mode = invert ? QItemSelectionModel::Toggle
@@ -929,6 +939,10 @@ void FilePanel::sortFiles(SortColumn column)
 
 void FilePanel::setActive(bool active)
 {
+    pathRow_->setStyleSheet(active ? QStringLiteral(
+        "QWidget#panePathRow { background-color: #f29a36; }"
+        "QLabel { color: #1c1813; }"
+        "QLineEdit { color: #1c1813; background-color: #f29a36; }") : QString());
     QFont font = pathEdit_->font();
     font.setBold(active);
     pathEdit_->setFont(font);

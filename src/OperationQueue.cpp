@@ -9,7 +9,8 @@ OperationQueue::OperationQueue(QWidget *parent)
     : QWidget(parent), status_(new QLabel), pause_(new QPushButton), clear_(new QPushButton(QStringLiteral("Clear waiting")))
 {
     auto *row = new QHBoxLayout(this);
-    row->setContentsMargins(8, 0, 8, 0);
+    row->setContentsMargins(2, 0, 2, 0);
+    row->setSpacing(3);
     status_->setTextFormat(Qt::PlainText);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     row->addWidget(status_, 1);
