@@ -5,6 +5,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QHash>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QMutex>
 #include <QPushButton>
@@ -27,6 +30,76 @@ struct ConflictAnswer
 
 constexpr int allFlag = 16;
 
+class ConflictDialog final : public QDialog
+{
+public:
+    explicit ConflictDialog(QWidget *parent) : QDialog(parent), buttons_(new QGridLayout)
+    {
+        auto *layout = new QVBoxLayout(this);
+        layout->addLayout(buttons_);
+    }
+
+    void addPath(const QString &caption, const QString &path)
+    {
+        auto *label = new QLabel(caption + QDir::toNativeSeparators(path), this);
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->count() - 1, label);
+    }
+
+    QPushButton *addChoice(const QString &text, Qt::Key key, FileConflictAction action,
+                           int row, int column, bool all = false)
+    {
+        const QString mnemonic = QKeySequence(key).toString();
+        auto *button = new QPushButton(QStringLiteral("%1 (&%2)").arg(text, mnemonic), this);
+        buttons_->addWidget(button, row, column);
+        button->installEventFilter(this);
+        shortcuts_.insert(key, button);
+        connect(button, &QPushButton::clicked, this, [this, action, all] {
+            done(static_cast<int>(action) | (all ? allFlag : 0));
+        });
+        return button;
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (!(key->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier))) {
+            if (auto *button = shortcuts_.value(key->key())) {
+                key->accept();
+                button->click();
+                return;
+            }
+        }
+        QDialog::keyPressEvent(key);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress)
+            return QDialog::eventFilter(object, event);
+
+        const auto *key = static_cast<QKeyEvent *>(event);
+        const int dx = (key->key() == Qt::Key_Right) - (key->key() == Qt::Key_Left);
+        const int dy = (key->key() == Qt::Key_Down) - (key->key() == Qt::Key_Up);
+        if ((!dx && !dy) || (key->modifiers() & ~Qt::KeypadModifier))
+            return QDialog::eventFilter(object, event);
+
+        int row, column, rowSpan, columnSpan;
+        const int index = buttons_->indexOf(static_cast<QWidget *>(object));
+        buttons_->getItemPosition(index, &row, &column, &rowSpan, &columnSpan);
+        auto *next = buttons_->itemAtPosition(row + dy, column + dx);
+        if (next && next->widget()->isEnabled())
+            next->widget()->setFocus(Qt::OtherFocusReason);
+        return true;
+    }
+
+private:
+    QGridLayout *buttons_;
+    QHash<int, QPushButton *> shortcuts_;
+};
+
 void showConflict(QWidget *owner, const QString &source, const QString &destination, bool batch,
                   const std::shared_ptr<ConflictAnswer> &answer)
 {
@@ -41,44 +114,25 @@ void showConflict(QWidget *owner, const QString &source, const QString &destinat
         }
     }
     QWidget *modal = QApplication::activeModalWidget();
-    auto *dialog = new QDialog(modal && modal->parentWidget() == owner ? modal : owner);
+    auto *dialog = new ConflictDialog(modal && modal->parentWidget() == owner ? modal : owner);
     dialog->setWindowTitle(QStringLiteral("Destination file already exists"));
     dialog->setWindowModality(Qt::WindowModal);
-    auto *layout = new QVBoxLayout(dialog);
-    const auto addPath = [layout, dialog](const QString &caption, const QString &path) {
-        auto *label = new QLabel(caption + QDir::toNativeSeparators(path), dialog);
-        label->setTextFormat(Qt::PlainText);
-        label->setWordWrap(true);
-        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        layout->addWidget(label);
-    };
-    addPath(QStringLiteral("Incoming file: "), source);
-    addPath(QStringLiteral("Destination file: "), destination);
-
-    auto *buttons = new QGridLayout;
-    layout->addLayout(buttons);
-    const auto addButton = [dialog, buttons](const QString &text, FileConflictAction action,
-                                            int row, int column, bool all = false) {
-        auto *button = new QPushButton(text, dialog);
-        buttons->addWidget(button, row, column);
-        QObject::connect(button, &QPushButton::clicked, dialog, [dialog, action, all] {
-            dialog->done(static_cast<int>(action) | (all ? allFlag : 0));
-        });
-        return button;
-    };
-    addButton(QStringLiteral("Overwrite"), FileConflictAction::Overwrite, 0, 0);
-    auto *skip = addButton(QStringLiteral("Skip"), FileConflictAction::Skip, 0, 1);
-    skip->setDefault(true);
-    skip->setFocus();
+    dialog->addPath(QStringLiteral("Incoming file: "), source);
+    dialog->addPath(QStringLiteral("Destination file: "), destination);
+    auto *defaultButton = dialog->addChoice(QStringLiteral("Overwrite"), Qt::Key_Y, FileConflictAction::Overwrite, 0, 0);
+    dialog->addChoice(QStringLiteral("Skip"), Qt::Key_N, FileConflictAction::Skip, 0, 1);
     if (batch) {
-        addButton(QStringLiteral("Overwrite all"), FileConflictAction::Overwrite, 1, 0, true);
-        addButton(QStringLiteral("Skip all"), FileConflictAction::Skip, 1, 1, true);
+        defaultButton = dialog->addChoice(QStringLiteral("Overwrite all"), Qt::Key_L, FileConflictAction::Overwrite, 1, 0, true);
+        dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_E, FileConflictAction::Skip, 1, 1, true);
     }
-    addButton(batch ? QStringLiteral("Auto-rename incoming files") : QStringLiteral("Rename incoming file"),
-              FileConflictAction::RenameIncoming, 2, 0, batch);
-    addButton(batch ? QStringLiteral("Auto-rename destination files") : QStringLiteral("Rename destination file"),
-              FileConflictAction::RenameExisting, 2, 1, batch);
-    addButton(QStringLiteral("Abort"), FileConflictAction::Abort, 3, 1);
+    const int renameRow = batch ? 2 : 1;
+    dialog->addChoice(batch ? QStringLiteral("Auto-rename incoming files") : QStringLiteral("Rename incoming file"),
+                      Qt::Key_R, FileConflictAction::RenameIncoming, renameRow, 0, batch);
+    dialog->addChoice(batch ? QStringLiteral("Auto-rename destination files") : QStringLiteral("Rename destination file"),
+                      Qt::Key_D, FileConflictAction::RenameExisting, renameRow, 1, batch);
+    dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, renameRow + 1, 1);
+    defaultButton->setDefault(true);
+    defaultButton->setFocus();
 
     QObject::connect(dialog, &QDialog::finished, dialog, [answer, dialog](int result) {
         const QMutexLocker lock(&answer->mutex);

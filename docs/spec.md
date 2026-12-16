@@ -40,6 +40,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Copy and move skip unsupported entries and report failures. When destination files overlap, choose Overwrite, Skip, Rename incoming, Rename destination, or Abort. A multi-file operation offers Overwrite all and Skip all, and the auto-rename choices apply to the remaining conflicts. Auto-rename adds a numbered suffix before the extension and preserves both files. Copying into an existing folder merges its contents and prompts only for overlapping files. Move and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
+The conflict dialog initially focuses Overwrite for one file and Overwrite all for a batch. Arrow keys move focus to the adjacent button in the indicated direction and stop at the edges. The shortcuts are Y for Overwrite, N for Skip, L for Overwrite all, E for Skip all, R for Rename incoming, D for Rename destination, and A or Escape for Abort.
+
 The F5 destination defaults to the opposite pane's folder with a trailing separator for multiple items. For one item, it includes the item's name. Relative paths resolve from the source pane, so a bare new name makes a copy in the same folder. For a single item, a destination ending in a separator keeps the original name. The destination folder must exist.
 
 Both deletion commands collect file and byte totals before removing items. The progress dialog shows the current item, overall progress, completed totals, and the average logical removal rate over the last second in MB/s. A folder sent to the Recycle Bin updates its totals when the system finishes processing that folder. Cancel stops before the next removal.
