@@ -2,10 +2,61 @@
 
 #include "FilePanel.h"
 
+#include <QAction>
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QInputDialog>
 #include <QKeySequence>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStatusBar>
+#include <QToolBar>
+
+namespace {
+
+bool validName(const QString &name)
+{
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")
+        || name.contains(u'/') || name.contains(u'\0')) {
+        return false;
+    }
+#ifdef Q_OS_WIN
+    static const QRegularExpression invalidCharacters(QStringLiteral(R"([<>:"\\|?*\x01-\x1f])"));
+    static const QRegularExpression reservedNames(
+        QStringLiteral(R"(^(CON|PRN|AUX|NUL|COM[1-9\x{b9}\x{b2}\x{b3}]|LPT[1-9\x{b9}\x{b2}\x{b3}])$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return !name.endsWith(u'.') && !name.endsWith(u' ')
+        && !name.contains(invalidCharacters)
+        && !name.section(u'.', 0, 0).trimmed().contains(reservedNames);
+#else
+    return true;
+#endif
+}
+
+bool entryExists(const QFileInfo &item)
+{
+    return item.exists() || item.isSymLink() || item.isJunction();
+}
+
+void reportFailures(QWidget *parent, const QString &title, const QStringList &failures)
+{
+    if (failures.isEmpty())
+        return;
+
+    QMessageBox dialog(QMessageBox::Warning, title,
+                       QObject::tr("%n item(s) could not be processed.", nullptr, failures.size()),
+                       QMessageBox::Ok, parent);
+    dialog.setInformativeText(failures.constFirst());
+    if (failures.size() > 1)
+        dialog.setDetailedText(failures.join(u'\n'));
+    dialog.exec();
+}
+
+}
 
 CommanderWindow::CommanderWindow()
     : leftPanel_(new FilePanel(tr("Left pane"), this)),
@@ -21,6 +72,28 @@ CommanderWindow::CommanderWindow()
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 1);
     setCentralWidget(splitter);
+
+    auto *commands = new QToolBar(tr("File commands"), this);
+    commands->setMovable(false);
+    commands->setFloatable(false);
+    commands->setContextMenuPolicy(Qt::PreventContextMenu);
+    addToolBar(Qt::BottomToolBarArea, commands);
+
+    auto addCommand = [this, commands](const QString &label, Qt::Key key, auto handler) {
+        QAction *action = commands->addAction(label);
+        action->setShortcut(QKeySequence(key));
+        connect(action, &QAction::triggered, this, handler);
+        return action;
+    };
+    renameAction_ = addCommand(tr("F2 Rename"), Qt::Key_F2, &CommanderWindow::renameItem);
+    copyAction_ = addCommand(tr("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
+    moveAction_ = addCommand(tr("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
+    addCommand(tr("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
+    trashAction_ = addCommand(tr("F8 Delete"), Qt::Key_F8, &CommanderWindow::trashItems);
+    statusBar()->showMessage(tr("Tab switches panes"));
+
+    connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
+    connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
 
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
         if (!now)
@@ -50,4 +123,141 @@ void CommanderWindow::setActivePanel(FilePanel *panel)
     activePanel_ = panel;
     leftPanel_->setActive(panel == leftPanel_);
     rightPanel_->setActive(panel == rightPanel_);
+    updateActions();
+}
+
+void CommanderWindow::updateActions()
+{
+    const qsizetype count = activePanel_->selectedItems().size();
+    renameAction_->setEnabled(count == 1);
+    copyAction_->setEnabled(count > 0);
+    moveAction_->setEnabled(count > 0);
+    trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
+}
+
+void CommanderWindow::transferFiles(bool move)
+{
+    const QList<QFileInfo> items = activePanel_->selectedItems();
+    if (items.isEmpty())
+        return;
+
+    const FilePanel *otherPanel = activePanel_ == leftPanel_ ? rightPanel_ : leftPanel_;
+    const QDir destination(otherPanel->directory());
+    const QString title = move ? tr("Move files") : tr("Copy files");
+    const QString sourcePath = QFileInfo(activePanel_->directory()).canonicalFilePath();
+    const QString targetPath = QFileInfo(destination.absolutePath()).canonicalFilePath();
+    if (targetPath.isEmpty() || targetPath == sourcePath) {
+        QMessageBox::warning(this, title, tr("Open a different destination folder in the opposite pane."));
+        return;
+    }
+
+    const QString prompt = move ? tr("Move %n selected item(s) to\n%1?", nullptr, items.size())
+                                : tr("Copy %n selected item(s) to\n%1?", nullptr, items.size());
+    if (QMessageBox::question(this, title, prompt.arg(QDir::toNativeSeparators(destination.path())),
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+        != QMessageBox::Yes) {
+        return;
+    }
+
+    QStringList failures;
+    for (QFileInfo item : items) {
+        item.refresh();
+        const QString name = item.fileName();
+        const QString target = destination.filePath(name);
+        if (!item.isFile() || item.isSymLink()) {
+            failures.append(tr("%1 — select a regular file to transfer.").arg(name));
+        } else if (entryExists(QFileInfo(target))) {
+            failures.append(tr("%1 — the destination already contains this name.").arg(name));
+        } else {
+            QFile file(item.absoluteFilePath());
+            const bool succeeded = move ? file.rename(target) : file.copy(target);
+            if (!succeeded)
+                failures.append(tr("%1 — %2").arg(name, file.errorString()));
+        }
+    }
+
+    const qsizetype completed = items.size() - failures.size();
+    statusBar()->showMessage(move ? tr("Moved %n file(s)", nullptr, completed)
+                                  : tr("Copied %n file(s)", nullptr, completed), 5000);
+    reportFailures(this, title, failures);
+}
+
+void CommanderWindow::renameItem()
+{
+    const QList<QFileInfo> items = activePanel_->selectedItems();
+    if (items.size() != 1)
+        return;
+
+    const QFileInfo item = items.constFirst();
+    bool accepted = false;
+    const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name"),
+                                               QLineEdit::Normal, item.fileName(), &accepted);
+    if (!accepted || name == item.fileName())
+        return;
+
+    if (!validName(name)) {
+        QMessageBox::warning(this, tr("Rename"), tr("Enter a valid file or folder name."));
+        return;
+    }
+
+    QDir folder = item.absoluteDir();
+    const QFileInfo target(folder.filePath(name));
+    const bool caseOnly = name.compare(item.fileName(), Qt::CaseInsensitive) == 0
+        && !item.canonicalFilePath().isEmpty()
+        && target.canonicalFilePath() == item.canonicalFilePath();
+    if (entryExists(target) && !caseOnly) {
+        QMessageBox::warning(this, tr("Rename"), tr("The folder already contains the name “%1”.").arg(name));
+        return;
+    }
+
+    if (!folder.rename(item.fileName(), name))
+        QMessageBox::warning(this, tr("Rename"), tr("Could not rename “%1”.").arg(item.fileName()));
+}
+
+void CommanderWindow::createFolder()
+{
+    const QDir directory(activePanel_->directory());
+    bool accepted = false;
+    const QString name = QInputDialog::getText(this, tr("New folder"), tr("Folder name"),
+                                               QLineEdit::Normal, {}, &accepted);
+    if (!accepted)
+        return;
+
+    if (!validName(name)) {
+        QMessageBox::warning(this, tr("New folder"), tr("Enter a valid folder name."));
+    } else if (!directory.mkdir(name)) {
+        QMessageBox::warning(this, tr("New folder"), tr("Could not create folder “%1”.").arg(name));
+    }
+}
+
+void CommanderWindow::trashItems()
+{
+    const QList<QFileInfo> items = activePanel_->selectedItems();
+    if (items.isEmpty())
+        return;
+
+    const QString title = tr("Move to trash");
+    QMessageBox confirmation(
+        QMessageBox::Question, title,
+        tr("Move %n selected item(s) to the trash?", nullptr, items.size()),
+        QMessageBox::Yes | QMessageBox::Cancel, this);
+    confirmation.setDefaultButton(QMessageBox::Cancel);
+    QStringList names;
+    for (const QFileInfo &item : items)
+        names.append(item.fileName());
+    confirmation.setInformativeText(names.constFirst());
+    if (names.size() > 1)
+        confirmation.setDetailedText(names.join(u'\n'));
+    if (confirmation.exec() != QMessageBox::Yes)
+        return;
+
+    QStringList failures;
+    for (const QFileInfo &item : items) {
+        QFile file(item.absoluteFilePath());
+        if (!file.moveToTrash())
+            failures.append(tr("%1 — %2").arg(item.fileName(), file.errorString()));
+    }
+    const qsizetype completed = items.size() - failures.size();
+    statusBar()->showMessage(tr("Moved %n item(s) to the trash", nullptr, completed), 5000);
+    reportFailures(this, title, failures);
 }

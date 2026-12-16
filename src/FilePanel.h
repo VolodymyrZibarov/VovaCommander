@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QFileInfo>
+#include <QList>
 #include <QWidget>
 
 class QFileSystemModel;
@@ -10,10 +12,17 @@ class QTreeView;
 
 class FilePanel final : public QWidget
 {
+    Q_OBJECT
+
 public:
     explicit FilePanel(const QString &name, QWidget *parent = nullptr);
     void setActive(bool active);
     void focusList();
+    QString directory() const;
+    QList<QFileInfo> selectedItems() const;
+
+signals:
+    void selectionChanged();
 
 private:
     bool openDirectory(const QString &path);

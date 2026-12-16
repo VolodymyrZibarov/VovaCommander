@@ -9,7 +9,7 @@ int main(int argc, char *argv[])
     app.setApplicationVersion(QStringLiteral("0.1.0"));
 
     CommanderWindow window;
-    window.show();
     window.focusActivePanel();
+    window.show();
     return app.exec();
 }

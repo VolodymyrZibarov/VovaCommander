@@ -3,6 +3,7 @@
 #include <QMainWindow>
 
 class FilePanel;
+class QAction;
 
 class CommanderWindow final : public QMainWindow
 {
@@ -12,8 +13,17 @@ public:
 
 private:
     void setActivePanel(FilePanel *panel);
+    void updateActions();
+    void transferFiles(bool move);
+    void renameItem();
+    void createFolder();
+    void trashItems();
 
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;
     FilePanel *activePanel_ = nullptr;
+    QAction *renameAction_;
+    QAction *copyAction_;
+    QAction *moveAction_;
+    QAction *trashAction_;
 };

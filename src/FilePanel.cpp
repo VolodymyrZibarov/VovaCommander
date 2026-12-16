@@ -6,6 +6,7 @@
 #include <QFont>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
@@ -64,6 +65,8 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     connect(upButton_, &QToolButton::clicked, this, &FilePanel::goUp);
     connect(drivesButton_, &QToolButton::clicked, this, &FilePanel::showDrives);
     connect(view_, &QTreeView::activated, this, &FilePanel::openItem);
+    connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, &FilePanel::selectionChanged);
     auto *parentShortcut = new QShortcut(QKeySequence(Qt::Key_Backspace), view_);
     parentShortcut->setContext(Qt::WidgetShortcut);
     connect(parentShortcut, &QShortcut::activated, this, &FilePanel::goUp);
@@ -83,6 +86,21 @@ void FilePanel::setActive(bool active)
     pathEdit_->setFont(font);
 }
 
+QString FilePanel::directory() const
+{
+    return directory_;
+}
+
+QList<QFileInfo> FilePanel::selectedItems() const
+{
+    QList<QFileInfo> items;
+    for (const QModelIndex &index : view_->selectionModel()->selectedRows()) {
+        if (index.parent() == view_->rootIndex())
+            items.append(model_->fileInfo(index));
+    }
+    return items;
+}
+
 bool FilePanel::openDirectory(const QString &path)
 {
     const QString enteredPath = QDir::fromNativeSeparators(path);
@@ -94,8 +112,12 @@ bool FilePanel::openDirectory(const QString &path)
         return false;
     }
 
-    directory_ = QDir::cleanPath(folder.absoluteFilePath());
-    view_->setRootIndex(model_->setRootPath(directory_));
+    const QString directory = QDir::cleanPath(folder.absoluteFilePath());
+    if (directory != directory_) {
+        directory_ = directory;
+        view_->selectionModel()->clear();
+        view_->setRootIndex(model_->setRootPath(directory_));
+    }
     pathEdit_->setText(QDir::toNativeSeparators(directory_));
     upButton_->setEnabled(!QDir(directory_).isRoot());
     return true;

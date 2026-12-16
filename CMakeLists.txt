@@ -18,3 +18,6 @@ qt_add_executable(VovaCommander WIN32
 
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_link_libraries(VovaCommander PRIVATE Qt6::Widgets)
+if(MSVC)
+    target_compile_options(VovaCommander PRIVATE /utf-8)
+endif()
