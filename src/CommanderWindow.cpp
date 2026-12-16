@@ -508,6 +508,8 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+Q"), QStringLiteral("Toggle Quick View in the opposite pane"));
     add(QStringLiteral("Insert / Space"), QStringLiteral("Toggle selection (Space on a folder also counts its size)"));
     add(QStringLiteral("Shift+Up / Shift+Down"), QStringLiteral("Extend the selection"));
+    add(QStringLiteral("Page Up / Page Down"), QStringLiteral("Move the cursor without changing selection"));
+    add(QStringLiteral("Shift+Click / Ctrl+Click"), QStringLiteral("Select a range / Add an item"));
     add(QStringLiteral("Escape"), QStringLiteral("Return from the command line, path editor, or filter"));
     list->resizeColumnToContents(0);
     list->setColumnWidth(0, list->columnWidth(0) + 10);

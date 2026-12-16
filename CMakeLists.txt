@@ -23,6 +23,7 @@ qt_add_executable(VovaCommander WIN32
     src/FilePanel.h
     src/FilePrograms.cpp
     src/FilePrograms.h
+    src/FileSize.h
     src/NetworkTask.cpp
     src/NetworkTask.h
     src/QuickView.cpp

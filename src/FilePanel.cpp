@@ -2,6 +2,7 @@
 
 #include "DirectoryScan.h"
 #include "FilePrograms.h"
+#include "FileSize.h"
 #include "NetworkTask.h"
 
 #include <QApplication>
@@ -52,6 +53,45 @@ namespace {
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
+
+class FileTreeView final : public QTreeView
+{
+public:
+    using QTreeView::QTreeView;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() != Qt::Key_PageUp && event->key() != Qt::Key_PageDown) {
+            QTreeView::keyPressEvent(event);
+            return;
+        }
+
+        const auto direction = event->key() == Qt::Key_PageUp ? MovePageUp : MovePageDown;
+        const QModelIndex next = moveCursor(direction, event->modifiers());
+        if (next.isValid()) {
+            selectionModel()->setCurrentIndex(next, QItemSelectionModel::NoUpdate);
+            scrollTo(next);
+        }
+        event->accept();
+    }
+
+    QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex &index,
+                                                         const QEvent *event) const override
+    {
+        if (event && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease
+                      || event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseMove)) {
+            const auto *mouse = static_cast<const QMouseEvent *>(event);
+            if (!mouse->modifiers().testFlag(Qt::ShiftModifier)) {
+                if (event->type() == QEvent::MouseButtonPress && mouse->button() == Qt::LeftButton
+                    && mouse->modifiers().testFlag(Qt::ControlModifier) && (index.flags() & Qt::ItemIsSelectable))
+                    return QItemSelectionModel::Select | QItemSelectionModel::Rows;
+                return QItemSelectionModel::NoUpdate;
+            }
+        }
+        return QTreeView::selectionCommand(index, event);
+    }
+};
 
 QStringView fileExtension(QStringView name)
 {
@@ -166,14 +206,14 @@ public:
             if (size != sizes_.cend()) {
                 if (!*size)
                     return QStringLiteral("?");
-                QString formatted = QLocale().formattedDataSize((*size)->bytes);
+                QString formatted = formatByteCount((*size)->bytes);
                 if ((*size)->incomplete)
                     formatted.prepend(u'≥');
                 return formatted;
             }
             const QFileInfo item = fileInfo(index);
             if (item.isFile())
-                return QLocale().formattedDataSize(item.size());
+                return formatByteCount(item.size());
         }
         return QSortFilterProxyModel::data(index, role);
     }
@@ -290,7 +330,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathStack_(new QStackedWidget(this)),
       filterEdit_(new QLineEdit(this)),
       driveBar_(new QHBoxLayout),
-      view_(new QTreeView(this)),
+      view_(new FileTreeView(this)),
       selectionSummary_(new QLabel(this)),
       model_(new QFileSystemModel(this)),
       networkModel_(new QStandardItemModel(this)),
@@ -342,7 +382,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     view_->sortByColumn(static_cast<int>(SortColumn::Type), Qt::AscendingOrder);
     view_->header()->setStretchLastSection(false);
     view_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    view_->resizeColumnToContents(1);
+    view_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     view_->resizeColumnToContents(2);
     view_->setColumnWidth(3, 145);
 
@@ -572,7 +612,7 @@ void FilePanel::updateSelectionSummary()
             }
         }
     }
-    QString size = QLocale().formattedDataSize(bytes);
+    QString size = formatByteCount(bytes);
     if (incomplete)
         size.prepend(u'≥');
     QString text = QStringLiteral("%1 selected · %2").arg(marked.size()).arg(size);
@@ -764,7 +804,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
             for (const QFileInfo &item : *listing) {
                 const bool dir = item.isDir();
                 add(dir ? folderIcon : fileIcon, item.fileName(), item,
-                    dir ? QString() : locale.formattedDataSize(item.size()),
+                    dir ? QString() : formatByteCount(item.size()),
                     locale.toString(item.lastModified(), QLocale::ShortFormat));
             }
             filteredModel_->setFolder(networkModel_, {}, hasParent(directory_), changed);

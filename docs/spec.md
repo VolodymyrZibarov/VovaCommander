@@ -16,7 +16,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
 - Hidden and system files and folders are always included in the listing.
-- Insert toggles the current row and advances. Space toggles files and selects folders. Shift+Up/Down extends the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
+- Insert toggles the current row and advances. Space toggles files and selects folders. Shift+Up/Down and Shift+click select ranges, and Ctrl+click adds a row. A plain click and Page Up/Down move the cursor without changing the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
+- Size values show exact byte counts, with a space between every three digits and no unit label. The same format is used in pane totals and Quick View.
 - Space on a folder queues a recursive size calculation. Its Size cell shows `?` while queued or running. A completed folder size contributes to the total while that folder is selected. Leaving the directory cancels that pane's current scan and clears its queue.
 - Alt plus a character starts a case-insensitive prefix filter in that pane. Subsequent characters extend it with or without Alt held. A nonempty filter hides `..`. Enter opens the first match, Backspace edits the filter, and Escape clears it and returns focus to the file list.
 

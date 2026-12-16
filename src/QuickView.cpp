@@ -1,6 +1,7 @@
 #include "QuickView.h"
 
 #include "DirectoryScan.h"
+#include "FileSize.h"
 #include "NetworkTask.h"
 
 #include <QDir>
@@ -72,7 +73,7 @@ QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
     const QLocale locale;
     QString result = QStringLiteral("Subfolders: %1\nFiles: %2\nTotal size: %3")
                          .arg(locale.toString(stats.folders), locale.toString(stats.files),
-                              locale.formattedDataSize(stats.bytes));
+                              formatByteCount(stats.bytes));
     if (stats.incomplete)
         result.append(QStringLiteral("\nSome folders could not be read."));
     return result;
