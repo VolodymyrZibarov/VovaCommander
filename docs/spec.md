@@ -28,7 +28,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | F3 | View | Opens one selected file using the configured viewer or the Windows default app for `.txt` files. |
 | F4 | Edit | Opens one selected file using the configured editor or the Windows default app for `.txt` files. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
-| F5 | Copy | Copies selected regular files to the opposite pane after confirmation. |
+| F5 | Copy | Copies selected regular files and folders to the opposite pane after confirmation. Folder copies include nested, hidden, and empty entries. |
 | F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before the final extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. |
 | F7 | New folder | Creates one folder in the active pane. |
@@ -38,6 +38,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
+
+Folder copies run in the background. After one second the progress dialog offers Cancel. Each folder appears under its final name after the full tree succeeds. An existing destination name, a destination inside the source, or a linked entry prevents that folder copy.
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
@@ -67,6 +69,6 @@ Use disposable source and destination folders to check pane switching, folder na
 
 ## Follow-up scope
 
-- Recursive folder transfers with explicit handling for links, junctions, and nested destinations.
-- Background transfers with progress and cancellation.
+- Recursive folder moves.
+- Background progress and cancellation for local transfers that contain only files.
 - Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.
