@@ -490,7 +490,7 @@ void CommanderWindow::showShortcuts()
     };
     add(QStringLiteral("Tab / Shift+Tab"), QStringLiteral("Switch file panes"));
     add(QStringLiteral("Enter / Backspace"), QStringLiteral("Open the current item / Go to the parent folder"));
-    add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Select a drive for the left / right pane"));
+    add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Open the left / right drive menu, then press a drive letter"));
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open the opposite pane's current or highlighted folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));

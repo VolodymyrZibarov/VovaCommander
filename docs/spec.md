@@ -7,7 +7,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 ### Browse
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
-- Drive buttons and the Alt+F1/F2 drive menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
+- Alt+F1 opens the left drive menu and Alt+F2 opens the right one. Press a drive letter in either menu to select it immediately. Drive buttons and menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
 - Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. A cursor on a subfolder opens that subfolder, and a cursor on `..` opens the parent folder. Ctrl+U exchanges the panes' folders.
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format, such as `2026-12-16 14:42:12`. The Type cell is blank for folders and extensionless names. Rows support multiple selection.

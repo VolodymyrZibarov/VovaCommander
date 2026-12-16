@@ -1070,7 +1070,10 @@ void FilePanel::showDriveMenu()
     QMenu menu(QStringLiteral("Select drive"), this);
     for (qsizetype i = 0; i < drives_.size(); ++i) {
         const QString path = drives_[i];
-        QAction *action = menu.addAction(driveButtons_[i]->text());
+        QString label = driveButtons_[i]->text();
+        if (label.size() == 2 && label.at(1) == u':')
+            label.prepend(u'&');
+        QAction *action = menu.addAction(label);
         action->setCheckable(true);
         action->setChecked(driveButtons_[i]->isChecked());
         connect(action, &QAction::triggered, this, [this, path] { emit driveRequested(path); });
