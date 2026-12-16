@@ -1,6 +1,8 @@
 #include "FilePanel.h"
 
 #include <QDesktopServices>
+#include <QCollator>
+#include <QDateTime>
 #include <QDir>
 #include <QFileSystemModel>
 #include <QFont>
@@ -13,19 +15,83 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QShortcut>
+#include <QSortFilterProxyModel>
 #include <QStyle>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 
+class PanelFileModel final : public QSortFilterProxyModel
+{
+public:
+    explicit PanelFileModel(QFileSystemModel *files, QObject *parent)
+        : QSortFilterProxyModel(parent), files_(files)
+    {
+        setSourceModel(files);
+        setFilterRole(QFileSystemModel::FileNameRole);
+        setFilterCaseSensitivity(Qt::CaseInsensitive);
+        names_.setCaseSensitivity(Qt::CaseInsensitive);
+        names_.setNumericMode(true);
+    }
+
+    void setFolder(const QModelIndex &folder, bool showParent)
+    {
+        beginFilterChange();
+        folder_ = folder;
+        showParent_ = showParent;
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+    {
+        if (parent != folder_)
+            return true;
+        if (files_->fileName(files_->index(row, 0, parent)) == QStringLiteral(".."))
+            return showParent_;
+        return QSortFilterProxyModel::filterAcceptsRow(row, parent);
+    }
+
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
+    {
+        const QString leftName = files_->fileName(left);
+        const QString rightName = files_->fileName(right);
+        const bool leftIsParent = leftName == QStringLiteral("..");
+        const bool rightIsParent = rightName == QStringLiteral("..");
+        if (leftIsParent != rightIsParent)
+            return sortOrder() == Qt::AscendingOrder ? leftIsParent : rightIsParent;
+
+        if (files_->isDir(left) != files_->isDir(right))
+            return files_->isDir(left);
+        if (left.column() == 1 && files_->size(left) != files_->size(right))
+            return files_->size(left) < files_->size(right);
+        if (left.column() == 2) {
+            const int comparison = names_.compare(files_->type(left), files_->type(right));
+            if (comparison != 0)
+                return comparison < 0;
+        }
+        if (left.column() == 3 && files_->lastModified(left) != files_->lastModified(right))
+            return files_->lastModified(left) < files_->lastModified(right);
+        return names_.compare(leftName, rightName) < 0;
+    }
+
+private:
+    QFileSystemModel *files_;
+    QPersistentModelIndex folder_;
+    bool showParent_ = false;
+    QCollator names_;
+};
+
 FilePanel::FilePanel(const QString &name, QWidget *parent)
     : QWidget(parent),
       pathEdit_(new QLineEdit(this)),
+      filterEdit_(new QLineEdit(this)),
       upButton_(new QToolButton(this)),
       drivesButton_(new QToolButton(this)),
       view_(new QTreeView(this)),
-      model_(new QFileSystemModel(this))
+      model_(new QFileSystemModel(this)),
+      filteredModel_(new PanelFileModel(model_, this))
 {
     pathEdit_->setAccessibleName(tr("%1 directory path").arg(name));
     view_->setAccessibleName(name);
@@ -33,6 +99,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     upButton_->setToolTip(tr("Parent folder (Backspace)"));
     upButton_->setAccessibleName(tr("Parent folder"));
     drivesButton_->setText(tr("Drives"));
+    filterEdit_->setAccessibleName(tr("%1 file filter").arg(name));
+    filterEdit_->setPlaceholderText(tr("Filter files and folders"));
+    filterEdit_->setClearButtonEnabled(true);
+    filterEdit_->hide();
 
     auto *navigation = new QHBoxLayout;
     navigation->addWidget(drivesButton_);
@@ -41,11 +111,13 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(navigation);
+    layout->addWidget(filterEdit_);
     layout->addWidget(view_);
 
-    model_->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-    view_->setModel(model_);
+    model_->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
+    view_->setModel(filteredModel_);
     view_->installEventFilter(this);
+    filterEdit_->installEventFilter(this);
     view_->setRootIsDecorated(false);
     view_->setItemsExpandable(false);
     view_->setUniformRowHeights(true);
@@ -67,6 +139,19 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     connect(upButton_, &QToolButton::clicked, this, &FilePanel::goUp);
     connect(drivesButton_, &QToolButton::clicked, this, &FilePanel::showDrives);
     connect(view_, &QTreeView::activated, this, &FilePanel::openItem);
+    connect(filterEdit_, &QLineEdit::textChanged, this, [this](const QString &text) {
+        filteredModel_->setFilterFixedString(text);
+        updateFilterSelection();
+    });
+    connect(filterEdit_, &QLineEdit::returnPressed, this, [this] {
+        if (view_->currentIndex().isValid())
+            openItem(view_->currentIndex());
+    });
+    connect(filteredModel_, &QAbstractItemModel::rowsInserted, this,
+            [this](const QModelIndex &parent) {
+        if (!filterEdit_->isHidden() && parent == view_->rootIndex() && !view_->currentIndex().isValid())
+            updateFilterSelection();
+    });
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &FilePanel::selectionChanged);
     auto *parentShortcut = new QShortcut(QKeySequence(Qt::Key_Backspace), view_);
@@ -78,17 +163,56 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
 
 bool FilePanel::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == view_ && event->type() == QEvent::KeyPress) {
+    if (event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);
-        const QString text = key->text();
-        const auto modifiers = key->modifiers();
-        if (!(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
-            && !text.isEmpty() && text.front().isPrint() && !text.front().isSpace()) {
-            emit commandTextEntered(text);
+        if (object == view_ || object == filterEdit_) {
+            QString text = key->text();
+            const auto modifiers = key->modifiers();
+            const bool alt = modifiers == Qt::AltModifier
+                || modifiers == (Qt::AltModifier | Qt::ShiftModifier);
+            if (alt && (text.isEmpty() || !text.front().isPrint()) && key->key() <= 0xffff) {
+                const QChar character(static_cast<char16_t>(key->key()));
+                text = modifiers.testFlag(Qt::ShiftModifier) ? character : character.toLower();
+            }
+            if (!text.isEmpty() && text.front().isPrint() && !text.front().isSpace()) {
+                if (alt) {
+                    filterEdit_->setText(text);
+                    filterEdit_->show();
+                    filterEdit_->setFocus();
+                    updateFilterSelection();
+                    return true;
+                }
+                if (object == view_ && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+                    emit commandTextEntered(text);
+                    return true;
+                }
+            }
+        }
+        if (object == filterEdit_ && key->key() == Qt::Key_Escape) {
+            closeFilter();
+            focusList();
             return true;
         }
     }
     return QWidget::eventFilter(object, event);
+}
+
+void FilePanel::updateFilterSelection()
+{
+    const QModelIndex root = view_->rootIndex();
+    auto index = filteredModel_->index(0, 0, root);
+    if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+        index = filteredModel_->index(1, 0, root);
+
+    view_->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    if (index.isValid())
+        view_->scrollTo(index);
+}
+
+void FilePanel::closeFilter()
+{
+    filterEdit_->hide();
+    filterEdit_->clear();
 }
 
 void FilePanel::focusList()
@@ -112,8 +236,9 @@ QList<QFileInfo> FilePanel::selectedItems() const
 {
     QList<QFileInfo> items;
     for (const QModelIndex &index : view_->selectionModel()->selectedRows()) {
-        if (index.parent() == view_->rootIndex())
-            items.append(model_->fileInfo(index));
+        const QModelIndex source = filteredModel_->mapToSource(index);
+        if (index.parent() == view_->rootIndex() && model_->fileName(source) != QStringLiteral(".."))
+            items.append(model_->fileInfo(source));
     }
     return items;
 }
@@ -132,8 +257,14 @@ bool FilePanel::openDirectory(const QString &path)
     const QString directory = QDir::cleanPath(folder.absoluteFilePath());
     if (directory != directory_) {
         directory_ = directory;
+        const bool returnToList = filterEdit_->hasFocus();
+        closeFilter();
         view_->selectionModel()->clear();
-        view_->setRootIndex(model_->setRootPath(directory_));
+        const QModelIndex root = model_->setRootPath(directory_);
+        filteredModel_->setFolder(root, !QDir(directory_).isRoot());
+        view_->setRootIndex(filteredModel_->mapFromSource(root));
+        if (returnToList)
+            focusList();
     }
     pathEdit_->setText(QDir::toNativeSeparators(directory_));
     upButton_->setEnabled(!QDir(directory_).isRoot());
@@ -142,7 +273,12 @@ bool FilePanel::openDirectory(const QString &path)
 
 void FilePanel::openItem(const QModelIndex &index)
 {
-    const QFileInfo item = model_->fileInfo(index);
+    const QModelIndex source = filteredModel_->mapToSource(index);
+    if (model_->fileName(source) == QStringLiteral("..")) {
+        goUp();
+        return;
+    }
+    const QFileInfo item = model_->fileInfo(source);
     if (item.isDir()) {
         openDirectory(item.absoluteFilePath());
     } else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(item.absoluteFilePath()))) {
