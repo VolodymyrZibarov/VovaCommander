@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.2.0
+## Windows v0.3.0
 
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 

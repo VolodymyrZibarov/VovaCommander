@@ -1,6 +1,6 @@
 # VovaCommander
 
-VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.2.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
 ### ZIP archives on Windows
 
