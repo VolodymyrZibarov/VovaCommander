@@ -30,7 +30,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | F4 | Edit | Opens one selected file using the configured editor or the Windows default app for `.txt` files. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
-| F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
+| F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before the final extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. |
 | F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
@@ -46,11 +46,11 @@ The F5 destination defaults to the opposite pane's folder with a trailing separa
 
 Both deletion commands collect file and byte totals before removing items. The progress dialog shows the current item, overall progress, completed totals, and the average logical removal rate over the last second in MB/s. A folder sent to the Recycle Bin updates its totals when the system finishes processing that folder. Cancel stops before the next removal.
 
-Move first tries a direct rename for each selected file. Successful renames skip byte totals and the progress dialog. Files that require copying are added to the transfer list, and their originals are removed only after each copy succeeds.
+Moves plan the tree, including empty folders, then resolve conflicts one file at a time. Each file moves by direct rename when possible. Otherwise the application stages the copy on the destination volume, publishes the complete file, then removes its source before advancing. Only empty source folders are removed. Cancel leaves completed moves in the destination and unprocessed files in the source. Empty folders can remain. Source removal failures are reported and can leave two complete copies.
 
-Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Unsupported and skipped items are excluded from the totals. Local copies show the dialog immediately. Network copies show it after one second if they are still running. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
+Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Unsupported and skipped items are excluded from the totals. All copies and moves show the dialog after one second if still running, including during planning. Direct renames count toward logical progress. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
 
-A new copied folder appears under its final name after the full tree succeeds. Files copied into an existing folder appear as they finish. A destination inside the source or a linked entry in the source prevents that folder copy.
+A new copied folder appears under its final name after the full tree succeeds. Files copied into an existing folder appear as they finish. Overlapping source and destination trees in either direction and linked source entries prevent that folder transfer. Files are staged before publication so cancellation discards incomplete data.
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
@@ -78,9 +78,12 @@ Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install`
 
 Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
 
-Check that a same-volume move completes without a progress dialog. Use a destination that requires copying to verify that the transfer dialog reports the copy and the original is removed after success.
+Check that a fast same-volume move completes without a progress dialog. Use a destination that requires copying to verify that the transfer dialog reports the copy and the original is removed after success.
 
 ## Follow-up scope
 
-- Recursive folder moves.
 - Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.
+
+### Transfer verification record
+
+Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered ancestor and descendant rejection, folder copies, merged moves with Skip and Overwrite all, empty folders, colliding numbered names, and cancellation during a 2,000-file move. Each file retained its original bytes in exactly one location. Real cross-volume and remote transfers remain unverified.

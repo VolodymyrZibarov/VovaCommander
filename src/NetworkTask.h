@@ -22,7 +22,7 @@ struct RenameAttempt
 };
 
 RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace = false);
-QString transferFile(const QString &source, const QString &destination, bool move,
+QString transferFile(const QString &source, const QString &destination,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
 QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message);
 void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,

@@ -482,7 +482,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+F5 / Ctrl+F6"), QStringLiteral("Sort files by modification time / size"));
     add(QStringLiteral("Shift+F4"), QStringLiteral("Create or edit a named file"));
     add(QStringLiteral("F5"), QStringLiteral("Copy files and folders to the opposite pane"));
-    add(QStringLiteral("F6"), QStringLiteral("Move files to the opposite pane"));
+    add(QStringLiteral("F6"), QStringLiteral("Move files and folders to the opposite pane"));
     add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
     add(QStringLiteral("F7 / F8"), QStringLiteral("Create a folder / Move to the Recycle Bin"));
     add(QStringLiteral("Shift+Delete"), QStringLiteral("Permanently delete selected items"));
@@ -513,7 +513,7 @@ void CommanderWindow::transferFiles(bool move)
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
     QDir destination(otherPanel->directory());
-    const QString title = move ? QStringLiteral("Move files") : QStringLiteral("Copy items");
+    const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     const QString source = activePanel_->directory();
     if (move && (otherPanel->directory().isEmpty() || destination.absolutePath() == source)) {
         QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));

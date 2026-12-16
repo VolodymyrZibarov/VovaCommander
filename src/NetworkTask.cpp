@@ -115,7 +115,7 @@ RenameAttempt tryDirectRename(const QString &source, const QString &destination,
 #endif
 }
 
-QString transferFile(const QString &source, const QString &destination, bool move,
+QString transferFile(const QString &source, const QString &destination,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress)
 {
     if (canceled())
@@ -139,8 +139,6 @@ QString transferFile(const QString &source, const QString &destination, bool mov
     const auto targetName = reinterpret_cast<const wchar_t *>(to.utf16());
     if (!CopyFileExW(sourceName, targetName, callback, &callbacks, nullptr, COPY_FILE_FAIL_IF_EXISTS))
         return QString::fromLocal8Bit(std::system_category().message(static_cast<int>(GetLastError())).c_str());
-    if (move && !DeleteFileW(sourceName))
-        return QStringLiteral("The file was copied, but its source could not be removed.");
     return {};
 #else
     QFile file(source);
@@ -167,8 +165,6 @@ QString transferFile(const QString &source, const QString &destination, bool mov
     if (!output.flush() || !output.rename(destination))
         return output.errorString();
     output.setAutoRemove(false);
-    if (move && !file.remove())
-        return file.errorString();
     return {};
 #endif
 }
