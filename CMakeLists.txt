@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 if(POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
 endif()
-project(VovaCommander VERSION 0.0.1 LANGUAGES CXX)
+project(VovaCommander VERSION 0.1.0 LANGUAGES CXX)
 
 if(WIN32 AND NOT MSVC)
     message(FATAL_ERROR "Use MSVC to build VovaCommander on Windows.")
