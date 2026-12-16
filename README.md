@@ -20,6 +20,7 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | Shift+F6 | Rename the selected item |
 | F7 | Create a folder in the active pane |
 | F8 | Send selected items to the Recycle Bin |
+| F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 
 ## Build on Windows
 

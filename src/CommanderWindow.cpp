@@ -2,6 +2,7 @@
 
 #include "CommandLine.h"
 #include "FilePanel.h"
+#include "Terminal.h"
 
 #include <QAction>
 #include <QApplication>
@@ -110,6 +111,10 @@ CommanderWindow::CommanderWindow()
     moveAction_ = addCommand(tr("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
     addCommand(tr("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
     trashAction_ = addCommand(tr("F8 Delete"), Qt::Key_F8, &CommanderWindow::trashItems);
+    addCommand(tr("F9 Terminal"), Qt::Key_F9, [this] {
+        if (!openTerminal(activePanel_->directory()))
+            QMessageBox::warning(this, tr("Open terminal"), tr("Could not start a terminal in the active folder."));
+    });
     statusBar()->showMessage(tr("Tab switches panes"));
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);

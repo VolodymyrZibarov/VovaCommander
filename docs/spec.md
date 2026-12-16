@@ -32,6 +32,8 @@ Plain typing in the file list opens the bottom command field and inserts the typ
 
 Commands run one at a time through `cmd.exe` on Windows. Each command starts a fresh shell with standard input closed. Network folders need a mapped drive for command execution.
 
+F9 opens an interactive terminal in the active folder. Windows uses Git Bash when available and otherwise opens Command Prompt. Linux tries the desktop default terminal via `xdg-terminal-exec` or `x-terminal-emulator`; Linux validation is pending.
+
 ### Verification
 
 Build a Windows x64 Release executable with MSVC and Qt 6.10.3. Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.

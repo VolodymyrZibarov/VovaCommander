@@ -1,4 +1,5 @@
 #include "CommandLine.h"
+#include "Terminal.h"
 
 #include <QDir>
 #include <QFontDatabase>
@@ -101,10 +102,8 @@ void CommandLine::execute(const QString &directory)
     decoder_.resetState();
     process_.setWorkingDirectory(directory);
 #ifdef Q_OS_WIN
-    const QString defaultShell = QDir(qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows")))
-                                     .filePath(QStringLiteral("System32/cmd.exe"));
     process_.setNativeArguments(QStringLiteral("/d /a /s /c \"") + command + u'"');
-    process_.start(qEnvironmentVariable("ComSpec", defaultShell));
+    process_.start(windowsCommandProcessor());
 #else
     process_.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), command});
 #endif
