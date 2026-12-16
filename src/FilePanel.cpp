@@ -127,7 +127,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     layout->addLayout(driveBar_);
     layout->addLayout(navigation);
     layout->addWidget(filterEdit_);
-    layout->addWidget(view_);
+    layout->addWidget(view_, 1);
 
     model_->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
     view_->setModel(filteredModel_);

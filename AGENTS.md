@@ -14,4 +14,6 @@
 3. Build with the documented Windows kit and verify the behavior you changed. The Release build recreates the portable `install` folder through CMake install. Use that copy for Windows smoke tests and temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
 4. Commit each verified substantial change with a descriptive message, then push it to the branch's configured upstream. Use the configured remote without force-pushing or rewriting published history. If the push is rejected, diagnose it and report any unresolved blocker.
 
+For UI changes, capture the affected Qt widget window with `QWidget::grab()` and inspect the screenshot before committing. Check the default window size and a resized window when spacing or resizing behavior changes. Save captures under `build/`.
+
 Record what actually shipped and what was verified so the next session can resume from the repository.
