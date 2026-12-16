@@ -3,6 +3,7 @@
 #include "CommandLine.h"
 #include "FilePanel.h"
 #include "FilePrograms.h"
+#include "FileSearch.h"
 #include "FileTransfer.h"
 #include "NetworkTask.h"
 #include "QuickView.h"
@@ -21,6 +22,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMimeData>
+#include <QUrl>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QShortcut>
@@ -121,6 +124,7 @@ CommanderWindow::CommanderWindow()
         connect(panel, &FilePanel::driveRequested, this, [this, panel](const QString &drive) {
             changeDrive(panel, drive);
         });
+        connect(panel, &FilePanel::clipboardRequested, this, &CommanderWindow::clipboardFiles);
         connect(panel, &FilePanel::renameRequested, this, &CommanderWindow::renameItem);
         connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
             setActivePanel(panel);
@@ -238,6 +242,8 @@ CommanderWindow::CommanderWindow()
                   [this] { openOppositeFolder(leftPanel_); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Right), this,
                   [this] { openOppositeFolder(rightPanel_); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_R), this, [this] { activePanel_->refresh(); });
+    new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] { findFiles(activePanel_); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_Left), this, [this] { activePanel_->stepHistory(-1); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_Right), this, [this] { activePanel_->stepHistory(1); });
@@ -461,7 +467,7 @@ void CommanderWindow::showShortcuts()
 {
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("Keyboard shortcuts"));
-    dialog.resize(520, 520);
+    dialog.resize(660, 620);
     auto *list = new QTreeWidget(&dialog);
     list->setHeaderLabels({QStringLiteral("Shortcut"), QStringLiteral("Action")});
     list->setRootIsDecorated(false);
@@ -473,8 +479,14 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Open the left / right drive menu, then press a drive letter"));
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
+    add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
+    add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));
+    add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files by wildcard"));
+    add(QStringLiteral("Num *"), QStringLiteral("Invert file selection"));
+    add(QStringLiteral("Alt+F7"), QStringLiteral("Find files by name, text, size or date"));
+    add(QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copy items / Paste into the active folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
-    add(QStringLiteral("Alt+character"), QStringLiteral("Find files and folders by name. Use Up and Down to move between matches."));
+    add(QStringLiteral("Alt+character"), QStringLiteral("Find by prefix. Up and Down cycle through matches."));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
     add(QStringLiteral("F1"), QStringLiteral("Show keyboard shortcuts"));
     add(QStringLiteral("F3 / F4"), QStringLiteral("View / Edit the selected file"));
@@ -565,9 +577,41 @@ void CommanderWindow::transferFiles(bool move)
         }
     }
 
+    beginTransfer(items, source, destination.absolutePath(), targetName, move);
+}
+
+void CommanderWindow::clipboardFiles(bool paste)
+{
+    auto *clipboard = QApplication::clipboard();
+    if (!paste) {
+        QList<QUrl> urls;
+        for (const auto &item : activePanel_->selectedItems())
+            urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
+        if (!urls.isEmpty()) {
+            auto *data = new QMimeData;
+            data->setUrls(urls);
+            clipboard->setMimeData(data);
+        }
+        return;
+    }
+    if (transferInProgress_ || activePanel_->directory().isEmpty() || !clipboard->mimeData())
+        return;
+    QList<QFileInfo> items;
+    for (const auto &url : clipboard->mimeData()->urls()) {
+        if (url.isLocalFile() && !QFileInfo(url.toLocalFile()).fileName().isEmpty())
+            items.append(QFileInfo(url.toLocalFile()));
+    }
+    if (!items.isEmpty())
+        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false);
+}
+
+void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
+                                    const QString &destination, const QString &targetName, bool move)
+{
+    const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     transferInProgress_ = true;
     updateActions();
-    startFileTransfer(this, items, source, destination.absolutePath(), targetName, move,
+    startFileTransfer(this, items, source, destination, targetName, move,
                       [this, title, move](const FileTransferResult &result) {
         if (!result.validDestination) {
             QMessageBox::warning(this, title, move

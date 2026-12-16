@@ -10,6 +10,8 @@ struct DirectoryStats
     qint64 files = 0;
     qint64 bytes = 0;
     bool incomplete = false;
+    bool externalLinks = false;
 };
 
-DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled);
+DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled,
+                             bool followExternal = false);

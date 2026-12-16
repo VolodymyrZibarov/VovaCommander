@@ -46,11 +46,13 @@ public:
     QString directory() const;
     QString directoryAtCursor() const;
     void refreshNetworkDirectory();
+    void refresh();
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
     QList<QFileInfo> markedItems() const;
 
 signals:
+    void clipboardRequested(bool paste);
     void selectionChanged();
     void currentItemChanged();
     void directoryChanged(const QString &directory);
@@ -63,6 +65,8 @@ private:
     bool handleSelectionKey(const QKeyEvent *key);
     void queueFolderSize(const QFileInfo &folder);
     void startFolderSize();
+    void scanRunningFolder(bool followExternal);
+    void selectByMask(int key);
     void updateSelectionSummary();
     void editPath();
     void refreshDriveButtons();
@@ -104,6 +108,7 @@ private:
     QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
     QQueue<QString> pendingFolders_;
     QString runningFolder_;
+    bool followingLinks_ = false;
     bool runningFolderValid_ = false;
     QString directory_;
     QStringList history_;

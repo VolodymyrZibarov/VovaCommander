@@ -15,10 +15,16 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows its selected count and total size in exact bytes, grouped with spaces.
 
-Folder transfers reject overlapping trees and linked entries. Linux packaging remains follow-up work.
+Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees and linked entries. Linux packaging remains follow-up work.
 
 | Key | Command |
 | --- | --- |
+| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
+| Ctrl+A | Select all files and folders |
+| Num + / Num - | Select / deselect files by wildcard, such as *.txt |
+| Num * | Invert file selection |
+| Alt+F7 | Search subfolders by wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
+| Ctrl+C / Ctrl+V | Copy file and folder references / paste copies into the active folder |
 | F1 | Show keyboard shortcuts |
 | F3 | Open the selected file in the viewer |
 | Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |

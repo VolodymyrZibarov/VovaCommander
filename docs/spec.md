@@ -17,10 +17,18 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - The file list stays blank during navigation and appears as a complete listing. Folder loads that take a second show a cancelable progress dialog on local and network drives. Cancel returns to the previous listing.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
 - Hidden and system files and folders are always included in the listing.
-- Insert and Shift+Down toggle selection on the current row and move down. Shift+Up toggles selection on the current row and moves up. The row still toggles when the cursor reaches either end and cannot move further. Space toggles files and selects folders. Shift+click selects a range, and Ctrl+click adds a row. A plain click and Page Up/Down move the cursor without changing the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
+- Insert and Shift+Down toggle selection on the current row and move down. Shift+Up toggles selection on the current row and moves up. The row still toggles when the cursor reaches either end and cannot move further. Space toggles files and folders. Shift+click selects a range, and Ctrl+click adds a row. A plain click and Page Up/Down move the cursor without changing the selection. Selected rows use orange text without a selection background. Each pane shows its own selected count and total size below the list.
 - Size values show exact byte counts, with a space between every three digits and no unit label. The same format is used in pane totals and Quick View.
-- Space on a folder queues a recursive size calculation. Its Size cell shows `?` while queued or running. A completed folder size contributes to the total while that folder is selected. Leaving the directory cancels that pane's current scan and clears its queue.
+- Selecting a folder with Space queues a fresh recursive size calculation. Deselecting with Space cancels pending work for that folder. External links trigger a choice to include their targets, defaulting to No. Internal links are skipped and repeated resolved paths count once. Its Size cell shows `?` while queued or running. A completed folder size contributes to the total while that folder is selected. Leaving the directory cancels that pane's current scan and clears its queue.
 - Alt plus a character starts a case-insensitive prefix search in that pane. The full list and any marked items remain visible. Typing with or without Alt moves the cursor to the first match and scrolls it into view. Up and Down cycle through matches. Enter opens the current matching folder or file. Backspace edits the search, and Escape closes it and returns focus to the file list.
+
+### Selection, search and refresh
+
+Ctrl+R reloads the active listing, clears cached folder sizes and preserves the cursor and marks by name. Network enumeration errors restore the old view and display a warning. Ctrl+A selects all. Num + and Num - add or remove files matching a case-insensitive wildcard. Num * inverts file marks. These keypad commands leave folders alone.
+
+Alt+F7 searches the active folder recursively, including hidden files and skipping links. Filter by case-insensitive filename wildcard, literal case-sensitive UTF-8 text, inclusive byte limits and inclusive local modification dates. Stop cancels the search. Activate a result to open its containing folder with the file highlighted.
+
+Ctrl+C copies file URLs from the list to the system clipboard. Ctrl+V copies local filesystem URLs into the active folder using normal conflict handling. Paste always copies, including when the clipboard came from an external Cut command.
 
 ### Manage files
 
@@ -84,6 +92,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 
 - Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.
 
-### Transfer verification record
+### Windows verification record
 
-Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered ancestor and descendant rejection, folder copies, merged moves with Skip and Overwrite all, empty folders, colliding numbered names, and cancellation during a 2,000-file move. Each file retained its original bytes in exactly one location. Real cross-volume and remote transfers remain unverified.
+Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered ancestor and descendant rejection, folder copies, merged moves with Skip and Overwrite all, empty folders, colliding numbered names, and cancellation during a 2,000-file move. Each file retained its original bytes in exactly one location. A test build forced the copy fallback and slowed its progress callback. Canceling both a copy and a move during transfer preserved the source and left no partial destination or staging directory.
+
+The same kit passed checks for Space rescans, both external junction choices, refresh with marks retained, Ctrl+A, keypad selection, wildcard and text search across a 64 KiB boundary, size and date filters, and result navigation. Ctrl+C and Ctrl+V passed with an isolated Qt clipboard. Inspected widget captures under build/ including resized search and shortcut dialogs. Real cross-volume transfers, Windows Explorer clipboard interchange, remote shares and network enumeration failures remain unverified.

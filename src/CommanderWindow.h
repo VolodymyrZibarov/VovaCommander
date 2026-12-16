@@ -29,6 +29,9 @@ private:
     void toggleQuickView();
     void updateActions();
     void transferFiles(bool move);
+    void clipboardFiles(bool paste);
+    void beginTransfer(const QList<QFileInfo> &items, const QString &source,
+                       const QString &destination, const QString &targetName, bool move);
     void renameItem(const QFileInfo &item, const QString &name);
     void openSelectedFile(bool edit);
     void createAndEditFile();
