@@ -34,9 +34,10 @@ Install Qt 6.10.3 for MSVC 2022 64-bit, the Visual Studio **Desktop development 
 set "QT_DIR=C:\Qt\6.10.3\msvc2022_64"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%QT_DIR%"
 cmake --build build
-"%QT_DIR%\bin\windeployqt.exe" --release build\VovaCommander.exe
-build\VovaCommander.exe
+install\VovaCommander.exe
 ```
+
+The Release build clears the repository's `install` folder and runs CMake install. Copy the entire folder to another Windows x64 computer and run `VovaCommander.exe` inside it. It contains the Qt libraries, plugins, and MSVC runtime DLLs needed by the app. Close any running copy from `install` before rebuilding.
 
 ## Development
 

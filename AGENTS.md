@@ -11,7 +11,7 @@
 
 1. Check Git status, recent commits, and applicable repository instructions before editing. Preserve existing user changes.
 2. Implement work in substantial, independently reviewable changes. Update the spec and README in the same change when visible behavior, shortcuts, or build steps change.
-3. Build with the documented Windows kit and verify the behavior you changed. Use temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
+3. Build with the documented Windows kit and verify the behavior you changed. The Release build recreates the portable `install` folder through CMake install. Use that copy for Windows smoke tests and temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
 4. Commit each verified substantial change with a descriptive message, then push it to the branch's configured upstream. Use the configured remote without force-pushing or rewriting published history. If the push is rejected, diagnose it and report any unresolved blocker.
 
 Record what actually shipped and what was verified so the next session can resume from the repository.

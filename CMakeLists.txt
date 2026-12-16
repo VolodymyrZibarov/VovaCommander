@@ -27,3 +27,48 @@ target_link_libraries(VovaCommander PRIVATE Qt6::Widgets)
 if(MSVC)
     target_compile_options(VovaCommander PRIVATE /utf-8)
 endif()
+
+if(WIN32)
+    set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
+    if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+        set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
+    endif()
+
+    # Deploy the compiler runtime DLLs beside the executable for app-local use.
+    file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" msvc_redist_dir)
+    string(TOLOWER "${MSVC_CXX_ARCHITECTURE_ID}" msvc_arch)
+    if(msvc_redist_dir)
+        file(GLOB msvc_runtime_dlls "${msvc_redist_dir}/${msvc_arch}/Microsoft.VC*.CRT/*.dll")
+    endif()
+    if(NOT msvc_runtime_dlls)
+        message(FATAL_ERROR "The MSVC runtime DLLs were not found. Configure from an x64 Native Tools Command Prompt with the MSVC redistributable files installed.")
+    endif()
+
+    install(CODE [[
+        if(CMAKE_INSTALL_CONFIG_NAME MATCHES "^[Dd][Ee][Bb][Uu][Gg]$")
+            message(STATUS "Skipping the portable package for the Debug configuration.")
+            return()
+        endif()
+    ]])
+    install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CleanLocalInstall.cmake")
+    install(TARGETS VovaCommander RUNTIME DESTINATION ".")
+    install(FILES LICENSE ${msvc_runtime_dlls} DESTINATION ".")
+    qt_generate_deploy_app_script(
+        TARGET VovaCommander
+        OUTPUT_SCRIPT deploy_app
+        NO_COMPILER_RUNTIME
+    )
+    install(CODE [[
+        set(QT_DEPLOY_BIN_DIR ".")
+        set(QT_DEPLOY_LIB_DIR ".")
+    ]])
+    install(SCRIPT "${deploy_app}")
+
+    add_custom_target(VovaCommanderPackage ALL
+        COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_CURRENT_BINARY_DIR}"
+            --config "$<CONFIG>" --prefix "${local_install_dir}"
+        DEPENDS VovaCommander
+        COMMENT "Refreshing the portable install folder"
+        VERBATIM
+    )
+endif()

@@ -40,7 +40,9 @@ F9 opens an interactive terminal in the active folder. Windows uses Git Bash whe
 
 ### Verification
 
-Build a Windows x64 Release executable with MSVC and Qt 6.10.3. Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
+Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install` through CMake install. Verify that a copied folder launches with its own Qt plugins and runtime DLLs.
+
+Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
 
 ## Follow-up scope
 
