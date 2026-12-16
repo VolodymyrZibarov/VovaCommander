@@ -48,6 +48,8 @@ install\VovaCommander.exe
 
 The Release build clears the repository's `install` folder and runs CMake install. Copy the entire folder to another Windows x64 computer and run `VovaCommander.exe` inside it. It contains the Qt libraries, plugins, and MSVC runtime DLLs needed by the app. Close any running copy from `install` before rebuilding.
 
+The build uses precompiled Qt headers. With Ninja, CMake uses [ccache](https://ccache.dev/download) when it is on `PATH` or in `build/tools/ccache`. MSVC caching is configured for precompiled headers and uses embedded debug information on CMake 3.25 and later. The build works without ccache. Pass `-DVOVACOMMANDER_USE_CCACHE=OFF` to disable its automatic detection.
+
 ## Development
 
 See the [product specification](docs/spec.md) for behavior and acceptance checks and [AGENTS.md](AGENTS.md) for the development workflow.

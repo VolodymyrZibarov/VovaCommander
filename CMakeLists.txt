@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
 project(VovaCommander VERSION 0.0.1 LANGUAGES CXX)
 
 if(WIN32 AND NOT MSVC)
@@ -32,6 +35,29 @@ qt_add_executable(VovaCommander WIN32
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_compile_definitions(VovaCommander PRIVATE VOVACOMMANDER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent)
+target_precompile_headers(VovaCommander PRIVATE src/Pch.h)
+
+option(VOVACOMMANDER_USE_CCACHE "Use ccache when it is available" ON)
+if(VOVACOMMANDER_USE_CCACHE AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER
+   AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles")
+    find_program(VOVACOMMANDER_CCACHE_EXECUTABLE NAMES ccache
+        HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/tools/ccache")
+    if(VOVACOMMANDER_CCACHE_EXECUTABLE)
+        if(MSVC)
+            # Depend mode tracks the headers reported by MSVC through /showIncludes.
+            set(cache_environment CCACHE_DEPEND=1 CCACHE_SLOPPINESS=time_macros)
+            if(POLICY CMP0141)
+                set_property(TARGET VovaCommander PROPERTY MSVC_DEBUG_INFORMATION_FORMAT
+                    "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+            endif()
+        else()
+            set(cache_environment CCACHE_SLOPPINESS=pch_defines,time_macros)
+        endif()
+        set_property(TARGET VovaCommander PROPERTY CXX_COMPILER_LAUNCHER
+            "${CMAKE_COMMAND}" -E env ${cache_environment} "${VOVACOMMANDER_CCACHE_EXECUTABLE}")
+    endif()
+endif()
+
 qt_add_resources(VovaCommander app_icon
     PREFIX "/"
     BASE assets
