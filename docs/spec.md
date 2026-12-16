@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.3.3
+## Windows v0.3.4
 
 ### Distribution
 
@@ -141,6 +141,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+The local 0.3.4 Linux Release build passed all 23 Qt tests on XCB with Qt 6.10.3 and a test-only D-Bus machine ID. The installed application opened with the title `Vova Commander v0.3.4`. Inspected `build/version-034.png`. Windows packaging remains unverified for this version.
 
 Extensionless launch passed the Qt 6.10.3 Release suite on XCB (23 cases, test-only D-Bus machine ID). Enter ran a temporary script with a space in its name in the pane directory. Removing execute permission routed the same path to a test desktop URL handler. A missing interpreter produced the inspected warning in build/search/run-failed.png. No Windows build was run for this Linux change.
 
