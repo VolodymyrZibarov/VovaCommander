@@ -1,4 +1,5 @@
 #include "FilePanel.h"
+#include "PaneIntegration.h"
 
 #include "DirectoryScan.h"
 #include "FilePrograms.h"
@@ -57,6 +58,21 @@ namespace {
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
+
+class PathLabel final : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setPen(palette().color(foregroundRole()));
+        painter.drawText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter,
+                         fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width()));
+    }
+};
 
 class FileTreeView final : public QTreeView
 {
@@ -429,7 +445,7 @@ void FileSelectionDelegate::setModelData(QWidget *editor, QAbstractItemModel *, 
 
 FilePanel::FilePanel(const QString &name, QWidget *parent)
     : QWidget(parent),
-      pathLabel_(new QLabel(this)),
+      pathLabel_(new PathLabel(this)),
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
       searchEdit_(new QLineEdit(this)),
@@ -462,7 +478,13 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     driveBar_->addStretch(1);
     layout->addLayout(driveBar_);
-    layout->addWidget(pathStack_);
+    auto *pathRow = new QHBoxLayout;
+    pathRow->addWidget(pathStack_, 1);
+    auto *capacity = new QLabel(this);
+    capacity->setAccessibleName(QStringLiteral("Available and total space"));
+    pathRow->addWidget(capacity);
+    layout->addLayout(pathRow);
+    installPaneIntegration(this, view_, capacity);
     layout->addWidget(searchEdit_);
     layout->addWidget(view_, 1);
     layout->addWidget(selectionSummary_);

@@ -52,6 +52,7 @@ public:
     QList<QFileInfo> markedItems() const;
 
 signals:
+    void filesDropped(const QList<QFileInfo> &items, const QString &folder, bool move);
     void clipboardRequested(bool paste);
     void selectionChanged();
     void currentItemChanged();

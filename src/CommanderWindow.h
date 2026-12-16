@@ -17,6 +17,7 @@ public:
     void focusActivePanel();
 
 private:
+    void closeEvent(QCloseEvent *event) override;
     FilePanel *oppositePanel(FilePanel *panel) const;
     void rememberDrivePath(const QString &directory);
     bool changeDrive(FilePanel *panel, const QString &drive);

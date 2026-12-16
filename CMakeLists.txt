@@ -32,6 +32,8 @@ qt_add_executable(VovaCommander WIN32
     src/FileTransfer.h
     src/NetworkTask.cpp
     src/NetworkTask.h
+    src/PaneIntegration.cpp
+    src/PaneIntegration.h
     src/QuickView.cpp
     src/QuickView.h
     src/Terminal.cpp
@@ -78,7 +80,7 @@ if(WIN32)
     set_source_files_properties(assets/vovacommander.rc PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
-    target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi)
+    target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid)
     set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
     if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
         set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)

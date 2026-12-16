@@ -13,6 +13,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QCloseEvent>
+#include <QScreen>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -100,7 +102,8 @@ CommanderWindow::CommanderWindow()
         "QMenu::item { padding: 4px 16px 4px 9px; margin: 1px 4px; border-radius: 3px; }"
         "QMenu::item:selected:enabled, QMenuBar::item:selected:enabled {"
         " background-color: #21659b; color: white; }"));
-    resize(1100, 640);
+    const QSize saved = userSettings().value(QStringLiteral("window/size"), QSize(1100, 640)).toSize();
+    resize(saved.boundedTo(screen()->availableGeometry().size()));
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     leftStack_->addWidget(leftPanel_);
@@ -123,6 +126,10 @@ CommanderWindow::CommanderWindow()
         connect(panel, &FilePanel::directoryChanged, this, &CommanderWindow::rememberDrivePath);
         connect(panel, &FilePanel::driveRequested, this, [this, panel](const QString &drive) {
             changeDrive(panel, drive);
+        });
+        connect(panel, &FilePanel::filesDropped, this, [this](const QList<QFileInfo> &items, const QString &folder, bool move) {
+            if (!items.isEmpty())
+                beginTransfer(items, items.first().absolutePath(), folder, {}, move);
         });
         connect(panel, &FilePanel::clipboardRequested, this, &CommanderWindow::clipboardFiles);
         connect(panel, &FilePanel::renameRequested, this, &CommanderWindow::renameItem);
@@ -242,6 +249,12 @@ CommanderWindow::CommanderWindow()
                   [this] { openOppositeFolder(leftPanel_); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Right), this,
                   [this] { openOppositeFolder(rightPanel_); });
+    new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Backslash), this, [this] {
+        const auto path = activePanel_->directory();
+        const auto root = path.startsWith(QStringLiteral("//")) ? path.section(u'/', 0, 3) : driveRoot(path);
+        if (!root.isEmpty())
+            activePanel_->openDirectory(root);
+    });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_R), this, [this] { activePanel_->refresh(); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] { findFiles(activePanel_); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
@@ -261,6 +274,14 @@ CommanderWindow::CommanderWindow()
         if (!previous.isEmpty())
             panel->restoreDirectory(previous);
     }
+}
+
+void CommanderWindow::closeEvent(QCloseEvent *event)
+{
+    const QSize normal = normalGeometry().size();
+    if (normal.isValid())
+        userSettings().setValue(QStringLiteral("window/size"), normal);
+    QMainWindow::closeEvent(event);
 }
 
 FilePanel *CommanderWindow::oppositePanel(FilePanel *panel) const
@@ -479,6 +500,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Alt+F1 / Alt+F2"), QStringLiteral("Open the left / right drive menu, then press a drive letter"));
     add(QStringLiteral("Alt+Left / Alt+Right"), QStringLiteral("Go back / forward in the active pane"));
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
+    add(QStringLiteral("Ctrl+\\"), QStringLiteral("Open the drive or share root"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
     add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));
     add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files by wildcard"));

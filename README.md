@@ -2,6 +2,12 @@
 
 VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.2.0 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
+### Desktop integration
+
+Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
+
+Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
+
 ## First milestone
 
 - Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.

@@ -4,6 +4,12 @@
 
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
+### Desktop integration
+
+Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch.
+
+Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
+
 ### Browse
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
@@ -97,3 +103,5 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered ancestor and descendant rejection, folder copies, merged moves with Skip and Overwrite all, empty folders, colliding numbered names, and cancellation during a 2,000-file move. Each file retained its original bytes in exactly one location. A test build forced the copy fallback and slowed its progress callback. Canceling both a copy and a move during transfer preserved the source and left no partial destination or staging directory.
 
 The same kit passed checks for Space rescans, both external junction choices, refresh with marks retained, Ctrl+A, keypad selection, wildcard and text search across a 64 KiB boundary, size and date filters, and result navigation. Ctrl+C and Ctrl+V passed with an isolated Qt clipboard. Inspected widget captures under build/ including resized search and shortcut dialogs. Real cross-volume transfers, Windows Explorer clipboard interchange, remote shares and network enumeration failures remain unverified.
+
+Windows desktop checks covered root navigation, restoration after closing maximized, a synthetic file URL drop and QWidget captures at 1100 x 640 and 880 x 540. Live third-party shell verbs and external application drag sessions still need manual verification.
