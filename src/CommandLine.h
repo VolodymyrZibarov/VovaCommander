@@ -21,6 +21,7 @@ public:
     void typeText(const QString &text);
     void acceptCommand(const QString &command);
     void setDirectory(const QString &directory);
+    QString directoryCommandPath(const QString &command) const;
 
 signals:
     void runRequested(const QString &command);

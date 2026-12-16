@@ -382,8 +382,8 @@ void CommanderWindow::swapDirectories()
 
 void CommanderWindow::runCommand(const QString &command)
 {
-    const QString trimmed = command.trimmed();
 #ifdef Q_OS_WIN
+    const QString trimmed = command.trimmed();
     static const QRegularExpression driveLetter(QStringLiteral("^[A-Za-z]:$"));
     if (driveLetter.match(trimmed).hasMatch()) {
         if (changeDrive(activePanel_, trimmed.toUpper() + u'/')) {
@@ -393,11 +393,8 @@ void CommanderWindow::runCommand(const QString &command)
         return;
     }
 #endif
-    static const QRegularExpression cd(QStringLiteral(R"re(^cd\s+(?:/d\s+)?(?:"([^"]+)"|([^&|<>"]+))$)re"),
-                                       QRegularExpression::CaseInsensitiveOption);
-    const auto match = cd.match(trimmed);
-    if (match.hasMatch()) {
-        const QString path = match.captured(1).isEmpty() ? match.captured(2).trimmed() : match.captured(1);
+    const QString path = commandLine_->directoryCommandPath(command);
+    if (!path.isEmpty()) {
         if (activePanel_->openDirectory(path)) {
             commandLine_->acceptCommand(command);
             focusActivePanel();

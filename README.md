@@ -16,7 +16,7 @@ F5 and Ctrl+C copy selected files and folders out of the current archive directo
 
 ### Search results
 
-Alt+F7 shows filename and folder path in separate columns. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
+Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
 
 ### Compare files
 
@@ -53,9 +53,9 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
 - Copy or move files and folders to the opposite pane. After one second, copies and moves offer Cancel on every drive. Completed moves stay in the destination. Unfinished files stay in the source. Copies and moves that require copying show the current file, overall progress, completed file and byte totals, and speed in MB/s. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion. On file conflicts, Enter defaults to Overwrite for one file or Overwrite all for a batch. Use the arrow keys or the shortcut letters shown on the buttons. Matching folders merge automatically. Deletion shows the current item, overall progress, and file and byte totals.
-- Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane.
+- Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane. On Windows the space after `cd` is optional for paths beginning with a separator, such as `cd\\server\share`, or a drive prefix.
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
-- Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows selected/total counts, for example `Files 1/25    Folders 0/3    Bytes 120/1 500`. With nothing marked, all three selected values stay at zero. Totals exclude the parent row and include folder sizes measured with Space.
+- Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click, Home, End and Page Up/Down move the cursor without changing the selection. Each pane shows selected/total counts, for example `Files 1/25    Folders 0/3    Bytes 120/1 500`. With nothing marked, all three selected values stay at zero. Totals exclude the parent row and include folder sizes measured with Space.
 
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
@@ -67,7 +67,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Ctrl+A | Select all files and folders |
 | Num + / Num - | Select / deselect files by wildcard, such as *.txt |
 | Num * | Invert file selection |
-| Alt+F7 | Search subfolders by wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
+| Alt+F7 | Search subfolders by filename fragment or wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
 | Ctrl+C / Ctrl+V | Copy file and folder references / paste copies into the active folder |
 | F1 | Show keyboard shortcuts |
 | F3 | Open the selected file in the viewer |

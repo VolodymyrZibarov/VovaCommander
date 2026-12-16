@@ -42,6 +42,14 @@ struct Results
     int unreadable = 0;
 };
 
+QRegularExpression filenamePattern(const QString &mask)
+{
+    // A plain name fragment matches anywhere. Explicit wildcard patterns keep their existing semantics.
+    if (!mask.contains(u'*') && !mask.contains(u'?') && !mask.contains(u'['))
+        return QRegularExpression(QRegularExpression::escape(mask), QRegularExpression::CaseInsensitiveOption);
+    return QRegularExpression::fromWildcard(mask, Qt::CaseInsensitive);
+}
+
 bool containsText(const QString &path, const QByteArray &text, const CancellationCheck &stop, Results &results)
 {
     QFile file(path);
@@ -148,6 +156,7 @@ void findFiles(FilePanel *panel)
     fields->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(filters, 1, 0, 1, 4);
     auto *mask = new QLineEdit(QStringLiteral("*"));
+    mask->setPlaceholderText(QStringLiteral("Name fragment or wildcard (e.g. zip or *.zip)"));
     auto *text = new QLineEdit;
     text->setPlaceholderText(QStringLiteral("Optional, case-sensitive UTF-8 text"));
     fields->addWidget(new QLabel(QStringLiteral("File name")), 1, 0);
@@ -228,8 +237,7 @@ void findFiles(FilePanel *panel)
             return;
         }
         bool okMin = true, okMax = true;
-        Criteria filter{QRegularExpression::fromWildcard(mask->text().isEmpty() ? QStringLiteral("*") : mask->text(),
-                                                        Qt::CaseInsensitive),
+        Criteria filter{filenamePattern(mask->text()),
                         text->text().toUtf8(),
                         sizes[0]->text().isEmpty() ? 0 : sizes[0]->text().toLongLong(&okMin),
                         sizes[1]->text().isEmpty() ? std::numeric_limits<qint64>::max() : sizes[1]->text().toLongLong(&okMax),

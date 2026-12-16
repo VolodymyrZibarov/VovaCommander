@@ -1,4 +1,5 @@
 #include "CommanderWindow.h"
+#include "CommandLine.h"
 #include "FileCompare.h"
 #include <QTableView>
 #include <QScopeGuard>
@@ -169,6 +170,81 @@ private slots:
                 QVERIFY(checked);
             }
         }
+    }
+
+    void commandDirectory()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("target"));
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        auto *line = window.findChild<CommandLine *>();
+        QVERIFY(line);
+        auto *input = line->findChild<QLineEdit *>();
+        QVERIFY(input);
+        QTRY_COMPARE(panel->directory(), root.path());
+        const auto panels = window.findChildren<FilePanel *>();
+        QCOMPARE(panels.size(), 2);
+        auto *opposite = panels.first() == panel ? panels.last() : panels.first();
+        QCOMPARE(line->directoryCommandPath("cd target"), QString("target"));
+        QCOMPARE(line->directoryCommandPath("cd /d \"target\""), QString("target"));
+        QVERIFY(line->directoryCommandPath("cdrom.exe").isEmpty());
+        QVERIFY(line->directoryCommandPath("cd target & dir").isEmpty());
+        QString prefix = "cd ";
+#ifdef Q_OS_WIN
+        QCOMPARE(line->directoryCommandPath(R"(cd\\\uranus.fp.local\fp_internal_soft_binaries\Jenkins-Builds)"),
+                 QString("//uranus.fp.local/fp_internal_soft_binaries/Jenkins-Builds"));
+        QCOMPARE(line->directoryCommandPath(R"(cd\\server\share)"), QString("//server/share"));
+        QCOMPARE(line->directoryCommandPath(R"(cd\folder)"), root.path().left(2) + "/folder");
+        QCOMPARE(line->directoryCommandPath("cd.."), QString(".."));
+        prefix = "cd";
+#endif
+        const QString typed = prefix + QDir::toNativeSeparators(root.filePath("targ"));
+        const QString target = QDir::toNativeSeparators(root.filePath("target"));
+        const QString completed = prefix + (target.contains(u' ') ? u'"' + target + u'"' : target);
+        line->typeText(typed);
+        QTRY_COMPARE(input->text(), completed);
+        capture(&window, "cd-completion");
+        QTest::keyClick(input, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), root.filePath("target"));
+        QCOMPARE(opposite->directory(), root.path());
+        QVERIFY(input->text().isEmpty());
+        const QString back = QStringLiteral("cd") +
+#ifdef Q_OS_WIN
+            QStringLiteral("..");
+#else
+            QStringLiteral(" ..");
+#endif
+        input->setText(back);
+        input->setFocus();
+        QTest::keyClick(input, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), root.path());
+#ifdef Q_OS_WIN
+        // The local smoke test can use the Windows administrative share when available.
+        if (qEnvironmentVariableIsSet("COMMANDER_TEST_LOCAL_UNC")) {
+            const QString unc = "//localhost/" + root.path().left(1) + '$' + root.path().mid(2);
+            QVERIFY(QFileInfo(unc).isDir());
+            input->setText("cd\\" + QDir::toNativeSeparators(unc));
+            input->setFocus();
+            QTest::keyClick(input, Qt::Key_Return);
+            QTRY_COMPARE(panel->directory(), unc);
+            QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+            QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/1    Bytes 0/0");
+            QCOMPARE(opposite->directory(), root.path());
+            QCOMPARE(line->directoryCommandPath(R"(cd\folder)"), unc.section(u'/', 0, 3) + "/folder");
+            capture(&window, "cd-unc");
+        }
+#endif
     }
 
     void paneTotals()
@@ -389,6 +465,15 @@ private slots:
         auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
         QVERIFY(panel);
         QTRY_COMPARE(panel->directory(), root.filePath("docs"));
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(panel->currentItem().fileName(), QString("report.txt"));
+        QVERIFY(panel->markedItems().isEmpty());
+        QTest::keyClick(view, Qt::Key_Space);
+        QTest::keyClick(view, Qt::Key_Home);
+        QCOMPARE(view->currentIndex().row(), 0);
+        QCOMPARE(panel->markedItems().size(), 1);
+        view->selectionModel()->clearSelection();
         const auto runSearch = [&](bool content) {
             QTimer poll;
             bool started = false;
@@ -449,6 +534,21 @@ private slots:
         runSearch(true);
         QVERIFY(panel->temporaryView());
         QTRY_VERIFY(window.isActiveWindow());
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(view->currentIndex().row(), 2);
+        QVERIFY(panel->markedItems().isEmpty());
+        QTest::keyClick(view, Qt::Key_Home);
+        QCOMPARE(view->currentIndex().row(), 0);
+        QVERIFY(panel->markedItems().isEmpty());
+        capture(&window, "results-home-unmarked");
+        QTest::keyClick(view, Qt::Key_Space);
+        const auto marked = panel->markedItems();
+        QCOMPARE(marked.size(), 1);
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(panel->markedItems(), marked);
+        capture(&window, "results-end-one-marked");
+        QTest::keyClick(view, Qt::Key_Home);
+        QCOMPARE(panel->markedItems(), marked);
         QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
         QCOMPARE(panel->markedItems().size(), 3);
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
@@ -497,6 +597,76 @@ private slots:
             }
         }
         userSettings().clear();
+    }
+
+    void searchFilenameFragments()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        for (const QString &name : {"file.zip", "ZIPper.txt", "zip", "notes.txt"}) {
+            QFile file(temp.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        const QList<QPair<QString, QStringList>> cases{
+            {"zip", {"file.zip", "zip", "ZIPper.txt"}}, {"*.zip", {"file.zip"}},
+            {".zip", {"file.zip"}}, {"", {"file.zip", "notes.txt", "zip", "ZIPper.txt"}},
+            {"absent", {}}
+        };
+        for (const auto &[mask, expected] : cases) {
+            bool started = false, checked = false;
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, [&] {
+                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!dialog)
+                    return;
+                auto *tree = dialog->findChild<QTreeWidget *>();
+                auto *field = dialog->findChild<QLineEdit *>();
+                if (!tree || !field)
+                    return;
+                if (!started) {
+                    started = true;
+                    field->setText(mask);
+                    for (auto *button : dialog->findChildren<QPushButton *>())
+                        if (button->text() == "Search")
+                            button->click();
+                    return;
+                }
+                const auto labels = dialog->findChildren<QLabel *>();
+                if (std::none_of(labels.begin(), labels.end(), [](auto *label) {
+                        return label->text().contains("Files found:");
+                    }))
+                    return;
+                poll.stop();
+                const auto close = qScopeGuard([dialog] { dialog->reject(); });
+                QStringList names;
+                for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                    names.append(tree->topLevelItem(i)->text(0));
+                names.sort(Qt::CaseInsensitive);
+                QCOMPARE(names, expected);
+                if (mask == "zip")
+                    capture(dialog, "filename-fragment");
+                checked = true;
+            });
+            QTimer::singleShot(5000, &poll, [] {
+                if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                    dialog->reject();
+            });
+            poll.start(50);
+            QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
+            QVERIFY(checked);
+            QTRY_VERIFY(window.isActiveWindow());
+        }
     }
 
 #ifdef Q_OS_LINUX

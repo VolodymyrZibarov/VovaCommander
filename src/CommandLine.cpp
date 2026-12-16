@@ -29,6 +29,38 @@ QString historyPath()
     return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
         .filePath(QStringLiteral("command-history.json"));
 }
+
+QRegularExpressionMatch matchCdCommand(const QString &text)
+{
+#ifdef Q_OS_WIN
+    // CMD accepts a path immediately after cd when it starts with a path delimiter.
+    static const QRegularExpression cd(QStringLiteral(R"re(^(\s*cd(?:\s+(?:/d\s+)?|(?=[\\/"]|[A-Za-z]:|\.\.?(?:[\\/]|$))))(.*)$)re"),
+                                       QRegularExpression::CaseInsensitiveOption);
+#else
+    static const QRegularExpression cd(QStringLiteral(R"(^(\s*cd\s+(?:/d\s+)?)(.*)$)"),
+                                       QRegularExpression::CaseInsensitiveOption);
+#endif
+    return cd.match(text);
+}
+
+QString resolveCdPath(const QString &path, const QString &directory)
+{
+    QString normalized = QDir::fromNativeSeparators(path);
+#ifdef Q_OS_WIN
+    // Preserve the UNC prefix, even if an extra separator was typed.
+    while (normalized.startsWith(QStringLiteral("///")))
+        normalized.remove(0, 1);
+    if (normalized.startsWith(u'/') && !normalized.startsWith(QStringLiteral("//"))) {
+        if (directory.startsWith(QStringLiteral("//")))
+            normalized.prepend(directory.section(u'/', 0, 3));
+        else if (directory.size() >= 2 && directory.at(1) == u':')
+            normalized.prepend(directory.left(2));
+    }
+#else
+    Q_UNUSED(directory);
+#endif
+    return normalized;
+}
 }
 
 CommandLine::CommandLine(QWidget *parent)
@@ -107,6 +139,18 @@ void CommandLine::setDirectory(const QString &directory)
     directory_ = directory;
 }
 
+QString CommandLine::directoryCommandPath(const QString &command) const
+{
+    const auto match = matchCdCommand(command.trimmed());
+    if (!match.hasMatch())
+        return {};
+    static const QRegularExpression pathPattern(QStringLiteral(R"re(^(?:"([^"]+)"|([^&|<>"]+))$)re"));
+    const auto path = pathPattern.match(match.captured(2));
+    if (!path.hasMatch())
+        return {};
+    return resolveCdPath(path.captured(1).isEmpty() ? path.captured(2).trimmed() : path.captured(1), directory_);
+}
+
 void CommandLine::saveHistory() const
 {
     const QString path = historyPath();
@@ -141,9 +185,7 @@ void CommandLine::completePath(const QString &text)
         pathRequest_->cancel();
     completer_->popup()->hide();
 
-    static const QRegularExpression cd(QStringLiteral(R"(^(\s*cd\s+(?:/d\s+)?)(.*)$)"),
-                                       QRegularExpression::CaseInsensitiveOption);
-    const auto match = cd.match(text);
+    const auto match = matchCdCommand(text);
     if (!match.hasMatch() || input_->cursorPosition() != text.size())
         return;
 
@@ -158,7 +200,7 @@ void CommandLine::completePath(const QString &text)
     const qsizetype separator = path.lastIndexOf(u'/');
     const QString parentPrefix = path.left(separator + 1);
     const QString leaf = path.mid(separator + 1);
-    const QString parent = QDir(directory_).absoluteFilePath(parentPrefix);
+    const QString parent = QDir(directory_).absoluteFilePath(resolveCdPath(parentPrefix, directory_));
     const QString prefix = match.captured(1);
     const auto listFolders = [parent, parentPrefix, leaf, prefix, quoted](const auto &canceled) {
         QStringList results;

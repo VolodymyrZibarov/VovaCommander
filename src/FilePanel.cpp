@@ -84,12 +84,17 @@ public:
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (event->key() != Qt::Key_PageUp && event->key() != Qt::Key_PageDown) {
+        CursorAction direction;
+        switch (event->key()) {
+        case Qt::Key_Home: direction = MoveHome; break;
+        case Qt::Key_End: direction = MoveEnd; break;
+        case Qt::Key_PageUp: direction = MovePageUp; break;
+        case Qt::Key_PageDown: direction = MovePageDown; break;
+        default:
             QTreeView::keyPressEvent(event);
             return;
         }
 
-        const auto direction = event->key() == Qt::Key_PageUp ? MovePageUp : MovePageDown;
         const QModelIndex next = moveCursor(direction, event->modifiers());
         if (next.isValid()) {
             selectionModel()->setCurrentIndex(next, QItemSelectionModel::NoUpdate);
