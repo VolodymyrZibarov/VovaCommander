@@ -18,6 +18,12 @@ F5 and Ctrl+C copy selected files and folders out of the current archive directo
 
 Alt+F7 shows filename and folder path in separate columns. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
 
+### Compare files
+
+Mark two to five UTF-8 text files in the active pane and choose **Commands > Compare files**. Each column shows one file with its original line numbers. Scroll all columns together or use **Previous** and **Next** to step through changed lines. A shaded cell without a number marks a missing line. Drag a column boundary to adjust its width or hover over a line to see its full text.
+
+Comparison is read-only. LF and CRLF are equivalent, but a missing final newline is shown. Each file can contain up to 100,000 lines and 8 MiB. Very different inputs may exceed the alignment limit.
+
 ### Multi-rename
 
 Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.

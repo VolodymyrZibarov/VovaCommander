@@ -37,6 +37,8 @@ set(commander_sources
     src/FilePanel.h
     src/FilePrograms.cpp
     src/FilePrograms.h
+    src/FileCompare.cpp
+    src/FileCompare.h
     src/FileSize.h
     src/FileSearch.cpp
     src/FileSearch.h

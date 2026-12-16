@@ -1,4 +1,8 @@
 #include "CommanderWindow.h"
+#include "FileCompare.h"
+#include <QTableView>
+#include <QScopeGuard>
+#include <QMessageBox>
 #include "DirectoryScan.h"
 #include "DriveBar.h"
 #include "FilePanel.h"
@@ -99,6 +103,147 @@ private slots:
         QCOMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
         window.close();
         userSettings().clear();
+    }
+
+    void compareTextFiles()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFileInfoList files;
+        for (int i = 0; i < 5; ++i) {
+            QFile file(dir.filePath(QString("version-%1.txt").arg(i + 1)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("Project settings\n");
+            if (i > 0)
+                file.write("theme = light\n");
+            file.write("language = en\n\n");
+            file.write(i == 2 ? "timeout = 60\n" : "timeout = 30\n");
+            for (int j = 0; j < 55; ++j)
+                file.write(QString("entry %1\n").arg(j).toUtf8());
+            if (i == 0)
+                file.write("end\n");
+            files.append(QFileInfo(file));
+        }
+        QVERIFY(!canCompareFiles({files.first()}));
+        QVERIFY(canCompareFiles(files.mid(0, 2)));
+        QVERIFY(canCompareFiles(files));
+        QVERIFY(!canCompareFiles(files + files));
+        QVERIFY(!canCompareFiles({files.first(), QFileInfo(dir.path())}));
+
+        userSettings().setValue("panes/left", dir.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QAction *action = nullptr;
+        for (auto *candidate : window.findChildren<QAction *>())
+            if (candidate->text() == "Compare files...")
+                action = candidate;
+        QVERIFY(action);
+        QVERIFY(!action->isEnabled());
+        QTRY_VERIFY(view->model()->rowCount(view->rootIndex()) >= 5);
+        view->selectAll();
+        QTRY_VERIFY(action->isEnabled());
+
+        bool checked = false;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Compare files")
+                return;
+            poll.stop();
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto *table = dialog->findChild<QTableView *>();
+            QVERIFY(table);
+            auto *model = table->model();
+            QCOMPARE(model->columnCount(), 5);
+            QCOMPARE(model->rowCount(), 61);
+            for (int c = 0; c < 5; ++c) {
+                const bool first = model->headerData(c, Qt::Horizontal).toString() == "version-1.txt";
+                QCOMPARE(model->index(1, c).data().toString().isEmpty(), first);
+                QVERIFY(model->index(2, c).data().toString().endsWith("language = en"));
+                QVERIFY(!model->index(3, c).data().toString().isEmpty());
+                QVERIFY(!model->index(2, c).data(Qt::BackgroundRole).isValid());
+                QVERIFY(model->index(4, c).data(Qt::BackgroundRole).isValid());
+            }
+            auto buttons = dialog->findChildren<QPushButton *>();
+            QCOMPARE(buttons.size(), 2);
+            auto *prev = buttons[0], *next = buttons[1];
+            QCOMPARE(table->currentIndex().row(), 1);
+            QVERIFY(!prev->isEnabled());
+            next->click();
+            QCOMPARE(table->currentIndex().row(), 4);
+            capture(dialog, "compare");
+            dialog->resize(810, 460);
+            QTest::qWait(40);
+            capture(dialog, "compare-small");
+            next->click();
+            QCOMPARE(table->currentIndex().row(), 60);
+            QVERIFY(table->visualRect(model->index(60, 0)).intersects(table->viewport()->rect()));
+            QVERIFY(!next->isEnabled());
+            prev->click();
+            QCOMPARE(table->currentIndex().row(), 4);
+            checked = true;
+        });
+        poll.start(40);
+        action->trigger();
+        QTRY_VERIFY(checked);
+    }
+
+    void comparePair_data()
+    {
+        QTest::addColumn<QByteArray>("left");
+        QTest::addColumn<QByteArray>("right");
+        QTest::addColumn<int>("firstChange");
+        QTest::newRow("empty") << QByteArray() << QByteArray() << -1;
+        QTest::newRow("line endings") << QByteArray("a\r\n") << QByteArray("a\n") << -1;
+        QTest::newRow("missing newline") << QByteArray("a\nb") << QByteArray("a\nb\n") << 1;
+        QTest::newRow("blank line") << QByteArray() << QByteArray("\n") << 0;
+        QTest::newRow("binary") << QByteArray(1, '\0') << QByteArray("a") << -2;
+    }
+
+    void comparePair()
+    {
+        QFETCH(QByteArray, left);
+        QFETCH(QByteArray, right);
+        QFETCH(int, firstChange);
+        QTemporaryDir dir;
+        QFileInfoList files;
+        for (const auto &bytes : {left, right}) {
+            QFile file(dir.filePath(QString::number(files.size())));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+            files.append(QFileInfo(file));
+        }
+        QWidget owner;
+        QTimer poll;
+        bool done = false;
+        connect(&poll, &QTimer::timeout, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Compare files")
+                return;
+            poll.stop();
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            if (firstChange == -2) {
+                QVERIFY(qobject_cast<QMessageBox *>(dialog));
+            } else {
+                auto *table = dialog->findChild<QTableView *>();
+                QVERIFY(table);
+                if (firstChange == -1) {
+                    for (auto *button : dialog->findChildren<QPushButton *>())
+                        QVERIFY(!button->isEnabled());
+                    QVERIFY(dialog->findChild<QLabel *>()->text().contains("identical"));
+                } else {
+                    QCOMPARE(table->currentIndex().row(), firstChange);
+                }
+            }
+            done = true;
+        });
+        poll.start(30);
+        compareFiles(&owner, files);
+        QTRY_VERIFY(done);
     }
 
     void searchList()

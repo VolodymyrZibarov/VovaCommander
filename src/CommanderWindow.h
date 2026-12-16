@@ -58,6 +58,7 @@ private:
     QHash<QString, QString> lastDrivePaths_;
     CommandLine *commandLine_;
     QAction *multiRenameAction_;
+    QAction *compareAction_;
     QAction *newFolderAction_;
     QAction *renameAction_;
     QAction *viewAction_;

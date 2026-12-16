@@ -2,6 +2,7 @@
 
 #include "CommandLine.h"
 #include "FilePanel.h"
+#include "FileCompare.h"
 #include "FileNames.h"
 #include "MultiRename.h"
 #include "FilePrograms.h"
@@ -182,6 +183,9 @@ CommanderWindow::CommanderWindow()
         multiRename(activePanel_);
     });
     multiRenameAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_M));
+    compareAction_ = commandMenu->addAction(QStringLiteral("Compare files..."), this, [this] {
+        compareFiles(this, activePanel_->markedItems());
+    });
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
     options->addAction(QStringLiteral("Settings"), this, [this] { FilePrograms::configure(this); });
@@ -426,6 +430,7 @@ void CommanderWindow::updateActions()
     const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
     const bool writable = !activePanel_->temporaryView();
     multiRenameAction_->setEnabled(writable && count > 0);
+    compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
     renameAction_->setEnabled(writable && count == 1);
     viewAction_->setEnabled(singleFile);

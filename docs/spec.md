@@ -22,6 +22,12 @@ F5 and Ctrl+C copy selected files and folders out of the current archive directo
 
 Alt+F7 shows filename and folder path in separate columns. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
 
+### Compare files
+
+Mark two to five UTF-8 text files in the active pane and choose **Commands > Compare files**. Each column shows one file with its original line numbers. Scroll all columns together or use **Previous** and **Next** to step through changed lines. A shaded cell without a number marks a missing line. Drag a column boundary to adjust its width or hover over a line to see its full text.
+
+Comparison is read-only. LF and CRLF are equivalent, but a missing final newline is shown. Each file can contain up to 100,000 lines and 8 MiB. Very different inputs may exceed the alignment limit.
+
 ### Multi-rename
 
 Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
@@ -94,7 +100,7 @@ A new copied folder appears under its final name after the full tree succeeds. F
 
 **Options → Settings** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
-**File** contains Exit. **Commands** contains Multi-rename (Ctrl+M). **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+**File** contains Exit. **Commands** contains Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
 
@@ -127,6 +133,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Compare files passed the XCB Qt tests for five-column alignment, gaps, navigation, identical and empty inputs, newline differences and binary rejection. Inspected widget captures at 1180 × 700 and 810 × 460. Alignment adds files in selection order and stops above 4,096 insertion/deletion steps per nonempty merge to bound memory. Windows comparison checks remain pending.
 
 Ubuntu 24.04 x86-64, GCC 12.4 and Qt 6.10.3, 2026-12-16. The Release build and Qt tests passed with XCB. A copy in a path containing spaces opened a 1100 × 640 window from an unrelated working directory. Process mappings confirmed that Qt, ICU and the XCB platform plugin loaded from the copy. Wayland and a second machine remain untested.
 
