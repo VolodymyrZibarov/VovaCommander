@@ -85,13 +85,13 @@ void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QStr
     QObject::connect(watcher, &QObject::destroyed, dialog, &QProgressDialog::deleteLater);
 }
 
-RenameAttempt tryDirectRename(const QString &source, const QString &destination)
+RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace)
 {
 #ifdef Q_OS_WIN
     const QString from = windowsLongPath(source);
     const QString to = windowsLongPath(destination);
     if (MoveFileExW(reinterpret_cast<const wchar_t *>(from.utf16()),
-                    reinterpret_cast<const wchar_t *>(to.utf16()), 0)) {
+                    reinterpret_cast<const wchar_t *>(to.utf16()), replace ? MOVEFILE_REPLACE_EXISTING : 0)) {
         return {RenameStatus::Renamed, {}};
     }
     const DWORD error = GetLastError();
@@ -101,7 +101,7 @@ RenameAttempt tryDirectRename(const QString &source, const QString &destination)
 #elif defined(Q_OS_LINUX) && defined(SYS_renameat2)
     const QByteArray from = QFile::encodeName(source);
     const QByteArray to = QFile::encodeName(destination);
-    if (::syscall(SYS_renameat2, AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE) == 0)
+    if (::syscall(SYS_renameat2, AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), replace ? 0 : RENAME_NOREPLACE) == 0)
         return {RenameStatus::Renamed, {}};
     const int error = errno;
     if (error == EXDEV || error == ENOSYS || error == EINVAL || error == EOPNOTSUPP)
@@ -110,6 +110,7 @@ RenameAttempt tryDirectRename(const QString &source, const QString &destination)
 #else
     Q_UNUSED(source);
     Q_UNUSED(destination);
+    Q_UNUSED(replace);
     return {RenameStatus::CopyRequired, {}};
 #endif
 }

@@ -21,7 +21,7 @@ struct RenameAttempt
     QString error;
 };
 
-RenameAttempt tryDirectRename(const QString &source, const QString &destination);
+RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace = false);
 QString transferFile(const QString &source, const QString &destination, bool move,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
 QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message);

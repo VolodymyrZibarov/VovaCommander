@@ -38,7 +38,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
 
-Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. The copy, move, and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
+Copy and move skip unsupported entries and report failures. When destination files overlap, choose Overwrite, Skip, Rename incoming, Rename destination, or Abort. A multi-file operation offers Overwrite all and Skip all, and the auto-rename choices apply to the remaining conflicts. Auto-rename adds a numbered suffix before the extension and preserves both files. Copying into an existing folder merges its contents and prompts only for overlapping files. Move and delete confirmations default to Yes. F8 uses the operating system's trash API and reports any failures.
 
 The F5 destination defaults to the opposite pane's folder with a trailing separator for multiple items. For one item, it includes the item's name. Relative paths resolve from the source pane, so a bare new name makes a copy in the same folder. For a single item, a destination ending in a separator keeps the original name. The destination folder must exist.
 
@@ -46,9 +46,9 @@ Both deletion commands collect file and byte totals before removing items. The p
 
 Move first tries a direct rename for each selected file. Successful renames skip byte totals and the progress dialog. Files that require copying are added to the transfer list, and their originals are removed only after each copy succeeds.
 
-Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Initial conflicts and unsupported items are reported and excluded from the totals. Local copies show the dialog immediately. Network copies show it after one second if they are still running. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
+Copies build the full transfer list in the background before writing. The dialog shows the current file's progress, overall byte progress, completed files out of the planned file count, transferred bytes out of the planned size, and average transfer speed over the last second in MB/s. Unsupported and skipped items are excluded from the totals. Local copies show the dialog immediately. Network copies show it after one second if they are still running. Cancel stops the current copy and skips the remaining items. Completed files and folders remain in place.
 
-Each copied folder appears under its final name after the full tree succeeds. An existing destination name, a destination inside the source, or a linked entry prevents that folder copy.
+A new copied folder appears under its final name after the full tree succeeds. Files copied into an existing folder appear as they finish. A destination inside the source or a linked entry in the source prevents that folder copy.
 
 **Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
