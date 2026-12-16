@@ -52,17 +52,28 @@ jobs:
         with:
           version: '6.10.3'
           arch: win64_msvc2022_64
-      - name: Build and test the tagged source
+      - name: Configure the tagged source
         working-directory: source
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" -DVOVACOMMANDER_TESTS=ON
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --parallel 4
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --test-dir build --output-on-failure --no-tests=error
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" -DVOVACOMMANDER_TESTS=ON 2>&1 | Tee-Object configure.log
+      - name: Build the portable application
+        working-directory: source
+        run: cmake --build build --parallel 4 2>&1 | Tee-Object build.log
+      - name: Run Qt tests
+        working-directory: source
+        run: ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | Tee-Object tests.log
       - name: Package and check portable app
         working-directory: source
-        run: python ../scripts/package.py ${{ steps.version.outputs.tag }}
+        run: python ../scripts/package.py ${{ steps.version.outputs.tag }} 2>&1 | Tee-Object package.log
+      - name: Report build errors in check annotations
+        if: failure()
+        working-directory: source
+        run: |
+          $log = Get-ChildItem *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($log) {
+            $tail = (Get-Content $log -Tail 35) -join '%0A'
+            Write-Output "::error title=$($log.Name)::$tail"
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
