@@ -1,0 +1,17 @@
+# VovaCommander agent instructions
+
+## Scope
+
+- Read [README.md](README.md) for build commands and [docs/spec.md](docs/spec.md) for the current behavior and deferred work.
+- Build the Windows x64 application with MSVC and exactly Qt 6.10.3. Keep shared code portable through Qt where practical. Treat Linux as pending until there is a verified Linux build and desktop smoke test.
+- Use Qt Widgets and native desktop conventions. Keep the two panes independent. Apply file commands to the active pane and use the other pane as the transfer destination.
+- Preserve the MIT license. Check the license of any proposed dependency or imported asset before adding it.
+
+## Workflow
+
+1. Check Git status, recent commits, and applicable repository instructions before editing. Preserve existing user changes.
+2. Implement work in substantial, independently reviewable changes. Update the spec and README in the same change when visible behavior, shortcuts, or build steps change.
+3. Build with the documented Windows kit and verify the behavior you changed. Use temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
+4. Commit each verified substantial change with a descriptive message, then push it to the branch's configured upstream. Use the configured remote without force-pushing or rewriting published history. If the push is rejected, diagnose it and report any unresolved blocker.
+
+Record what actually shipped and what was verified so the next session can resume from the repository.

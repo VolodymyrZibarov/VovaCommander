@@ -1,0 +1,33 @@
+# VovaCommander product specification
+
+## Windows v0.1
+
+VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Both panes open at the home directory. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
+
+### Browse
+
+- Each pane has an editable path, a drive selector, and a parent-folder button. Enter in the path field opens an absolute path or resolves a relative path against that pane's current folder.
+- Each pane shows sortable name, size, type, and modification time columns. Rows support multiple selection.
+- Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
+
+### Manage files
+
+| Key | Operation | Behavior |
+| --- | --- | --- |
+| F2 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
+| F5 | Copy | Copies selected regular files to the opposite pane after confirmation. |
+| F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
+| F7 | New folder | Creates one folder in the active pane. |
+| F8 | Delete | Sends the selection to the system trash after confirmation. |
+
+Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
+
+### Verification
+
+Build a Windows x64 Release executable with MSVC and Qt 6.10.3. Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
+
+## Follow-up scope
+
+- Recursive folder transfers with explicit handling for links, junctions, and nested destinations.
+- Background transfers with progress and cancellation.
+- Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.
