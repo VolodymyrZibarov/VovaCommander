@@ -6,9 +6,11 @@
 #include "FilePrograms.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
+#include "UserSettings.h"
 #include "ZipBrowser.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QCollator>
 #include <QColor>
 #include <QDateTime>
@@ -58,6 +60,7 @@ namespace {
 constexpr int ArchiveFolderRole = Qt::UserRole + 51;
 constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
+constexpr int ReadFailureRole = Qt::UserRole + 53;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
@@ -234,22 +237,22 @@ DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &ca
 {
     const QFileInfo entry(path);
     const QFileInfo folder(linkTarget(entry));
-    if (!folder.isDir() || !folder.isReadable())
-        return {};
     const QString canonical = entry.isJunction() || entry.isSymLink() ? folder.canonicalFilePath() : QString();
     DirectorySnapshot listing{QDir::cleanPath(canonical.isEmpty() ? folder.absoluteFilePath() : canonical), {}};
     listing.network = isNetworkPath(listing.path);
-    if (!listing.network)
-        return listing;
     std::error_code error;
     std::filesystem::directory_iterator child(folder.filesystemAbsoluteFilePath(), error), end;
-    for (; !error && child != end && !canceled(); child.increment(error)) {
+    // QFileInfo::isReadable and QFileSystemModel do not reliably report Windows directory-listing access errors.
+    // Probe enumeration on local drives too, and keep the live model for folders that can be read.
+    for (; listing.network && !error && child != end && !canceled(); child.increment(error)) {
         QFileInfo info(child->path());
         info.stat();
         listing.items.append(info);
     }
     if (error) {
-        listing.path.clear();
+        if (!folder.isDir())
+            listing.path.clear();
+        listing.items.clear();
         listing.error = QString::fromLocal8Bit(error.message());
     }
     return listing;
@@ -322,7 +325,8 @@ public:
     Qt::ItemFlags flags(const QModelIndex &index) const override
     {
         auto result = QSortFilterProxyModel::flags(index);
-        if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+        if (index.siblingAtColumn(0).data(ReadFailureRole).isValid()
+            || index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
             result &= ~(Qt::ItemIsSelectable | Qt::ItemIsEditable);
         else if (index.isValid() && index.column() == static_cast<int>(FilePanel::SortColumn::Name))
             result |= Qt::ItemIsEditable;
@@ -832,7 +836,7 @@ void FilePanel::selectSearchMatch(int direction)
 
 void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
 {
-    if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+    if (!(index.flags() & Qt::ItemIsSelectable))
         return;
     const auto archived = index.data(ArchiveFolderRole);
     if (archived.isValid()) {
@@ -973,7 +977,7 @@ QFileInfo FilePanel::currentItem() const
     const QModelIndex current = view_->currentIndex();
     if (!current.isValid() || current.parent() != view_->rootIndex())
         return {};
-    if (current.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+    if (!(current.flags() & Qt::ItemIsSelectable))
         return {};
     return filteredModel_->fileInfo(current);
 }
@@ -993,7 +997,7 @@ QList<QFileInfo> FilePanel::markedItems() const
 {
     QList<QFileInfo> items;
     for (const QModelIndex &index : view_->selectionModel()->selectedRows()) {
-        if (index.parent() == view_->rootIndex() && index.data(QFileSystemModel::FileNameRole).toString() != QStringLiteral(".."))
+        if (index.parent() == view_->rootIndex() && (index.flags() & Qt::ItemIsSelectable))
             items.append(filteredModel_->fileInfo(index));
     }
     return items;
@@ -1073,30 +1077,52 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
             }
             return;
         }
-        if (!listing.network) {
+        if (!listing.network && listing.error.isEmpty()) {
             loadLocalDirectory(listing.path, cursorName, historyDestination, request);
             return;
         }
-
-        networkModel_->removeRows(0, networkModel_->rowCount());
-        const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
-        const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
-        const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item, const QString &size) {
-            auto *entry = new QStandardItem(icon, name);
-            entry->setData(name, QFileSystemModel::FileNameRole);
-            entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
-            entry->setData(QVariant::fromValue(item), FileInfoRole);
-            networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
-        };
-        if (hasParent(listing.path))
-            add({}, QStringLiteral(".."), {}, {});
-        for (const QFileInfo &item : listing.items) {
-            const bool dir = item.isDir();
-            add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()));
-        }
-        applyDirectory(listing.path, cursorName, historyDestination, networkModel_, {});
+        applySnapshotDirectory(listing, cursorName, historyDestination);
     });
     return true;
+}
+
+void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const QString &cursorName,
+                                   qsizetype historyDestination)
+{
+    networkModel_->removeRows(0, networkModel_->rowCount());
+    const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
+    const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
+    const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item, const QString &size) {
+        auto *entry = new QStandardItem(icon, name);
+        entry->setData(name, QFileSystemModel::FileNameRole);
+        entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
+        entry->setData(QVariant::fromValue(item), FileInfoRole);
+        networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
+    };
+    if (hasParent(listing.path))
+        add({}, QStringLiteral(".."), {}, {});
+    if (!listing.error.isEmpty()) {
+        auto *entry = new QStandardItem(style()->standardIcon(QStyle::SP_MessageBoxWarning), QStringLiteral("<read failed>"));
+        entry->setData(listing.error, ReadFailureRole);
+        entry->setToolTip(QStringLiteral("%1\nPress Enter or Ctrl+R to retry.").arg(listing.error));
+        networkModel_->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
+    }
+    for (const QFileInfo &item : listing.items) {
+        const bool dir = item.isDir();
+        add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()));
+    }
+    applyDirectory(listing.path, cursorName, historyDestination, networkModel_, {});
+    if (!listing.error.isEmpty() && userSettings().value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool()) {
+        QMessageBox warning(QMessageBox::Warning, QStringLiteral("Cannot read folder"),
+                            QStringLiteral("Cannot read folder:\n%1\n%2").arg(QDir::toNativeSeparators(listing.path), listing.error),
+                            QMessageBox::Ok, this);
+        warning.setTextFormat(Qt::PlainText);
+        auto *suppress = new QCheckBox(QStringLiteral("Do not show this warning again"));
+        warning.setCheckBox(suppress);
+        warning.exec();
+        if (suppress->isChecked())
+            userSettings().setValue(QStringLiteral("navigation/showFolderReadWarnings"), false);
+    }
 }
 
 void FilePanel::loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
@@ -1113,12 +1139,19 @@ void FilePanel::loadLocalDirectory(const QString &directory, const QString &curs
             model->deleteLater();
             return;
         }
-        applyDirectory(directory, cursorName, historyDestination, model, model->index(path));
+        const QModelIndex root = model->index(path);
+        if (!root.isValid() || (hasParent(directory) && model->rowCount(root) == 0)) {
+            model->deleteLater();
+            applySnapshotDirectory({directory, {}, false, QStringLiteral("Folder contents could not be read.")},
+                                   cursorName, historyDestination);
+            return;
+        }
+        applyDirectory(directory, cursorName, historyDestination, model, root);
     });
     if (!model->setRootPath(directory).isValid()) {
         model->deleteLater();
-        cancelDirectoryLoad();
-        QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Cannot open folder:\n%1").arg(directory));
+        applySnapshotDirectory({directory, {}, false, QStringLiteral("Folder contents could not be read.")},
+                               cursorName, historyDestination);
     }
 }
 
@@ -1375,6 +1408,10 @@ void FilePanel::revealFile(const QFileInfo &file)
 
 void FilePanel::openItem(const QModelIndex &index)
 {
+    if (index.siblingAtColumn(0).data(ReadFailureRole).isValid()) {
+        refresh();
+        return;
+    }
     if (inArchive()) {
         const auto row = index.siblingAtColumn(0);
         const QString name = row.data(QFileSystemModel::FileNameRole).toString();

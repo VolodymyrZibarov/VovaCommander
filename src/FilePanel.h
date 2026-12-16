@@ -95,6 +95,7 @@ private:
     void finishDirectoryLoad();
     void loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
                             quint64 request);
+    void applySnapshotDirectory(const DirectorySnapshot &listing, const QString &cursorName, qsizetype historyDestination);
     bool openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination);
     void applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
                         QAbstractItemModel *source, const QModelIndex &root);

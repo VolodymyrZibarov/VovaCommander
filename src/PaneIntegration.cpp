@@ -157,7 +157,7 @@ private:
 
     QList<QFileInfo> itemsAt(const QModelIndex &index) const
     {
-        if (!index.isValid() || index.data(QFileSystemModel::FileNameRole) == QStringLiteral(".."))
+        if (!index.isValid() || !(index.flags() & Qt::ItemIsSelectable))
             return {};
         if (view_->selectionModel()->isSelected(index))
             return panel_->markedItems();

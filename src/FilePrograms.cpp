@@ -2,6 +2,7 @@
 #include "UserSettings.h"
 
 #include <QDesktopServices>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -98,6 +99,9 @@ void FilePrograms::configure(QWidget *parent)
     const auto *editor = addProgram(QStringLiteral("Editor (F4)"), settingsKey(Mode::Edit), QStringLiteral("Default text application"));
     const auto *terminal = addProgram(QStringLiteral("Terminal (F9)"), QStringLiteral("programs/terminal"),
                                       QStringLiteral("Detect the terminal automatically"));
+    auto *readWarnings = new QCheckBox(QStringLiteral("Show folder read warnings"), &dialog);
+    readWarnings->setChecked(settings.value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool());
+    form->addRow(readWarnings);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
     dialog.resize(560, dialog.sizeHint().height());
@@ -109,6 +113,7 @@ void FilePrograms::configure(QWidget *parent)
     settings.setValue(settingsKey(Mode::View), QDir::fromNativeSeparators(viewer->text().trimmed()));
     settings.setValue(settingsKey(Mode::Edit), QDir::fromNativeSeparators(editor->text().trimmed()));
     settings.setValue(QStringLiteral("programs/terminal"), QDir::fromNativeSeparators(terminal->text().trimmed()));
+    settings.setValue(QStringLiteral("navigation/showFolderReadWarnings"), readWarnings->isChecked());
     settings.sync();
     if (settings.status() != QSettings::NoError)
         QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save the file programs."));

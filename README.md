@@ -4,9 +4,9 @@
 
 Under **Assets**, choose `VovaCommander-<version>-windows-x64.zip`. Extract the entire ZIP to a folder and run `VovaCommander.exe`. Keep the DLLs and plugins together. Starting with 0.3.2, ZIP browsing is built into the application. The builds are unsigned and Windows may show a SmartScreen warning.
 
-To verify a download, run `Get-FileHash .\VovaCommander-0.3.4-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
+To verify a download, run `Get-FileHash .\VovaCommander-0.3.5-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
 
-VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.4 targets Windows x64 and can also be built locally on Linux.
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.5 targets Windows x64 and can also be built locally on Linux.
 
 ### ZIP archives
 
@@ -49,6 +49,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Browse independent directories with drive buttons and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up. On Linux, Enter or double-click runs an extensionless file directly if you have execute permission. The program starts in the active folder. Without execute permission, the file opens with its default application.
 - The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.
+- If a folder cannot be read, its pane displays `..` when a parent exists and `<read failed>`. Press Enter on the failure row or Ctrl+R to retry. Suppressed warnings can be re-enabled in **Options → Settings**.
 - Open the pinned `..` row to go up. Alt plus a character opens a search field between the file list and the pane totals. The list stays in place as the cursor jumps to the first name starting with what you type, ignoring case. Keep typing with or without Alt, use Up and Down to move between matches, or press Enter to open the highlighted match. Hidden and system entries are included.
 - The Type column shows file extensions. Each pane starts sorted by extension and remembers its file sort until the app closes. Folders stay alphabetical.
 - Copy or move files and folders to the opposite pane. After one second, copies and moves offer Cancel on every drive. Completed moves stay in the destination. Unfinished files stay in the source. Copies and moves that require copying show the current file, overall progress, completed file and byte totals, and speed in MB/s. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
@@ -132,11 +133,11 @@ ctest --test-dir build --output-on-failure
 
 ## Publishing a Windows release
 
-Update the version in CMake and the documentation, build, test and push the commit. From that commit, push an annotated tag matching the CMake version. For example, for version 0.3.4 run `git tag -a v0.3.4 -m "VovaCommander 0.3.4"` and `git push origin v0.3.4`.
+Update the version in CMake and the documentation, build, test and push the commit. From that commit, push an annotated tag matching the CMake version. For example, for version 0.3.5 run `git tag -a v0.3.5 -m "VovaCommander 0.3.5"` and `git push origin v0.3.5`.
 
-The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.3.4` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
+The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.3.5` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
 
-To check packaging locally after building with `VOVACOMMANDER_TESTS=ON`, run `python scripts/package.py v0.3.4` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
+To check packaging locally after building with `VOVACOMMANDER_TESTS=ON`, run `python scripts/package.py v0.3.5` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
 
 ## Development
 

@@ -16,11 +16,13 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <QDialog>
+#include <QCheckBox>
 #include <QInputDialog>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
+#include <QProcess>
 #include <QPlainTextEdit>
 #include <QTemporaryFile>
 #include <filesystem>
@@ -110,6 +112,131 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
     }
+
+#ifdef Q_OS_WIN
+    void unreadableDirectory()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString denied = temp.filePath("Restricted folder");
+        QVERIFY(QDir().mkdir(denied));
+        QFile child(QDir(denied).filePath("inside.txt"));
+        QVERIFY(child.open(QIODevice::WriteOnly));
+        child.close();
+        QProcess who;
+        who.start(QStringLiteral("whoami.exe"), QStringList{});
+        QVERIFY(who.waitForFinished());
+        QCOMPARE(who.exitCode(), 0);
+        const QString account = QString::fromLocal8Bit(who.readAllStandardOutput()).trimmed();
+        QVERIFY(!account.isEmpty());
+        const QString native = QDir::toNativeSeparators(denied);
+        const auto restoreAccess = qScopeGuard([&] {
+            QProcess::execute(QStringLiteral("icacls.exe"), {native, "/remove:d", account});
+        });
+        QCOMPARE(QProcess::execute(QStringLiteral("icacls.exe"), {native, "/deny", account + ":(RD)"}), 0);
+        std::error_code error;
+        std::filesystem::directory_iterator probe(QFileInfo(denied).filesystemAbsoluteFilePath(), error);
+        QVERIFY(error);
+
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        userSettings().setValue("navigation/showFolderReadWarnings", true);
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        panel->focusCreatedFolder(temp.path(), "Restricted folder");
+        QTRY_COMPARE(panel->currentItem().fileName(), QString("Restricted folder"));
+        bool warned = false;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *warning = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!warning)
+                return;
+            poll.stop();
+            const auto close = qScopeGuard([warning] { warning->accept(); });
+            QVERIFY(warning->text().contains("Restricted folder"));
+            QVERIFY(warning->checkBox());
+            capture(&window, "read-failed");
+            capture(warning, "read-warning");
+            warning->checkBox()->setChecked(true);
+            warned = true;
+        });
+        poll.start(15);
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_VERIFY(warned);
+        QTRY_COMPARE(panel->directory(), denied);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        const auto parent = view->model()->index(0, 0, view->rootIndex());
+        const auto failure = view->model()->index(1, 0, view->rootIndex());
+        QCOMPARE(parent.data().toString(), QString(".."));
+        QCOMPARE(failure.data().toString(), QString("<read failed>"));
+        QVERIFY(!(failure.flags() & Qt::ItemIsSelectable));
+        QVERIFY(!failure.data(Qt::ToolTipRole).toString().isEmpty());
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        QVERIFY(!userSettings().value("navigation/showFolderReadWarnings").toBool());
+        QTRY_VERIFY(window.isActiveWindow());
+        QTest::keyClick(view, Qt::Key_End);
+        QVERIFY(panel->selectedItems().isEmpty());
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(panel->markedItems().isEmpty());
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(view->currentIndex().row(), 1);
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(view->currentIndex().row(), 0);
+        QVERIFY(!QApplication::activeModalWidget());
+        QTest::keyClick(view, Qt::Key_Home);
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        QTRY_COMPARE(panel->currentItem().fileName(), QString("Restricted folder"));
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), denied);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        QVERIFY(!QApplication::activeModalWidget());
+        window.resize(880, 540);
+        capture(&window, "read-failed-small");
+
+        QCOMPARE(QProcess::execute(QStringLiteral("icacls.exe"), {native, "/remove:d", account}), 0);
+        QTest::keyClick(view, Qt::Key_R, Qt::ControlModifier);
+        QTRY_COMPARE(view->model()->index(1, 0, view->rootIndex()).data().toString(), QString("inside.txt"));
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/1    Folders 0/0    Bytes 0/0");
+        capture(&window, "read-recovered-small");
+        QAction *settings = nullptr;
+        for (auto *action : window.findChildren<QAction *>()) {
+            if (action->text() == "Settings") {
+                settings = action;
+                break;
+            }
+        }
+        QVERIFY(settings && settings->text() == "Settings");
+        bool reenabled = false;
+        QTimer settingsPoll;
+        connect(&settingsPoll, &QTimer::timeout, &settingsPoll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            settingsPoll.stop();
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto *check = dialog->findChild<QCheckBox *>();
+            QVERIFY(check && check->text() == "Show folder read warnings");
+            QVERIFY(!check->isChecked());
+            capture(dialog, "read-warning-settings");
+            check->setChecked(true);
+            reenabled = true;
+        });
+        settingsPoll.start(15);
+        settings->trigger();
+        QVERIFY(reenabled);
+        QVERIFY(userSettings().value("navigation/showFolderReadWarnings").toBool());
+        userSettings().remove("navigation/showFolderReadWarnings");
+    }
+#endif
 
     void activePaneLayout()
     {
