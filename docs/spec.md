@@ -2,6 +2,12 @@
 
 ## Windows v0.3.1
 
+### Distribution
+
+GitHub Releases provide an unsigned portable Windows x64 ZIP. Extract the entire archive and run VovaCommander.exe. The release includes Qt plugins, Microsoft runtime DLLs, ZipReader.exe and license notices. Optional graphics fallback libraries and a local copy of Windows ICU are excluded. Matching Qt source archives and SHA-256 checksums are separate release assets.
+
+The release workflow builds a version tag with MSVC and Qt 6.10.3. Publication requires passing CTest, a matching CMake version, verified Qt sources, a successful launch and shutdown from the extracted ZIP with a system-only PATH, and a successful ZipReader listing. A separate job checks hashes and the tag commit before creating the release.
+
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
 ### ZIP archives on Windows
@@ -139,3 +145,5 @@ Drive label verification on Windows 11 covered both drive menus, mnemonic activa
 Alt+F7 verification covered single-pass file counts, text progress totals, duplicate filenames in separate directories, Files to listbox, mixed-folder F5 copy, Backspace, Escape and Enter selection. Inspected default and resized results, Commands and Options captures under build/.
 
 In-pane ZIP verification covered opening a mixed-method archive, navigating into a subfolder and back, extracting a single member, F5 copying a folder, disabled write actions and restarting in the containing directory. Inspected default and resized pane captures. The packaged Windows app launched and all Qt tests passed. External clipboard consumers and launching the configured viewer from an archive were not exercised.
+
+Local Windows release verification (2026-12-16) passed with MSVC x64 and Qt 6.10.3. CTest and actionlint passed. Packaging rejected a mismatched version, verified the three Qt archives and passed the extracted application and ZIP reader checks. A clean Windows machine was not tested.

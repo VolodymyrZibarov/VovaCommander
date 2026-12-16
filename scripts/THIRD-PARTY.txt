@@ -1,0 +1,21 @@
+VovaCommander is distributed under the MIT license in LICENSE.
+
+This application uses unmodified, dynamically linked Qt 6.10.3 libraries
+and plugins from qtbase, qtsvg and qtimageformats under the GNU Lesser
+General Public License version 3 (LGPLv3).
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+See notices/qtbase/LICENSES/LGPL-3.0-only.txt and GPL-3.0-only.txt in
+the same directory. The notices directories also include license texts
+and third-party attributions from the Qt source modules.
+
+The corresponding source archives for all three modules are available
+alongside this ZIP on the same VovaCommander release page at
+https://github.com/VolodymyrZibarov/VovaCommander/releases
+
+You may replace the Qt DLLs and plugins with interface-compatible modified
+builds in the same locations and reverse engineer the application to debug
+such modifications. No signing or installation key is required.
+
+Microsoft Visual C++ runtime files are copyright Microsoft Corporation
+and are distributed under Microsoft's Visual Studio redistribution terms.
