@@ -64,6 +64,8 @@ jobs:
         env:
           # Fit the 910 x 580 restoration test on a small runner desktop.
           QT_SCALE_FACTOR: '0.8'
+          # Process focus changes between closing Find files and sending Alt+F7 again.
+          QTEST_KEYEVENT_DELAY: '25'
         run: |
           # Qt's Windows GUI test process can leave CTest's stdout empty.
           # Request a Qt Test file from the same run, including on older tags.
