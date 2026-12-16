@@ -2,13 +2,13 @@
 
 **[Download for Windows x64](https://github.com/VolodymyrZibarov/VovaCommander/releases/latest)**
 
-Under **Assets**, choose `VovaCommander-<version>-windows-x64.zip`. Extract the entire ZIP to a folder and run `VovaCommander.exe`. Keep the DLLs, plugins and `ZipReader.exe` together. ZIP browsing requires .NET Framework 4.8. The builds are unsigned and Windows may show a SmartScreen warning.
+Under **Assets**, choose `VovaCommander-<version>-windows-x64.zip`. Extract the entire ZIP to a folder and run `VovaCommander.exe`. Keep the DLLs and plugins together. Starting with 0.3.2, ZIP browsing is built into the application. The builds are unsigned and Windows may show a SmartScreen warning.
 
-To verify a download, run `Get-FileHash .\VovaCommander-0.3.1-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
+To verify a download, run `Get-FileHash .\VovaCommander-0.3.2-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
 
-VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.1 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.2 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
 
-### ZIP archives on Windows
+### ZIP archives
 
 Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
@@ -78,7 +78,7 @@ Use **Options → Settings** to choose programs for F3, F4, and F9. Empty viewer
 
 ## Build on Windows
 
-The ZIP reader builds with the Windows .NET Framework 4.x compiler (Framework64/v4.0.30319) and uses the system System.IO.Compression assemblies. Keep ZipReader.exe beside VovaCommander.exe on machines with .NET Framework 4.8.
+CMake downloads and verifies the [miniz 3.1.2 release](https://github.com/richgel999/miniz/releases/tag/3.1.2) on first configuration. For an offline build, extract the release ZIP and pass `-DFETCHCONTENT_SOURCE_DIR_MINIZ=<absolute path to the folder containing miniz.c>`. The MIT-licensed reader links statically into the app and tests. No separate ZIP utility or .NET runtime is required.
 
 Install Qt 6.10.3 for MSVC 2022 64-bit, the Visual Studio **Desktop development with C++** workload with an x64 MSVC toolset, CMake 3.22 or newer, and Ninja. Run these commands from an **x64 Native Tools Command Prompt**. Change the Qt path if your kit is installed elsewhere. [Qt command-line build guide](https://doc.qt.io/qt-6.10/cmake-build-on-cmdline.html)
 
@@ -106,11 +106,11 @@ ctest --test-dir build --output-on-failure
 
 ## Publishing a Windows release
 
-Update the version in CMake and the documentation, build, test and push the commit. From that commit, push an annotated tag matching the CMake version. For example, for the next patch release run `git tag -a v0.3.2 -m "VovaCommander 0.3.2"` and `git push origin v0.3.2`.
+Update the version in CMake and the documentation, build, test and push the commit. From that commit, push an annotated tag matching the CMake version. For example, for version 0.3.2 run `git tag -a v0.3.2 -m "VovaCommander 0.3.2"` and `git push origin v0.3.2`.
 
-The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.3.1` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
+The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.3.2` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
 
-To check packaging locally after the Release build, run `python scripts/package.py v0.3.1` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
+To check packaging locally after building with `VOVACOMMANDER_TESTS=ON`, run `python scripts/package.py v0.3.2` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
 
 ## Development
 

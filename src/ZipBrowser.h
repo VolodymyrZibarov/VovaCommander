@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ZipReader.h"
 #include <QFileInfo>
 #include <QSet>
 #include <memory>
@@ -28,15 +29,8 @@ public:
     std::shared_ptr<QTemporaryDir> extract(QWidget *owner, QList<QFileInfo> &items) const;
 
 private:
-    struct Member {
-        QString path;
-        QByteArray record;
-        bool directory;
-        qint64 size;
-    };
-
     int skipped_ = 0;
     QString archive_;
     QString prefix_;
-    QList<Member> members_;
+    QList<ZipMember> members_;
 };

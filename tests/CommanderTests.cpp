@@ -281,6 +281,8 @@ private slots:
         QCOMPARE(selected, system + u'/');
     }
 
+#endif
+
     void selectiveZip()
     {
         // Deflated text, an unsupported bzip2 member and a traversal path.
@@ -366,7 +368,59 @@ private slots:
         }));
         userSettings().clear();
     }
-#endif
+
+    void nativeZip()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile zip(temp.filePath(QStringLiteral("тест.zip")));
+        const auto data = QByteArray::fromBase64(
+            "UEsDBBQAAAAAAIm+kF0AAAAAAAAAAAAAAAAGAAAAZW1wdHkvUEsDBBQAAAgAAIm+kF0L+UNWBgAAAAYAAAAJAAAAY2Fm"
+            "w6kudHh0c3RvcmVkUEsDBBQAAAAAAIm+kF0AAAAAAAAAAAAAAAAEAAAAemVyb1BLAQIUABQAAAAAAIm+kF0AAAAAAAAA"
+            "AAAAAAAGAAAAAAAAAAAAEAD9QQAAAABlbXB0eS9QSwECFAAUAAAIAACJvpBdC/lDVgYAAAAGAAAACQAAAAAAAAAAAAAA"
+            "gAEkAAAAY2Fmw6kudHh0UEsBAhQAFAAAAAAAib6QXQAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAIABUQAAAHplcm9QSwUG"
+            "AAAAAAMAAwCdAAAAcwAAAAAA");
+        QVERIFY(zip.open(QIODevice::WriteOnly));
+        QCOMPARE(zip.write(data), data.size());
+        zip.close();
+        auto browser = ZipBrowser::open(nullptr, zip.fileName());
+        QVERIFY(browser);
+        QCOMPARE(browser->children().size(), 3);
+        QList<QFileInfo> files{QFileInfo("empty"), QFileInfo(QStringLiteral("café.txt")), QFileInfo("zero")};
+        auto extracted = browser->extract(nullptr, files);
+        QVERIFY(extracted);
+        QCOMPARE(files.size(), 3);
+        QDir root(extracted->filePath("tree"));
+        QVERIFY(QFileInfo(root.filePath("empty")).isDir());
+        QVERIFY(root.exists("zero"));
+        QCOMPARE(QFileInfo(root.filePath("zero")).size(), 0);
+        QFile stored(root.filePath(QStringLiteral("café.txt")));
+        QVERIFY(stored.open(QIODevice::ReadOnly));
+        QCOMPARE(stored.readAll(), QByteArray("stored"));
+
+        std::atomic_bool cancel{false};
+        QList<ZipMember> entries;
+        QVERIFY(listZip(zip.fileName(), entries, cancel).isEmpty());
+        QCOMPARE(entries.size(), 3);
+        const auto original = entries.at(1);
+        cancel = true;
+        QVERIFY(!extractZip(zip.fileName(), {original}, temp.path(), cancel).isEmpty());
+        cancel = false;
+        auto changed = original;
+        changed.crc ^= 1;
+        QVERIFY(!extractZip(zip.fileName(), {changed}, temp.path(), cancel).isEmpty());
+        QVERIFY(!QFileInfo::exists(temp.filePath("1")));
+        QVERIFY(zip.open(QIODevice::ReadWrite));
+        QVERIFY(zip.seek(data.indexOf("stored")));
+        QCOMPARE(zip.write("broken"), 6);
+        zip.close();
+        QVERIFY(!extractZip(zip.fileName(), {original}, temp.path(), cancel).isEmpty());
+        QVERIFY(zip.open(QIODevice::WriteOnly));
+        QCOMPARE(zip.write("truncated"), 9);
+        zip.close();
+        entries.clear();
+        QVERIFY(!listZip(zip.fileName(), entries, cancel).isEmpty());
+    }
 
     void archivePaths()
     {

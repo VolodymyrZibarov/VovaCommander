@@ -1,16 +1,18 @@
 # VovaCommander product specification
 
-## Windows v0.3.1
+## Windows v0.3.2
 
 ### Distribution
 
-GitHub Releases provide an unsigned portable Windows x64 ZIP. Extract the entire archive and run VovaCommander.exe. The release includes Qt plugins, Microsoft runtime DLLs, ZipReader.exe and license notices. Optional graphics fallback libraries and a local copy of Windows ICU are excluded. Matching Qt source archives and SHA-256 checksums are separate release assets.
+GitHub Releases provide an unsigned portable Windows x64 ZIP. Extract the entire archive and run VovaCommander.exe. The release includes Qt plugins, Microsoft runtime DLLs and license notices. Optional graphics fallback libraries and a local copy of Windows ICU are excluded. Matching Qt source archives and SHA-256 checksums are separate release assets.
 
-The release workflow builds a version tag with MSVC and Qt 6.10.3. Publication requires passing CTest, a matching CMake version, verified Qt sources, a successful launch and shutdown from the extracted ZIP with a system-only PATH, and a successful ZipReader listing. A separate job checks hashes and the tag commit before creating the release.
+The release workflow builds a version tag with MSVC and Qt 6.10.3. Publication requires passing CTest, a matching CMake version, verified Qt sources, a successful launch and shutdown from the extracted ZIP with a system-only PATH, and native ZIP tests against the packaged runtime. A separate job checks hashes and the tag commit before creating the release.
 
 VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
-### ZIP archives on Windows
+### ZIP archives
+
+The same C++ reader and pane navigation are enabled on all platforms. Qt provides seekable file I/O, temporary storage and background execution. Statically linked miniz 3.1.2 reads the central directory and streams stored and deflated files. Extraction rechecks each selected entry by index, name, size and CRC before writing to a numeric staging file. A failed or canceled extraction discards the staging directory. Linux build and desktop validation remain pending.
 
 Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
@@ -42,7 +44,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows name, size, extension in the Type column, and modification time. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format, such as `2026-12-16 14:42:12`. The Type cell is blank for folders and extensionless names. Rows support multiple selection.
 - Each pane starts with files sorted by extension and keeps its chosen order for the session. Ctrl+F3 sorts files by name, Ctrl+F4 by extension, Ctrl+F5 by modification time, and Ctrl+F6 by size. Press the same shortcut again to reverse the file order. Folders stay alphabetically ordered above the files.
-- Enter or double-click opens a folder, browses a ZIP on Windows or launches another file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
+- Enter or double-click opens a folder, browses a ZIP or launches another file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
 - The file list stays blank during navigation and appears as a complete listing. Folder loads that take a second show a cancelable progress dialog on local and network drives. Cancel returns to the previous listing.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.
@@ -149,3 +151,5 @@ In-pane ZIP verification covered opening a mixed-method archive, navigating into
 Local Windows release verification (2026-12-16) passed with MSVC x64 and Qt 6.10.3. CTest and actionlint passed. Packaging rejected a mismatched version, verified the three Qt archives and passed the extracted application and ZIP reader checks. A clean Windows machine was not tested.
 
 [Windows release run 49911389739](https://github.com/VolodymyrZibarov/VovaCommander/actions/runs/49911389739) built and published [v0.3.1](https://github.com/VolodymyrZibarov/VovaCommander/releases/tag/v0.3.1) from the existing tag. The hosted search test passed after allowing 25 ms between simulated key events. Only the test process uses the 0.8 scale factor and key delay. The downloaded Windows ZIP matched the published SHA-256 checksum, launched and closed with a system-only PATH, and passed the ZipReader listing check.
+
+Windows 0.3.2 verification used MSVC x64 and Qt 6.10.3. CTest passed with native ZIP browsing and F5 extraction. Tests covered UTF-8 paths, empty files and folders, stored and deflated content, unsafe paths, changed metadata, cancellation, corrupt data and a truncated directory. The portable ZIP passed checksum, startup and isolated ZIP tests with only VovaCommander.exe and the runtime files shipped. The miniz license is in notices/miniz.txt.

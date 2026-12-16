@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -65,8 +66,15 @@ def smoke_test(archive):
                 }
             } finally { if (!$app.HasExited) { $app.Kill() } }
         """], cwd=folder, env=env, check=True)
-        subprocess.run([Path(folder) / "ZipReader.exe", archive.resolve()], cwd=folder,
-                       env=env, stdout=subprocess.DEVNULL, check=True, timeout=30)
+        # Run the native reader tests against the packaged Qt runtime. Add
+        # the test executable and Qt Test only to this disposable copy.
+        kit = re.search(r"^Qt6Test_DIR:PATH=(.+)$", Path("build/CMakeCache.txt").read_text(), re.M)
+        if not kit or not Path("build/CommanderTests.exe").is_file():
+            sys.exit("Build with VOVACOMMANDER_TESTS=ON before packaging")
+        shutil.copy2(Path(kit[1]).parents[2] / "bin/Qt6Test.dll", folder)
+        runner = shutil.copy2("build/CommanderTests.exe", folder)
+        subprocess.run([runner, "nativeZip", "selectiveZip", "-o", "results.txt,txt"],
+                       cwd=folder, env=env, check=True, timeout=60)
 
 
 def main(tag):
@@ -74,7 +82,7 @@ def main(tag):
     version = re.search(r"^CMAKE_PROJECT_VERSION:STATIC=(\S+)$", cache, re.M)
     if not version or tag != "v" + version[1] or "CMAKE_BUILD_TYPE:STRING=Release" not in cache:
         sys.exit("Expected a Release build matching the requested version tag")
-    for name in ("VovaCommander.exe", "ZipReader.exe", "LICENSE", "qt.conf", "Qt6Core.dll",
+    for name in ("VovaCommander.exe", "notices/miniz.txt", "LICENSE", "qt.conf", "Qt6Core.dll",
                  "Qt6Gui.dll", "Qt6Widgets.dll", "plugins/platforms/qwindows.dll",
                  "msvcp140.dll", "vcruntime140.dll"):
         if not (INSTALL / name).is_file():

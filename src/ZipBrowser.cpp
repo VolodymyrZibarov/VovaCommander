@@ -1,12 +1,12 @@
 #include "ZipBrowser.h"
 
 #include "FileNames.h"
-#include <QApplication>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QDir>
 #include <QFile>
 #include <QEventLoop>
 #include <QMessageBox>
-#include <QProcess>
 #include <QProgressDialog>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -23,49 +23,38 @@ bool safeArchivePath(const QString &path)
 
 namespace {
 
-bool readZip(QWidget *owner, const QStringList &arguments, const QByteArray &selection, QByteArray &output)
+template<typename Work>
+bool runZip(QWidget *owner, const QString &message, Work work)
 {
-    QProcess process;
-    QProgressDialog progress(selection.isEmpty() ? QStringLiteral("Reading archive directory...")
-                                                 : QStringLiteral("Extracting selected files..."),
-                             QStringLiteral("Cancel"), 0, 0, owner);
-    progress.setMinimumDuration(1000);
+    QProgressDialog progress(message, QStringLiteral("Cancel"), 0, 0, owner);
     progress.setWindowModality(Qt::WindowModal);
     QEventLoop loop;
-    QObject::connect(&progress, &QProgressDialog::canceled, &process, &QProcess::kill);
-    QObject::connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&process, &QProcess::errorOccurred, &loop, [&](auto error) {
-        if (error == QProcess::FailedToStart)
-            loop.quit();
-    });
-    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/ZipReader.exe"), arguments);
-    if (process.state() != QProcess::NotRunning) {
-        process.write(selection);
-        process.closeWriteChannel();
-        // Keep the pane stable while the reader starts. A fast listing never
-        // takes focus away from the file list.
-        QTimer delay;
-        delay.setSingleShot(true);
-        QObject::connect(&delay, &QTimer::timeout, &loop, &QEventLoop::quit);
-        delay.start(1000);
-        if (process.state() != QProcess::NotRunning)
-            loop.exec(QEventLoop::ExcludeUserInputEvents);
-        if (process.state() != QProcess::NotRunning) {
-            progress.show();
-            if (process.state() != QProcess::NotRunning)
-                loop.exec();
-        }
+    std::atomic_bool canceled{false};
+    QFutureWatcher<QString> watcher;
+    QObject::connect(&progress, &QProgressDialog::canceled, &loop, [&] { canceled = true; });
+    QObject::connect(&watcher, &QFutureWatcher<QString>::finished, &loop, &QEventLoop::quit);
+    watcher.setFuture(QtConcurrent::run([&] { return work(canceled); }));
+
+    // A quick operation should leave keyboard focus in the pane.
+    QTimer delay;
+    delay.setSingleShot(true);
+    QObject::connect(&delay, &QTimer::timeout, &loop, &QEventLoop::quit);
+    delay.start(1000);
+    if (!watcher.isFinished())
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    if (!watcher.isFinished()) {
+        progress.show();
+        if (!watcher.isFinished())
+            loop.exec();
     }
-    const bool canceled = progress.wasCanceled();
+    watcher.waitForFinished();
     progress.hide();
     if (canceled)
         return false;
-    if (process.error() == QProcess::FailedToStart || process.exitStatus() != QProcess::NormalExit || process.exitCode()) {
-        const auto error = QString::fromUtf8(process.readAllStandardError()).trimmed();
-        QMessageBox::warning(owner, QStringLiteral("Browse ZIP"), error.isEmpty() ? process.errorString() : error);
+    if (const auto error = watcher.result(); !error.isEmpty()) {
+        QMessageBox::warning(owner, QStringLiteral("Browse ZIP"), error);
         return false;
     }
-    output = process.readAllStandardOutput();
     return true;
 }
 
@@ -73,32 +62,15 @@ bool readZip(QWidget *owner, const QStringList &arguments, const QByteArray &sel
 
 std::unique_ptr<ZipBrowser> ZipBrowser::open(QWidget *owner, const QString &path)
 {
-    QByteArray listing;
-    if (!readZip(owner, {path}, {}, listing))
-        return {};
     auto archive = std::make_unique<ZipBrowser>();
     archive->archive_ = path;
-    int skipped = 0;
-    for (const auto &line : listing.split('\n')) {
-        const auto record = line.trimmed();
-        if (record.isEmpty())
-            continue;
-        const auto fields = record.split('\t');
-        if (fields.size() != 3 || fields[0] != QByteArray::number(fields[0].toInt())) {
-            ++skipped;
-            continue;
-        }
-        QString memberPath = QString::fromUtf8(QByteArray::fromBase64(fields[2]));
-        const bool folder = memberPath.endsWith(u'/');
-        if (folder)
-            memberPath.chop(1);
-        if (!safeArchivePath(memberPath)) {
-            ++skipped;
-            continue;
-        }
-        archive->members_.append({memberPath, record, folder, fields[1].toLongLong()});
-    }
-    archive->skipped_ = skipped;
+    if (!runZip(owner, QStringLiteral("Reading archive directory..."), [&](const auto &cancel) {
+            return listZip(path, archive->members_, cancel);
+        }))
+        return {};
+    archive->skipped_ = archive->members_.removeIf([](const ZipMember &member) {
+        return !safeArchivePath(member.path);
+    });
     return archive;
 }
 
@@ -140,30 +112,29 @@ std::shared_ptr<QTemporaryDir> ZipBrowser::extract(QWidget *owner, QList<QFileIn
         return {};
     }
     QDir treeRoot(root.filePath("tree"));
-    QByteArray request;
-    QList<Member> files;
-    for (auto member : members_) {
+    QList<ZipMember> files;
+    for (const auto &member : members_) {
         if (!member.path.startsWith(prefix_))
             continue;
-        member.path.remove(0, prefix_.size());
-        if (!selected.contains(member.path.section(u'/', 0, 0)))
+        const QString relative = member.path.mid(prefix_.size());
+        if (!selected.contains(relative.section(u'/', 0, 0)))
             continue;
-        const auto parent = member.directory ? member.path : member.path.left(qMax<qsizetype>(0, member.path.lastIndexOf(u'/')));
-        if (!parent.isEmpty() && !treeRoot.mkpath(parent)) {
+        const QString parent = member.directory ? relative : QFileInfo(relative).path();
+        if (!treeRoot.mkpath(parent)) {
             QMessageBox::warning(owner, QStringLiteral("Extract"), QStringLiteral("Cannot create %1").arg(parent));
             return {};
         }
-        if (!member.directory) {
+        if (!member.directory)
             files.append(member);
-            request += member.record + '\n';
-        }
     }
-    QByteArray output;
-    if (!request.isEmpty() && !readZip(owner, {archive_, root.filePath("files")}, request, output))
+    const auto storage = root.filePath("files");
+    if (!files.isEmpty() && !runZip(owner, QStringLiteral("Extracting selected files..."), [&](const auto &cancel) {
+            return extractZip(archive_, files, storage, cancel);
+        }))
         return {};
     for (const auto &file : files) {
-        const QString index = QString::fromLatin1(file.record.split('\t').first());
-        if (!QFile::rename(root.filePath("files/" + index), treeRoot.filePath(file.path))) {
+        const auto relative = file.path.mid(prefix_.size());
+        if (!QFile::rename(QDir(storage).filePath(QString::number(file.index)), treeRoot.filePath(relative))) {
             QMessageBox::warning(owner, QStringLiteral("Extract"),
                                  QStringLiteral("Duplicate or unusable archive path: %1").arg(file.path));
             return {};

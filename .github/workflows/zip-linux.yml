@@ -1,0 +1,41 @@
+name: Linux ZIP checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/zip-linux.yml
+      - CMakeLists.txt
+      - src/**
+      - tests/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.10.3'
+          arch: linux_gcc_64
+      - name: Install virtual display and window manager
+        run: sudo apt-get install -y ninja-build xvfb xauth openbox libxcb-cursor0
+      - name: Build application and exercise ZIP panes
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOVACOMMANDER_TESTS=ON 2>&1 | tee checks.log
+          cmake --build build --parallel 4 2>&1 | tee -a checks.log
+          xvfb-run -a sh -c 'openbox & exec ./build/CommanderTests nativeZip archivePaths selectiveZip' 2>&1 | tee -a checks.log
+        shell: bash
+      - name: Show errors in the check summary
+        if: failure() && hashFiles('checks.log') != ''
+        run: |
+          tail -40 checks.log | while IFS= read -r line; do
+            echo "::error::${line//%/%25}"
+          done

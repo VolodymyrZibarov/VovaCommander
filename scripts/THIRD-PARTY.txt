@@ -1,5 +1,8 @@
 VovaCommander is distributed under the MIT license in LICENSE.
 
+ZIP browsing uses statically linked miniz 3.1.2. Its copyright notice
+and MIT license are included in notices/miniz.txt.
+
 This application uses unmodified, dynamically linked Qt 6.10.3 libraries
 and plugins from qtbase, qtsvg and qtimageformats under the GNU Lesser
 General Public License version 3 (LGPLv3).

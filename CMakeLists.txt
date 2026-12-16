@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 if(POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
 endif()
-project(VovaCommander VERSION 0.3.1 LANGUAGES CXX)
+project(VovaCommander VERSION 0.3.2 LANGUAGES C CXX)
 
 if(WIN32 AND NOT MSVC)
     message(FATAL_ERROR "Use MSVC to build VovaCommander on Windows.")
@@ -10,6 +10,19 @@ endif()
 
 find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Widgets Concurrent)
 qt_standard_project_setup()
+
+include(FetchContent)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(miniz
+    URL https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip
+    URL_HASH SHA256=f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a
+)
+FetchContent_MakeAvailable(miniz)
+add_library(miniz STATIC "${miniz_SOURCE_DIR}/miniz.c")
+target_include_directories(miniz SYSTEM PUBLIC "${miniz_SOURCE_DIR}")
+target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS)
 
 set(commander_sources
     src/CommandLine.cpp
@@ -50,12 +63,14 @@ set(commander_sources
     src/UserSettings.h
     src/ZipBrowser.cpp
     src/ZipBrowser.h
+    src/ZipReader.cpp
+    src/ZipReader.h
 )
 
 qt_add_executable(VovaCommander WIN32 src/main.cpp ${commander_sources})
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_compile_definitions(VovaCommander PRIVATE VOVACOMMANDER_VERSION="${PROJECT_VERSION}")
-target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent)
+target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent miniz)
 target_precompile_headers(VovaCommander PRIVATE src/Pch.h)
 
 option(VOVACOMMANDER_USE_CCACHE "Use ccache when it is available" ON)
@@ -93,18 +108,6 @@ if(WIN32)
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
     target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr)
-    set(framework "$ENV{WINDIR}/Microsoft.NET/Framework64/v4.0.30319")
-    set(zip_reader "${CMAKE_CURRENT_BINARY_DIR}/ZipReader.exe")
-    file(TO_NATIVE_PATH "${framework}" references)
-    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src/ZipReader.cs" zip_source)
-    add_custom_command(OUTPUT "${zip_reader}"
-        COMMAND "${framework}/csc.exe" /nologo /optimize+ /platform:x64
-            "/reference:${references}\\System.IO.Compression.dll"
-            "/reference:${references}\\System.IO.Compression.FileSystem.dll"
-            /out:ZipReader.exe "${zip_source}"
-        DEPENDS src/ZipReader.cs VERBATIM)
-    add_custom_target(BuildZipReader DEPENDS "${zip_reader}")
-    add_dependencies(VovaCommander BuildZipReader)
     set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
     if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
         set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
@@ -127,8 +130,9 @@ if(WIN32)
         endif()
     ]])
     install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CleanLocalInstall.cmake")
+    install(FILES "${miniz_SOURCE_DIR}/LICENSE" DESTINATION notices RENAME miniz.txt)
     install(TARGETS VovaCommander RUNTIME DESTINATION ".")
-    install(FILES "${zip_reader}" LICENSE ${msvc_runtime_dlls} DESTINATION ".")
+    install(FILES LICENSE ${msvc_runtime_dlls} DESTINATION ".")
     qt_generate_deploy_app_script(
         TARGET VovaCommander
         OUTPUT_SCRIPT deploy_app
@@ -158,10 +162,9 @@ if(VOVACOMMANDER_TESTS)
     set_target_properties(CommanderTests PROPERTIES WIN32_EXECUTABLE FALSE)
     target_compile_features(CommanderTests PRIVATE cxx_std_17)
     target_include_directories(CommanderTests PRIVATE src)
-    target_link_libraries(CommanderTests PRIVATE Qt6::Test Qt6::Widgets Qt6::Concurrent)
+    target_link_libraries(CommanderTests PRIVATE Qt6::Test Qt6::Widgets Qt6::Concurrent miniz)
     target_precompile_headers(CommanderTests PRIVATE src/Pch.h)
     if(WIN32)
-        add_dependencies(CommanderTests BuildZipReader)
         target_compile_options(CommanderTests PRIVATE /utf-8)
         target_link_libraries(CommanderTests PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr)
     endif()

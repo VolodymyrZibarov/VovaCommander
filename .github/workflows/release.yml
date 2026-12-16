@@ -116,5 +116,5 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$COMMIT"
           gh release create "$TAG" --verify-tag --title "VovaCommander $TAG" \
-            --notes "Download **VovaCommander-${TAG#v}-windows-x64.zip**, extract the entire folder and run **VovaCommander.exe**. ZIP browsing requires .NET Framework 4.8. This build is unsigned. The Qt source archives are optional." \
+            --notes "Download **VovaCommander-${TAG#v}-windows-x64.zip**, extract the entire folder and run **VovaCommander.exe**. ZIP browsing is built in. This build is unsigned. The Qt source archives are optional." \
             --generate-notes VovaCommander-*-windows-x64.zip SHA256SUMS.txt *.tar.xz

@@ -1354,7 +1354,6 @@ void FilePanel::openItem(const QModelIndex &index)
         openDirectory(entry.absoluteFilePath());
         return;
     }
-#ifdef Q_OS_WIN
     if (entry.suffix().compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0 && entry.isFile()) {
         auto archive = ZipBrowser::open(this, entry.absoluteFilePath());
         if (archive) {
@@ -1363,7 +1362,6 @@ void FilePanel::openItem(const QModelIndex &index)
         }
         return;
     }
-#endif
     if (isNetworkPath(entry.absoluteFilePath())) {
         startTask<bool>(this, QStringLiteral("Opening network file…"), [entry](const auto &canceled) {
             const QString target = linkTarget(entry);
