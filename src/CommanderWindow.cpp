@@ -2,6 +2,7 @@
 
 #include "CommandLine.h"
 #include "FilePanel.h"
+#include "FilePrograms.h"
 #include "Terminal.h"
 
 #include <QAction>
@@ -11,6 +12,8 @@
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QShortcut>
@@ -107,6 +110,8 @@ CommanderWindow::CommanderWindow()
     };
     renameAction_ = addCommand(tr("Shift+F6 Rename"), Qt::ShiftModifier | Qt::Key_F6,
                                &CommanderWindow::renameItem);
+    viewAction_ = addCommand(tr("F3 View"), Qt::Key_F3, [this] { openSelectedFile(false); });
+    editAction_ = addCommand(tr("F4 Edit"), Qt::Key_F4, [this] { openSelectedFile(true); });
     copyAction_ = addCommand(tr("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
     moveAction_ = addCommand(tr("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
     addCommand(tr("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
@@ -116,6 +121,8 @@ CommanderWindow::CommanderWindow()
             QMessageBox::warning(this, tr("Open terminal"), tr("Could not start a terminal in the active folder."));
     });
     statusBar()->showMessage(tr("Tab switches panes"));
+    auto *options = menuBar()->addMenu(tr("Options"));
+    options->addAction(tr("Configure viewer and editor…"), this, [this] { FilePrograms::configure(this); });
 
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
@@ -162,11 +169,28 @@ void CommanderWindow::setActivePanel(FilePanel *panel)
 
 void CommanderWindow::updateActions()
 {
-    const qsizetype count = activePanel_->selectedItems().size();
+    const QList<QFileInfo> items = activePanel_->selectedItems();
+    const qsizetype count = items.size();
+    const bool singleFile = count == 1 && items.constFirst().isFile();
     renameAction_->setEnabled(count == 1);
+    viewAction_->setEnabled(singleFile);
+    editAction_->setEnabled(singleFile);
     copyAction_->setEnabled(count > 0);
     moveAction_->setEnabled(count > 0);
     trashAction_->setEnabled(count > 0 && QFile::supportsMoveToTrash());
+}
+
+void CommanderWindow::openSelectedFile(bool edit)
+{
+    const QList<QFileInfo> items = activePanel_->selectedItems();
+    if (items.size() != 1 || !QFileInfo(items.constFirst().absoluteFilePath()).isFile())
+        return;
+
+    if (!FilePrograms::open(items.constFirst(), edit ? FilePrograms::Mode::Edit : FilePrograms::Mode::View)) {
+        QMessageBox::warning(this, edit ? tr("Edit file") : tr("View file"),
+                             tr("Could not open “%1”. Check the program in Options.")
+                                 .arg(items.constFirst().fileName()));
+    }
 }
 
 void CommanderWindow::transferFiles(bool move)

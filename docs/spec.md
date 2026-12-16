@@ -18,6 +18,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 | Key | Operation | Behavior |
 | --- | --- | --- |
+| F3 | View | Opens one selected file using the configured viewer or the system file association. |
+| F4 | Edit | Opens one selected file using the configured editor or Notepad on Windows. |
 | F5 | Copy | Copies selected regular files to the opposite pane after confirmation. |
 | F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
@@ -25,6 +27,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
+
+**Options → Configure viewer and editor** saves the two program choices per user. Each program takes the selected file's absolute path as one argument. Leave a field blank to restore its default.
 
 ### Run a command
 

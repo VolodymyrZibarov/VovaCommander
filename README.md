@@ -15,12 +15,16 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 
 | Key | Command |
 | --- | --- |
+| F3 | Open the selected file in the viewer |
+| F4 | Open the selected file in the editor |
 | F5 | Copy selected files to the opposite pane |
 | F6 | Move selected files to the opposite pane |
 | Shift+F6 | Rename the selected item |
 | F7 | Create a folder in the active pane |
 | F8 | Send selected items to the Recycle Bin |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
+
+Use **Options → Configure viewer and editor** to choose the programs for F3 and F4. With the fields empty, F3 uses the file's default application and F4 opens Notepad on Windows.
 
 ## Build on Windows
 

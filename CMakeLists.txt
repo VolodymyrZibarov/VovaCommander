@@ -16,6 +16,8 @@ qt_add_executable(VovaCommander WIN32
     src/CommanderWindow.h
     src/FilePanel.cpp
     src/FilePanel.h
+    src/FilePrograms.cpp
+    src/FilePrograms.h
     src/Terminal.cpp
     src/Terminal.h
 )

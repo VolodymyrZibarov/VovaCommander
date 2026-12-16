@@ -17,6 +17,7 @@ private:
     void updateActions();
     void transferFiles(bool move);
     void renameItem();
+    void openSelectedFile(bool edit);
     void createFolder();
     void trashItems();
 
@@ -25,6 +26,8 @@ private:
     FilePanel *activePanel_ = nullptr;
     CommandLine *commandLine_;
     QAction *renameAction_;
+    QAction *viewAction_;
+    QAction *editAction_;
     QAction *copyAction_;
     QAction *moveAction_;
     QAction *trashAction_;
