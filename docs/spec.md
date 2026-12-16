@@ -14,9 +14,9 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 | Key | Operation | Behavior |
 | --- | --- | --- |
-| F2 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
 | F5 | Copy | Copies selected regular files to the opposite pane after confirmation. |
 | F6 | Move | Moves selected regular files to the opposite pane after confirmation. |
+| Shift+F6 | Rename | Renames one selected file or folder in the same directory. Existing names are protected. |
 | F7 | New folder | Creates one folder in the active pane. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
 

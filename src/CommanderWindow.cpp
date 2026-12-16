@@ -79,13 +79,14 @@ CommanderWindow::CommanderWindow()
     commands->setContextMenuPolicy(Qt::PreventContextMenu);
     addToolBar(Qt::BottomToolBarArea, commands);
 
-    auto addCommand = [this, commands](const QString &label, Qt::Key key, auto handler) {
+    auto addCommand = [this, commands](const QString &label, QKeyCombination key, auto handler) {
         QAction *action = commands->addAction(label);
         action->setShortcut(QKeySequence(key));
         connect(action, &QAction::triggered, this, handler);
         return action;
     };
-    renameAction_ = addCommand(tr("F2 Rename"), Qt::Key_F2, &CommanderWindow::renameItem);
+    renameAction_ = addCommand(tr("Shift+F6 Rename"), Qt::ShiftModifier | Qt::Key_F6,
+                               &CommanderWindow::renameItem);
     copyAction_ = addCommand(tr("F5 Copy"), Qt::Key_F5, [this] { transferFiles(false); });
     moveAction_ = addCommand(tr("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
     addCommand(tr("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);

@@ -13,9 +13,9 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 
 | Key | Command |
 | --- | --- |
-| F2 | Rename the selected item |
 | F5 | Copy selected files to the opposite pane |
 | F6 | Move selected files to the opposite pane |
+| Shift+F6 | Rename the selected item |
 | F7 | Create a folder in the active pane |
 | F8 | Send selected items to the Recycle Bin |
 
