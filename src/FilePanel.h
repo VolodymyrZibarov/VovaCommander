@@ -2,12 +2,14 @@
 
 #include <QFileInfo>
 #include <QList>
+#include <QPointer>
 #include <QQueue>
 #include <QStringList>
 #include <QWidget>
 
 class QFileSystemModel;
 struct DirectoryStats;
+struct DirectorySnapshot;
 template <typename T> class QFutureWatcher;
 class QHBoxLayout;
 class QKeyEvent;
@@ -16,6 +18,7 @@ class QLineEdit;
 class QModelIndex;
 class PanelFileModel;
 class QStackedWidget;
+class QStandardItemModel;
 class QToolButton;
 class QTreeView;
 
@@ -30,7 +33,10 @@ public:
     void focusList();
     void showDriveMenu();
     bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
+    void restoreDirectory(const QString &path);
+    void stepHistory(int direction);
     QString directory() const;
+    void refreshNetworkDirectory();
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
     QList<QFileInfo> markedItems() const;
@@ -53,6 +59,9 @@ private:
     void updateFilterSelection();
     void closeFilter();
     void restoreCursor(bool folderLoaded);
+    bool openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination);
+    void applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
+                        const QList<QFileInfo> *listing = nullptr);
     void openItem(const QModelIndex &index);
     void goUp();
 
@@ -66,11 +75,15 @@ private:
     QList<QToolButton *> driveButtons_;
     QTreeView *view_;
     QFileSystemModel *model_;
+    QStandardItemModel *networkModel_;
     PanelFileModel *filteredModel_;
+    QPointer<QFutureWatcher<DirectorySnapshot>> networkListing_;
     QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
     QQueue<QString> pendingFolders_;
     QString runningFolder_;
     bool runningFolderValid_ = false;
     QString directory_;
     QString pendingCursorName_;
+    QStringList history_;
+    qsizetype historyIndex_ = -1;
 };

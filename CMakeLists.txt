@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(VovaCommander VERSION 0.1.0 LANGUAGES CXX)
+project(VovaCommander VERSION 0.0.1 LANGUAGES CXX)
 
 if(WIN32 AND NOT MSVC)
     message(FATAL_ERROR "Use MSVC to build VovaCommander on Windows.")
@@ -20,13 +20,17 @@ qt_add_executable(VovaCommander WIN32
     src/FilePanel.h
     src/FilePrograms.cpp
     src/FilePrograms.h
+    src/NetworkTask.cpp
+    src/NetworkTask.h
     src/QuickView.cpp
     src/QuickView.h
     src/Terminal.cpp
     src/Terminal.h
+    src/UserSettings.h
 )
 
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
+target_compile_definitions(VovaCommander PRIVATE VOVACOMMANDER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(VovaCommander PRIVATE Qt6::Widgets Qt6::Concurrent)
 qt_add_resources(VovaCommander app_icon
     PREFIX "/"
@@ -38,8 +42,10 @@ if(MSVC)
 endif()
 
 if(WIN32)
+    set_source_files_properties(assets/vovacommander.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
-    target_link_libraries(VovaCommander PRIVATE shell32 shlwapi)
+    target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi)
     set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
     if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
         set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
@@ -68,6 +74,7 @@ if(WIN32)
         TARGET VovaCommander
         OUTPUT_SCRIPT deploy_app
         NO_COMPILER_RUNTIME
+        NO_TRANSLATIONS
     )
     install(CODE [[
         set(QT_DEPLOY_BIN_DIR ".")

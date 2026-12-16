@@ -1,9 +1,15 @@
 #pragma once
 
+#include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
+class QCompleter;
 class QLineEdit;
 class QPushButton;
+class QStringListModel;
+class QTimer;
+template <typename T> class QFutureWatcher;
 
 class CommandLine final : public QWidget
 {
@@ -11,14 +17,27 @@ class CommandLine final : public QWidget
 
 public:
     explicit CommandLine(QWidget *parent = nullptr);
+    ~CommandLine() override;
     void typeText(const QString &text);
-    void acceptCommand();
+    void acceptCommand(const QString &command);
+    void setDirectory(const QString &directory);
 
 signals:
     void runRequested(const QString &command);
     void returnToPanelRequested();
 
 private:
+    void saveHistory() const;
+    void showHistory();
+    void completePath(const QString &text);
+    void showCompletions(const QStringList &choices);
+
     QLineEdit *input_;
     QPushButton *run_;
+    QCompleter *completer_;
+    QStringListModel *suggestions_;
+    QTimer *saveTimer_;
+    QString directory_;
+    QStringList history_;
+    QPointer<QFutureWatcher<QStringList>> pathRequest_;
 };

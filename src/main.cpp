@@ -2,12 +2,14 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QLocale>
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("VovaCommander"));
-    app.setApplicationVersion(QStringLiteral("0.1.0"));
+    app.setApplicationVersion(QStringLiteral(VOVACOMMANDER_VERSION));
+    QLocale::setDefault(QLocale(QLocale::English));
     app.setWindowIcon(QIcon(QStringLiteral(":/vovacommander.ico")));
 
     CommanderWindow window;

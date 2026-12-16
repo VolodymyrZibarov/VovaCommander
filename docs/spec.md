@@ -1,14 +1,15 @@
 # VovaCommander product specification
 
-## Windows v0.1
+## Windows v0.0.1
 
-VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Both panes open at the home directory. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
+VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side panes let the user browse a source and destination at the same time. Each pane restores its last opened folder at startup and uses the home directory on first launch. Clicking a pane or pressing Tab or Shift+Tab changes the active pane. Its path appears in bold.
 
 ### Browse
 
 - Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
 - Drive buttons and the Alt+F1/F2 drive menus reuse the other pane's folder if it is on the selected drive. Otherwise they open the folder most recently visited on that drive in the current session, or its root on the first visit.
 - Ctrl+Left and Ctrl+Right put the opposite pane's folder in the named pane. If the opposite pane's cursor is on a folder, the shortcut opens that subfolder instead. Ctrl+U exchanges the panes' folders.
+- Alt+Left and Alt+Right move backward and forward through visits in the active pane. Each pane keeps its own session history. Opening a new folder after going back discards that pane's forward history.
 - Each pane shows sortable name, size, type, and modification time columns. Rows support multiple selection.
 - Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - Opening a folder places the cursor on `..` when available. Going up puts the cursor back on the folder just left. Directory links and Windows junctions open their target paths.
@@ -16,7 +17,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 - Hidden and system files and folders are always included in the listing.
 - Insert toggles the current row and advances. Space toggles the current row. Shift+Up/Down extends the selection. The active pane's selection count and combined file size appear in the status bar.
 - Space on a folder also queues a recursive size calculation. Its Size cell shows `?` while queued or running. Leaving the directory cancels that pane's current scan and clears its queue.
-- Alt plus a character in the file list starts a case-insensitive name filter in that pane. Further typing narrows the list by substring. Enter opens the first match, skipping `..`. Escape clears the filter and returns focus to the file list.
+- Alt plus a character starts a case-insensitive prefix filter in that pane. A nonempty filter hides `..`. Enter opens the first match, and Escape clears the filter and returns focus to the file list.
 
 ### Manage files
 
@@ -35,7 +36,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 Copy and move skip unsupported entries and destination conflicts, continue with the rest of the selection, and report any failures. Operations run synchronously. Delete uses the operating system's trash API and reports failures without falling back to permanent removal.
 
-**Options → Configure viewer and editor** saves the two program choices per user. Each program takes the selected file's absolute path as one argument. Leave a field blank to restore its default.
+**Options → Configure viewer, editor and terminal** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
 **File** contains Exit. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
@@ -45,9 +46,15 @@ Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary 
 
 Plain typing in the file list starts entering a command. Enter or Run launches it as a separate process in the active pane's folder. Commands have no embedded output panel. Typing `cmd` opens a new Command Prompt window. A drive command such as `U:` behaves like clicking that drive. Escape returns focus to the file list.
 
+The command line remembers up to 10,000 recent commands. Ctrl+Down lists up to 20 matches for the current prefix, newest first. A `cd` command completes folder names relative to the active directory or from an absolute path. A single compatible match completes inline. Multiple matches appear in a list. Submitting `cd` changes the active pane's folder.
+
 Other Windows commands use a detached `cmd.exe` with standard streams closed. Network folders need a mapped drive for these commands.
 
 F9 opens an interactive terminal in the active folder. Windows uses Git Bash when available and otherwise opens Command Prompt. Linux tries the desktop default terminal via `xdg-terminal-exec` or `x-terminal-emulator`; Linux validation is pending.
+
+### Network operations
+
+Browsing Windows network shares and mapped network drives, previews, folder size counts, path completion, file commands, and launching programs from network folders run in the background. If an operation takes at least one second, a progress dialog offers Cancel. Cancel stops further work when the current system call returns. Network copies and moves also check for cancellation during the transfer. External programs and the Windows shell manage any work they start after launch.
 
 ### Verification
 

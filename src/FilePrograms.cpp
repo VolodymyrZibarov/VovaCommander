@@ -1,4 +1,5 @@
 #include "FilePrograms.h"
+#include "UserSettings.h"
 
 #include <QDesktopServices>
 #include <QDialog>
@@ -18,20 +19,35 @@
 #include <qt_windows.h>
 #include <shellapi.h>
 #include <shlwapi.h>
+#include <QScopeGuard>
 #endif
 
 namespace {
-
-QSettings fileProgramSettings()
-{
-    return QSettings(QStringLiteral("VovaCommander"), QStringLiteral("VovaCommander"));
-}
 
 QString settingsKey(FilePrograms::Mode mode)
 {
     return mode == FilePrograms::Mode::View ? QStringLiteral("programs/viewer")
                                           : QStringLiteral("programs/editor");
 }
+
+#ifdef Q_OS_WIN
+bool launchWithShell(const QString &path, const wchar_t *programId = nullptr)
+{
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const auto release = qScopeGuard([com] { if (SUCCEEDED(com)) CoUninitialize(); });
+    const QString nativePath = QDir::toNativeSeparators(path);
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+    if (programId)
+        launch.fMask |= SEE_MASK_CLASSNAME;
+    launch.lpVerb = L"open";
+    launch.lpFile = reinterpret_cast<const wchar_t *>(nativePath.utf16());
+    launch.lpClass = programId;
+    launch.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&launch);
+}
+#endif
 
 bool openWithDefaultTextApp(const QString &path)
 {
@@ -45,15 +61,7 @@ bool openWithDefaultTextApp(const QString &path)
                                  reinterpret_cast<wchar_t *>(programId.data()), &length)))
         return false;
 
-    const QString nativePath = QDir::toNativeSeparators(path);
-    SHELLEXECUTEINFOW launch{};
-    launch.cbSize = sizeof(launch);
-    launch.fMask = SEE_MASK_CLASSNAME | SEE_MASK_FLAG_NO_UI;
-    launch.lpVerb = L"open";
-    launch.lpFile = reinterpret_cast<const wchar_t *>(nativePath.utf16());
-    launch.lpClass = reinterpret_cast<const wchar_t *>(programId.utf16());
-    launch.nShow = SW_SHOWNORMAL;
-    return ShellExecuteExW(&launch);
+    return launchWithShell(path, reinterpret_cast<const wchar_t *>(programId.utf16()));
 #else
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 #endif
@@ -63,22 +71,22 @@ bool openWithDefaultTextApp(const QString &path)
 
 void FilePrograms::configure(QWidget *parent)
 {
-    QSettings settings = fileProgramSettings();
+    QSettings settings = userSettings();
     QDialog dialog(parent);
-    dialog.setWindowTitle(QObject::tr("Options"));
+    dialog.setWindowTitle(QStringLiteral("Options"));
     auto *form = new QFormLayout(&dialog);
 
-    auto addProgram = [&dialog, form, &settings](const QString &label, Mode mode) {
-        auto *edit = new QLineEdit(QDir::toNativeSeparators(settings.value(settingsKey(mode)).toString()), &dialog);
-        edit->setPlaceholderText(QObject::tr("Default text application"));
-        auto *browse = new QPushButton(QObject::tr("Browse…"), &dialog);
+    auto addProgram = [&dialog, form, &settings](const QString &label, const QString &key, const QString &placeholder) {
+        auto *edit = new QLineEdit(QDir::toNativeSeparators(settings.value(key).toString()), &dialog);
+        edit->setPlaceholderText(placeholder);
+        auto *browse = new QPushButton(QStringLiteral("Browse…"), &dialog);
         auto *row = new QHBoxLayout;
         row->addWidget(edit, 1);
         row->addWidget(browse);
         form->addRow(label, row);
         edit->setAccessibleName(label);
         QObject::connect(browse, &QPushButton::clicked, &dialog, [&dialog, edit] {
-            const QString program = QFileDialog::getOpenFileName(&dialog, QObject::tr("Choose a program"),
+            const QString program = QFileDialog::getOpenFileName(&dialog, QStringLiteral("Choose a program"),
                                                                 edit->text());
             if (!program.isEmpty())
                 edit->setText(QDir::toNativeSeparators(program));
@@ -86,8 +94,10 @@ void FilePrograms::configure(QWidget *parent)
         return edit;
     };
 
-    const auto *viewer = addProgram(QObject::tr("Viewer (F3)"), Mode::View);
-    const auto *editor = addProgram(QObject::tr("Editor (F4)"), Mode::Edit);
+    const auto *viewer = addProgram(QStringLiteral("Viewer (F3)"), settingsKey(Mode::View), QStringLiteral("Default text application"));
+    const auto *editor = addProgram(QStringLiteral("Editor (F4)"), settingsKey(Mode::Edit), QStringLiteral("Default text application"));
+    const auto *terminal = addProgram(QStringLiteral("Terminal (F9)"), QStringLiteral("programs/terminal"),
+                                      QStringLiteral("Detect the terminal automatically"));
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
     dialog.resize(560, dialog.sizeHint().height());
@@ -98,14 +108,15 @@ void FilePrograms::configure(QWidget *parent)
 
     settings.setValue(settingsKey(Mode::View), QDir::fromNativeSeparators(viewer->text().trimmed()));
     settings.setValue(settingsKey(Mode::Edit), QDir::fromNativeSeparators(editor->text().trimmed()));
+    settings.setValue(QStringLiteral("programs/terminal"), QDir::fromNativeSeparators(terminal->text().trimmed()));
     settings.sync();
     if (settings.status() != QSettings::NoError)
-        QMessageBox::warning(parent, QObject::tr("Options"), QObject::tr("Could not save the file programs."));
+        QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save the file programs."));
 }
 
 bool FilePrograms::open(const QFileInfo &file, Mode mode)
 {
-    const QSettings settings = fileProgramSettings();
+    const QSettings settings = userSettings();
     const QString program = settings.value(settingsKey(mode)).toString();
     const QString path = file.absoluteFilePath();
     if (program.isEmpty())
@@ -113,4 +124,23 @@ bool FilePrograms::open(const QFileInfo &file, Mode mode)
 
     return QProcess::startDetached(program, {QDir::toNativeSeparators(path)},
                                    QDir::toNativeSeparators(file.absolutePath()));
+}
+
+bool FilePrograms::openAssociatedFile(const QString &path)
+{
+#ifdef Q_OS_WIN
+    return launchWithShell(path);
+#else
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
+}
+
+QString FilePrograms::configuredProgram(Mode mode)
+{
+    return userSettings().value(settingsKey(mode)).toString();
+}
+
+QString FilePrograms::terminalProgram()
+{
+    return userSettings().value(QStringLiteral("programs/terminal")).toString();
 }

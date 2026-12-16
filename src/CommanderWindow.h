@@ -23,6 +23,7 @@ private:
     void openOppositeFolder(FilePanel *destination);
     void swapDirectories();
     void runCommand(const QString &command);
+    void refreshNetworkPanels();
     void setActivePanel(FilePanel *panel);
     void updateQuickView();
     void toggleQuickView();

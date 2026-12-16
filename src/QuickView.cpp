@@ -1,6 +1,7 @@
 #include "QuickView.h"
 
 #include "DirectoryScan.h"
+#include "NetworkTask.h"
 
 #include <QDir>
 #include <QFile>
@@ -25,14 +26,14 @@ QString filePreview(const QString &path)
     constexpr qint64 previewLimit = 64 * 1024;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return QObject::tr("Could not read the file. %1").arg(file.errorString());
+        return QStringLiteral("Could not read the file. %1").arg(file.errorString());
 
     const QByteArray bytes = file.read(previewLimit);
     if (file.error() != QFile::NoError)
-        return QObject::tr("Could not read the file. %1").arg(file.errorString());
+        return QStringLiteral("Could not read the file. %1").arg(file.errorString());
 
     if (bytes.isEmpty())
-        return QObject::tr("Empty file");
+        return QStringLiteral("Empty file");
 
     const QMimeDatabase database;
     const auto mime = database.mimeTypeForData(bytes);
@@ -40,7 +41,7 @@ QString filePreview(const QString &path)
     if (!encoding && !mime.isDefault() && !mime.inherits(QStringLiteral("text/plain"))
         && mime.name() != QStringLiteral("application/json")
         && mime.name() != QStringLiteral("application/xml")) {
-        return QObject::tr("<binary content>");
+        return QStringLiteral("<binary content>");
     }
 
     QStringDecoder decoder(encoding.value_or(QStringConverter::Utf8));
@@ -49,18 +50,18 @@ QString filePreview(const QString &path)
         QStringDecoder localDecoder(QStringConverter::System);
         text = localDecoder(bytes);
         if (localDecoder.hasError())
-            return QObject::tr("<binary content>");
+            return QStringLiteral("<binary content>");
     } else if (decoder.hasError()) {
-        return QObject::tr("<binary content>");
+        return QStringLiteral("<binary content>");
     }
 
     if (std::any_of(text.cbegin(), text.cend(), [](QChar c) {
         return c.category() == QChar::Other_Control && c != u'\r' && c != u'\n' && c != u'\t' && c != u'\f';
     })) {
-        return QObject::tr("<binary content>");
+        return QStringLiteral("<binary content>");
     }
     if (!file.atEnd())
-        text.append(QObject::tr("\n\n[Preview limited to the first 64 KiB.]"));
+        text.append(QStringLiteral("\n\n[Preview limited to the first 64 KiB.]"));
     return text;
 }
 
@@ -69,11 +70,11 @@ QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
     const QString path = item.isJunction() ? item.junctionTarget() : item.absoluteFilePath();
     const DirectoryStats stats = scanDirectory(path, [&promise] { return promise.isCanceled(); });
     const QLocale locale;
-    QString result = QObject::tr("Subfolders: %1\nFiles: %2\nTotal size: %3")
+    QString result = QStringLiteral("Subfolders: %1\nFiles: %2\nTotal size: %3")
                          .arg(locale.toString(stats.folders), locale.toString(stats.files),
                               locale.formattedDataSize(stats.bytes));
     if (stats.incomplete)
-        result.append(QObject::tr("\nSome folders could not be read."));
+        result.append(QStringLiteral("\nSome folders could not be read."));
     return result;
 }
 
@@ -84,7 +85,7 @@ QuickView::QuickView(QWidget *parent)
 {
     path_->setTextFormat(Qt::PlainText);
     path_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    content_->setAccessibleName(tr("Quick View content"));
+    content_->setAccessibleName(QStringLiteral("Quick View content"));
     content_->setReadOnly(true);
     content_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     auto *layout = new QVBoxLayout(this);
@@ -115,17 +116,26 @@ void QuickView::showItem(const QFileInfo &item)
 
     cancel();
     currentPath_ = path;
-    path_->setText(path.isEmpty() ? tr("Quick View") : QDir::toNativeSeparators(path));
+    path_->setText(path.isEmpty() ? QStringLiteral("Quick View") : QDir::toNativeSeparators(path));
     path_->setToolTip(QDir::toNativeSeparators(path));
     const bool folder = item.isDir() || item.isJunction();
     if (path.isEmpty() || (!folder && !item.isFile())) {
-        content_->setPlainText(tr("Select a file or folder to preview."));
+        content_->setPlainText(QStringLiteral("Select a file or folder to preview."));
         return;
     }
 
-    content_->setPlainText(folder ? tr("Counting folder contents…") : tr("Reading file…"));
+    content_->setPlainText(folder ? QStringLiteral("Counting folder contents…") : QStringLiteral("Reading file…"));
     auto *watcher = new QFutureWatcher<QString>(this);
     pending_ = watcher;
+    if (isNetworkPath(path)) {
+        showNetworkProgress(this, watcher, folder ? QStringLiteral("Counting network folder contents…") : QStringLiteral("Reading network file…"),
+                            [this, watcher] {
+            if (watcher == pending_) {
+                currentPath_.clear();
+                content_->setPlainText(QStringLiteral("Preview canceled."));
+            }
+        });
+    }
     connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
         if (watcher != pending_)
             return;

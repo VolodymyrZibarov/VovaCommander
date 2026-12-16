@@ -86,8 +86,20 @@ bool openCommandPrompt(const QString &path, const QString &arguments = {})
 }
 #endif
 
-bool openTerminal(const QString &directory)
+bool openTerminal(const QString &directory, const QString &program)
 {
+    if (!program.isEmpty()) {
+        QProcess terminal;
+        terminal.setProgram(program);
+        terminal.setWorkingDirectory(QDir::toNativeSeparators(directory));
+#ifdef Q_OS_WIN
+        terminal.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+            args->flags = (args->flags & ~CREATE_NO_WINDOW) | CREATE_NEW_CONSOLE;
+            args->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
+        });
+#endif
+        return terminal.startDetached();
+    }
 #ifdef Q_OS_WIN
     const QString path = QDir::toNativeSeparators(directory);
     const QString bash = gitBash();

@@ -6,10 +6,11 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 - Browse independent directories with drive buttons, sortable columns, and a parent-folder button. Click the current path to edit or copy it. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder or launch a file with its default application, and Backspace to go up.
-- Open the pinned `..` row to go up. Press Alt plus a character to filter the active file list, then Enter to open the highlighted match. Hidden and system entries are included.
+- Open the pinned `..` row to go up. Alt plus a character filters for names that start with what you type, ignoring case. The filter hides `..` until cleared. Hidden and system entries are included.
 - Copy or move selected regular files to the opposite pane. Rename a file or folder, create a folder, and send selected items to the Recycle Bin.
 - Confirm transfers and deletion, skip destination conflicts, and report failures.
-- Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives.
+- Start typing in a file list to enter a shell command. Enter launches it separately in the active folder, and Escape returns to the list. Type `cmd` for a new Command Prompt window or a drive letter such as `U:` to change drives. `cd` completes folder paths and navigates the active pane.
+- Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, or Shift+Up/Down to select rows. The status bar shows the selected count and combined file size. Space on a folder also queues its size calculation.
 
 Recursive folder transfers, transfer progress, and Linux packaging are follow-up work.
@@ -30,8 +31,9 @@ Recursive folder transfers, transfer progress, and Linux packaging are follow-up
 | Ctrl+Q | Toggle Quick View in the opposite pane |
 | Ctrl+Left / Ctrl+Right | Open the opposite pane's folder or highlighted subfolder on the left / right |
 | Ctrl+U | Swap the two pane folders |
+| Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
-Use **Options → Configure viewer and editor** to choose the programs for F3 and F4. An empty field uses the Windows default app for `.txt` files.
+Use **Options → Configure viewer, editor and terminal** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
 
 ## Build on Windows
 

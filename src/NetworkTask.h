@@ -1,0 +1,54 @@
+#pragma once
+
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QWidget>
+#include <QtConcurrentRun>
+
+#include <functional>
+#include <type_traits>
+#include <utility>
+
+bool isNetworkPath(const QString &path);
+using CancellationCheck = std::function<bool()>;
+QString transferNetworkFile(const QString &source, const QString &destination, bool move,
+                            const CancellationCheck &canceled);
+void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QString &message,
+                         const std::function<void()> &onCancel = {});
+
+template <typename Result, typename Work, typename Done>
+QFutureWatcher<Result> *startTask(QWidget *owner, const QString &networkMessage, Work work, Done done,
+                                  std::function<void()> onCancel = {}, std::function<void()> onFinished = {})
+{
+    auto *watcher = new QFutureWatcher<Result>(owner);
+    if (!networkMessage.isEmpty())
+        showNetworkProgress(owner, watcher, networkMessage, onCancel);
+    QObject::connect(watcher, &QFutureWatcher<Result>::finished, owner,
+                     [watcher, done = std::move(done), onFinished = std::move(onFinished)] {
+        if (onFinished)
+            onFinished();
+        if (!watcher->isCanceled() && watcher->future().resultCount() != 0)
+            done(watcher->result());
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run([work = std::move(work)](QPromise<Result> &promise) {
+        if (promise.isCanceled())
+            return;
+        Result result = work([&promise] { return promise.isCanceled(); });
+        if (!promise.isCanceled())
+            promise.addResult(std::move(result));
+    }));
+    return watcher;
+}
+
+template <typename Work, typename Done>
+void runFileTask(QWidget *owner, bool network, const QString &message, Work work, Done done,
+                 std::function<void()> refresh = {})
+{
+    if (network) {
+        startTask<std::invoke_result_t<Work, CancellationCheck>>(owner, message, std::move(work), std::move(done),
+                                                                 {}, std::move(refresh));
+    } else {
+        done(work(CancellationCheck([] { return false; })));
+    }
+}
