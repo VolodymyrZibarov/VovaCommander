@@ -6,7 +6,7 @@ Under **Assets**, choose `VovaCommander-<version>-windows-x64.zip`. Extract the 
 
 To verify a download, run `Get-FileHash .\VovaCommander-0.3.2-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
 
-VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.2 targets Windows x64. Linux build and desktop integration will be validated in a later milestone.
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.3.2 targets Windows x64 and can also be built locally on Linux.
 
 ### ZIP archives
 
@@ -45,7 +45,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click and Page Up/Down move the cursor without changing the selection. Each pane shows selected/total counts, for example `Files 1/25    Folders 0/3    Bytes 120/1 500`. With nothing marked, all three selected values stay at zero. Totals exclude the parent row and include folder sizes measured with Space.
 
-Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees and linked entries. Linux packaging remains follow-up work.
+Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees and linked entries.
 
 | Key | Command |
 | --- | --- |
@@ -75,6 +75,18 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
 Use **Options → Settings** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
+
+## Build on Linux
+
+Use the Qt 6.10.3 desktop kit, a C++17 compiler, CMake 3.22+ and Ninja. Adjust the Qt path for your installation.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.10.3/gcc_64"
+cmake --build build
+./install/VovaCommander
+```
+
+The default Release build recreates the repository's `install/` directory. Keep personal files outside it. Copy the entire directory with `cp -a` to preserve symbolic links and executable permissions. Run `VovaCommander` at the top of the copy. The package includes Qt libraries and plugins. The destination needs a compatible Linux system with the same architecture, system runtime and desktop libraries.
 
 ## Build on Windows
 

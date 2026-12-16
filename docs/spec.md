@@ -116,13 +116,19 @@ Browsing Windows network shares and mapped network drives, previews, folder size
 
 Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install` through CMake install. Verify that a copied folder launches with its own Qt plugins and runtime DLLs.
 
+On Linux, the default Release build recreates `install/` with the executable at the root, a relative library path (`$ORIGIN/lib`), Qt plugins and `qt.conf`. Debug builds skip packaging.
+
 Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
 
 Check that a fast same-volume move completes without a progress dialog. Use a destination that requires copying to verify that the transfer dialog reports the copy and the original is removed after success.
 
 ## Follow-up scope
 
-- Linux build and packaging validation, including drive or mount navigation, default applications, and trash behavior.
+- Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
+
+### Linux verification record
+
+Ubuntu 24.04 x86-64, GCC 12.4 and Qt 6.10.3, 2026-12-16. The Release build and Qt tests passed with XCB. A copy in a path containing spaces opened a 1100 × 640 window from an unrelated working directory. Process mappings confirmed that Qt, ICU and the XCB platform plugin loaded from the copy. Wayland and a second machine remain untested.
 
 ### Windows verification record
 

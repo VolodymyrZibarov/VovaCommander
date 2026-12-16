@@ -108,10 +108,6 @@ if(WIN32)
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
     target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr)
-    set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
-    if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-        set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
-    endif()
 
     # Deploy the compiler runtime DLLs beside the executable for app-local use.
     file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" msvc_redist_dir)
@@ -122,7 +118,13 @@ if(WIN32)
     if(NOT msvc_runtime_dlls)
         message(FATAL_ERROR "The MSVC runtime DLLs were not found. Configure from an x64 Native Tools Command Prompt with the MSVC redistributable files installed.")
     endif()
+endif()
 
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(local_install_dir "${CMAKE_CURRENT_SOURCE_DIR}/install")
+    if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+        set(CMAKE_INSTALL_PREFIX "${local_install_dir}" CACHE PATH "Install directory" FORCE)
+    endif()
     install(CODE [[
         if(CMAKE_INSTALL_CONFIG_NAME MATCHES "^[Dd][Ee][Bb][Uu][Gg]$")
             message(STATUS "Skipping the portable package for the Debug configuration.")
@@ -132,6 +134,9 @@ if(WIN32)
     install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CleanLocalInstall.cmake")
     install(FILES "${miniz_SOURCE_DIR}/LICENSE" DESTINATION notices RENAME miniz.txt)
     install(TARGETS VovaCommander RUNTIME DESTINATION ".")
+endif()
+
+if(WIN32)
     install(FILES LICENSE ${msvc_runtime_dlls} DESTINATION ".")
     qt_generate_deploy_app_script(
         TARGET VovaCommander
@@ -144,7 +149,28 @@ if(WIN32)
         set(QT_DEPLOY_LIB_DIR ".")
     ]])
     install(SCRIPT "${deploy_app}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_property(TARGET VovaCommander PROPERTY INSTALL_RPATH "$ORIGIN/lib")
+    install(FILES LICENSE DESTINATION ".")
+    qt_generate_deploy_script(
+        TARGET VovaCommander
+        OUTPUT_SCRIPT deploy_linux
+        CONTENT [[
+            set(QT_DEPLOY_BIN_DIR ".")
+            set(QT_DEPLOY_LIB_DIR "lib")
+            qt_deploy_runtime_dependencies(
+                # Scan the build binary while its RPATH still points to the selected Qt kit.
+                EXECUTABLE "$<TARGET_FILE:VovaCommander>"
+                INCLUDE_PLUGINS qwayland
+                GENERATE_QT_CONF
+                NO_TRANSLATIONS
+            )
+        ]]
+    )
+    install(SCRIPT "${deploy_linux}")
+endif()
 
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_custom_target(VovaCommanderPackage ALL
         COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_CURRENT_BINARY_DIR}"
             --config "$<CONFIG>" --prefix "${local_install_dir}"
