@@ -76,6 +76,15 @@ private:
     void startFolderSize();
     void scanRunningFolder(bool followExternal);
     void selectByMask(int key);
+    struct Totals {
+        int files = 0;
+        int folders = 0;
+        qint64 bytes = 0;
+        bool counting = false;
+        bool incomplete = false;
+    };
+    void countRow(Totals &totals, const QModelIndex &index) const;
+    void invalidateTotals();
     void updateSelectionSummary();
     void editPath();
     void selectSearchMatch(int direction = 0);
@@ -102,6 +111,8 @@ private:
     DriveBar *driveBar_;
     QTreeView *view_;
     QLabel *selectionSummary_;
+    Totals totals_;
+    bool totalsDirty_ = false;
     QLabel *resultPath_;
     std::unique_ptr<ZipBrowser> archive_;
     QList<std::shared_ptr<QTemporaryDir>> viewedFiles_;

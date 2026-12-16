@@ -480,6 +480,9 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     view_->setAccessibleName(name);
     selectionSummary_->setAccessibleName(QStringLiteral("%1 selection total").arg(name));
     selectionSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    selectionSummary_->setObjectName(QStringLiteral("paneTotals"));
+    selectionSummary_->setWordWrap(true);
+    selectionSummary_->setToolTip(QStringLiteral("Selected / total. Bytes include files and measured folders."));
     selectionSummary_->setMinimumHeight(selectionSummary_->fontMetrics().height());
     searchEdit_->setAccessibleName(QStringLiteral("%1 file search").arg(name));
     searchEdit_->setPlaceholderText(QStringLiteral("Find files and folders by name"));
@@ -554,6 +557,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
         if (!searchEdit_->text().isEmpty() && !matchesSearch(view_->currentIndex(), searchEdit_->text()))
             selectSearchMatch();
     });
+    connect(filteredModel_, &QAbstractItemModel::rowsInserted, this, &FilePanel::invalidateTotals);
+    connect(filteredModel_, &QAbstractItemModel::rowsRemoved, this, &FilePanel::invalidateTotals);
+    connect(filteredModel_, &QAbstractItemModel::modelReset, this, &FilePanel::invalidateTotals);
+    connect(filteredModel_, &QAbstractItemModel::dataChanged, this, &FilePanel::invalidateTotals);
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &FilePanel::selectionChanged);
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
@@ -584,6 +591,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
         runningFolder_.clear();
         startFolderSize();
     });
+    updateSelectionSummary();
     openDirectory(QDir::homePath());
 }
 
@@ -806,49 +814,74 @@ void FilePanel::selectSearchMatch(int direction)
     }
 }
 
+void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
+{
+    if (index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+        return;
+    const auto archived = index.data(ArchiveFolderRole);
+    if (archived.isValid()) {
+        if (archived.toBool())
+            ++totals.folders;
+        else {
+            ++totals.files;
+            totals.bytes += index.data(ArchiveSizeRole).toLongLong();
+        }
+        return;
+    }
+    const auto item = filteredModel_->fileInfo(index);
+    if (!item.isDir() && !item.isJunction()) {
+        ++totals.files;
+        totals.bytes += item.size();
+        return;
+    }
+    ++totals.folders;
+    const auto path = item.absoluteFilePath();
+    if (const auto size = filteredModel_->folderSize(path)) {
+        totals.bytes += size->bytes;
+        totals.incomplete |= size->incomplete;
+    } else if (filteredModel_->hasFolderSize(path)) {
+        totals.counting = true;
+    }
+}
+
+void FilePanel::invalidateTotals()
+{
+    // Coalesce model updates. Marking a row alone never rescans the listing.
+    if (totalsDirty_)
+        return;
+    totalsDirty_ = true;
+    QTimer::singleShot(0, this, [this] {
+        totalsDirty_ = false;
+        totals_ = {};
+        const auto root = view_->rootIndex();
+        const int count = filteredModel_->rowCount(root);
+        for (int row = 0; row < count; ++row)
+            countRow(totals_, filteredModel_->index(row, 0, root));
+        updateSelectionSummary();
+    });
+}
+
 void FilePanel::updateSelectionSummary()
 {
-    if (inArchive()) {
-        const auto rows = view_->selectionModel()->selectedRows();
-        qint64 total = 0;
-        for (const auto &index : rows)
-            total += index.data(ArchiveSizeRole).toLongLong();
-        QString summary;
-        if (!rows.isEmpty())
-            summary = QStringLiteral("%1 selected - %2").arg(rows.size()).arg(formatByteCount(total));
-        if (archive_->skipped())
-            summary += QStringLiteral("   Unsafe names skipped: %1").arg(archive_->skipped());
-        selectionSummary_->setText(summary);
-        return;
-    }
-    const QList<QFileInfo> marked = markedItems();
-    if (marked.isEmpty()) {
-        selectionSummary_->clear();
-        return;
-    }
+    Totals marked;
+    const auto rows = view_->selectionModel()->selectedRows();
+    for (const auto &index : rows)
+        if (index.parent() == view_->rootIndex())
+            countRow(marked, index);
 
-    qint64 bytes = 0;
-    bool counting = false;
-    bool incomplete = false;
-    for (const QFileInfo &item : marked) {
-        if (item.isFile()) {
-            bytes += item.size();
-        } else if (filteredModel_->hasFolderSize(item.absoluteFilePath())) {
-            const auto size = filteredModel_->folderSize(item.absoluteFilePath());
-            if (size) {
-                bytes += size->bytes;
-                incomplete |= size->incomplete;
-            } else {
-                counting = true;
-            }
-        }
-    }
-    QString size = formatByteCount(bytes);
-    if (incomplete)
-        size.prepend(u'≥');
-    QString text = QStringLiteral("%1 selected · %2").arg(marked.size()).arg(size);
-    if (counting)
-        text.append(QStringLiteral(" (counting…)"));
+    const auto bytes = [](const Totals &value) {
+        auto text = formatByteCount(value.bytes);
+        if (value.incomplete)
+            text.prepend(u'\u2265');
+        return text;
+    };
+    QString text = QStringLiteral("Files %1/%2    Folders %3/%4    Bytes %5/%6")
+                       .arg(marked.files).arg(totals_.files).arg(marked.folders).arg(totals_.folders)
+                       .arg(bytes(marked), bytes(totals_));
+    if (totals_.counting || marked.counting)
+        text.append(QStringLiteral(" (counting\u2026)"));
+    if (inArchive() && archive_->skipped())
+        text += QStringLiteral("    Unsafe names skipped: %1").arg(archive_->skipped());
     selectionSummary_->setText(text);
 }
 
@@ -1071,6 +1104,7 @@ void FilePanel::loadLocalDirectory(const QString &directory, const QString &curs
 
 void FilePanel::finishDirectoryLoad()
 {
+    invalidateTotals();
     loadingDirectory_ = false;
     requestedDirectory_.clear();
     if (directoryProgress_) {
@@ -1229,7 +1263,7 @@ void FilePanel::showTemporary(QStandardItemModel *model, const QString &title, c
     pathLabel_->setToolTip(title);
     pathStack_->setCurrentWidget(pathLabel_);
     restoreCursor(cursor);
-    updateSelectionSummary();
+    invalidateTotals();
     emit currentItemChanged();
     focusList();
 }
@@ -1255,7 +1289,7 @@ void FilePanel::leaveTemporary()
     restoreMarks();
     previousMarks_.clear();
     restoreCursor(savedCursor_);
-    updateSelectionSummary();
+    invalidateTotals();
     emit currentItemChanged();
     focusList();
 }

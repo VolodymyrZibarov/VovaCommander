@@ -73,7 +73,7 @@ def smoke_test(archive):
             sys.exit("Build with VOVACOMMANDER_TESTS=ON before packaging")
         shutil.copy2(Path(kit[1]).parents[2] / "bin/Qt6Test.dll", folder)
         runner = shutil.copy2("build/CommanderTests.exe", folder)
-        subprocess.run([runner, "nativeZip", "selectiveZip", "-o", "results.txt,txt"],
+        subprocess.run([runner, "nativeZip", "selectiveZip", "paneTotals", "-o", "results.txt,txt"],
                        cwd=folder, env=env, check=True, timeout=60)
 
 

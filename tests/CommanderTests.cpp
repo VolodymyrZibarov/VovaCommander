@@ -47,6 +47,60 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
     }
 
+    void paneTotals()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("Documents"));
+        QVERIFY(root.mkdir("Empty"));
+        QFile file(root.filePath("report.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(QByteArray(1234, 'a')), 1234);
+        file.close();
+        QFile nested(root.filePath("Documents/nested.txt"));
+        QVERIFY(nested.open(QIODevice::WriteOnly));
+        QCOMPARE(nested.write("hello"), 5);
+        nested.close();
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.filePath("Empty"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        auto *label = panel->findChild<QLabel *>("paneTotals");
+        QVERIFY(label);
+        const auto labels = window.findChildren<QLabel *>("paneTotals");
+        QCOMPARE(labels.size(), 2);
+        auto *other = labels.first() == label ? labels.last() : labels.first();
+        QTRY_COMPARE(panel->directory(), root.path());
+        QTRY_COMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0/1 234");
+        QTRY_COMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        QCoreApplication::processEvents();
+        capture(&window, "totals");
+        panel->focusCreatedFolder(root.path(), "report.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "report.txt");
+        QTest::keyClick(view, Qt::Key_Space);
+        QCOMPARE(label->text(), "Files 1/1    Folders 0/2    Bytes 1 234/1 234");
+        panel->focusCreatedFolder(root.path(), "Documents");
+        QTRY_COMPARE(panel->currentItem().fileName(), "Documents");
+        QTest::keyClick(view, Qt::Key_Space);
+        QTRY_COMPARE(label->text(), "Files 1/1    Folders 1/2    Bytes 1 239/1 239");
+        window.resize(880, 540);
+        capture(&window, "totals-small");
+        view->selectionModel()->clearSelection();
+        QCOMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0/1 239");
+        QVERIFY(file.remove());
+        QTRY_COMPARE(label->text(), "Files 0/0    Folders 0/2    Bytes 0/5");
+        QCOMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        window.close();
+        userSettings().clear();
+    }
+
     void searchList()
     {
         QTemporaryDir temp;
@@ -132,6 +186,8 @@ private slots:
         QTRY_VERIFY(window.isActiveWindow());
         QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
         QCOMPARE(panel->markedItems().size(), 3);
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
+                     "Files 3/3    Folders 0/0    Bytes 15/15");
         QTest::keyClick(view, Qt::Key_End);
         capture(&window, "results");
         window.resize(870, 490);
@@ -316,6 +372,8 @@ private slots:
         QTest::keyClick(view, Qt::Key_Return);
         QVERIFY(panel->inArchive());
         QCOMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
+                     "Files 0/1    Folders 0/1    Bytes 0/10    Unsafe names skipped: 1");
         QCOMPARE(userSettings().value("panes/left").toString(), temp.path());
         QTest::keyClick(view, Qt::Key_Down);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));
