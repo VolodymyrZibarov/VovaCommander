@@ -145,11 +145,14 @@ private slots:
                 QTRY_VERIFY(window.isActiveWindow());
                 bool checked = false;
                 QTimer timer;
-                timer.setSingleShot(true);
                 connect(&timer, &QTimer::timeout, &window, [&] {
-                    auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+                    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    if (!dialog)
+                        return;
+                    timer.stop();
+                    const auto close = qScopeGuard([dialog] { dialog->reject(); });
+                    auto *prompt = qobject_cast<QInputDialog *>(dialog);
                     QVERIFY(prompt);
-                    const auto close = qScopeGuard([prompt] { prompt->reject(); });
                     auto *edit = prompt->findChild<QLineEdit *>();
                     QVERIFY(edit);
                     QCOMPARE(edit->text(), expected);
@@ -160,7 +163,8 @@ private slots:
                     QCOMPARE(edit->text(), QString("new"));
                     checked = true;
                 });
-                timer.start(0);
+                // The runner's key-event delay can process timers before the shortcut opens the dialog.
+                timer.start(15);
                 QTest::keyClick(view, key, key == Qt::Key_F4 ? Qt::ShiftModifier : Qt::NoModifier);
                 QVERIFY(checked);
             }
