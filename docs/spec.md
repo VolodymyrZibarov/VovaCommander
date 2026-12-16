@@ -6,7 +6,8 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 ### Browse
 
-- Each pane has an editable path, a drive selector, and a parent-folder button. Enter in the path field opens an absolute path or resolves a relative path against that pane's current folder.
+- Each pane shows its current path as a label. Click the label to edit, copy, or paste the path. Enter opens an absolute path or resolves a relative path against the displayed folder. Escape cancels editing.
+- Drive buttons at the top of each pane open the corresponding drive root. Alt+F1 opens the left pane's drive menu and Alt+F2 opens the right pane's drive menu. The parent-folder button opens the parent.
 - Each pane shows sortable name, size, type, and modification time columns. Rows support multiple selection.
 - Enter or double-click opens a folder or launches a file through the operating system. Backspace in the file list goes to the parent folder. Changing directories clears the pane's selection.
 - The `..` row stays first in every folder with a parent and opens that parent. File operations ignore this navigation row.

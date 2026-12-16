@@ -130,6 +130,15 @@ CommanderWindow::CommanderWindow()
     };
     new QShortcut(QKeySequence(Qt::Key_Tab), this, switchPanel);
     new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Backtab), this, switchPanel);
+    auto selectDrive = [this](FilePanel *panel) {
+        setActivePanel(panel);
+        focusActivePanel();
+        panel->showDriveMenu();
+    };
+    new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F1), this,
+                  [this, selectDrive] { selectDrive(leftPanel_); });
+    new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F2), this,
+                  [this, selectDrive] { selectDrive(rightPanel_); });
     setActivePanel(leftPanel_);
 }
 

@@ -11,12 +11,16 @@
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -85,31 +89,42 @@ private:
 
 FilePanel::FilePanel(const QString &name, QWidget *parent)
     : QWidget(parent),
+      pathLabel_(new QLabel(this)),
       pathEdit_(new QLineEdit(this)),
+      pathStack_(new QStackedWidget(this)),
       filterEdit_(new QLineEdit(this)),
       upButton_(new QToolButton(this)),
-      drivesButton_(new QToolButton(this)),
+      driveBar_(new QHBoxLayout),
       view_(new QTreeView(this)),
       model_(new QFileSystemModel(this)),
       filteredModel_(new PanelFileModel(model_, this))
 {
     pathEdit_->setAccessibleName(tr("%1 directory path").arg(name));
+    pathLabel_->setAccessibleName(tr("%1 current path").arg(name));
+    pathLabel_->setTextFormat(Qt::PlainText);
+    pathLabel_->setCursor(Qt::PointingHandCursor);
+    pathLabel_->setFocusPolicy(Qt::StrongFocus);
+    pathLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    pathLabel_->installEventFilter(this);
+    pathEdit_->installEventFilter(this);
+    pathStack_->addWidget(pathLabel_);
+    pathStack_->addWidget(pathEdit_);
     view_->setAccessibleName(name);
     upButton_->setIcon(style()->standardIcon(QStyle::SP_ArrowUp));
     upButton_->setToolTip(tr("Parent folder (Backspace)"));
     upButton_->setAccessibleName(tr("Parent folder"));
-    drivesButton_->setText(tr("Drives"));
     filterEdit_->setAccessibleName(tr("%1 file filter").arg(name));
     filterEdit_->setPlaceholderText(tr("Filter files and folders"));
     filterEdit_->setClearButtonEnabled(true);
     filterEdit_->hide();
 
     auto *navigation = new QHBoxLayout;
-    navigation->addWidget(drivesButton_);
     navigation->addWidget(upButton_);
-    navigation->addWidget(pathEdit_, 1);
+    navigation->addWidget(pathStack_, 1);
 
     auto *layout = new QVBoxLayout(this);
+    driveBar_->addStretch(1);
+    layout->addLayout(driveBar_);
     layout->addLayout(navigation);
     layout->addWidget(filterEdit_);
     layout->addWidget(view_);
@@ -137,7 +152,6 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
             focusList();
     });
     connect(upButton_, &QToolButton::clicked, this, &FilePanel::goUp);
-    connect(drivesButton_, &QToolButton::clicked, this, &FilePanel::showDrives);
     connect(view_, &QTreeView::activated, this, &FilePanel::openItem);
     connect(filterEdit_, &QLineEdit::textChanged, this, [this](const QString &text) {
         filteredModel_->setFilterFixedString(text);
@@ -159,12 +173,30 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     connect(parentShortcut, &QShortcut::activated, this, &FilePanel::goUp);
 
     openDirectory(QDir::homePath());
+    refreshDriveButtons();
+    auto *driveRefresh = new QTimer(this);
+    connect(driveRefresh, &QTimer::timeout, this, &FilePanel::refreshDriveButtons);
+    driveRefresh->start(2000);
 }
 
 bool FilePanel::eventFilter(QObject *object, QEvent *event)
 {
+    if (object == pathLabel_ && event->type() == QEvent::MouseButtonRelease
+        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+        editPath();
+        return true;
+    }
     if (event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);
+        if (object == pathLabel_ && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Space)) {
+            editPath();
+            return true;
+        }
+        if (object == pathEdit_ && key->key() == Qt::Key_Escape) {
+            pathStack_->setCurrentWidget(pathLabel_);
+            focusList();
+            return true;
+        }
         if (object == view_ || object == filterEdit_) {
             QString text = key->text();
             const auto modifiers = key->modifiers();
@@ -225,6 +257,7 @@ void FilePanel::setActive(bool active)
     QFont font = pathEdit_->font();
     font.setBold(active);
     pathEdit_->setFont(font);
+    pathLabel_->setFont(font);
 }
 
 QString FilePanel::directory() const
@@ -266,8 +299,13 @@ bool FilePanel::openDirectory(const QString &path)
         if (returnToList)
             focusList();
     }
-    pathEdit_->setText(QDir::toNativeSeparators(directory_));
+    const QString nativePath = QDir::toNativeSeparators(directory_);
+    pathLabel_->setText(nativePath);
+    pathLabel_->setToolTip(tr("Click to edit or copy the path\n%1").arg(nativePath));
+    pathEdit_->setText(nativePath);
+    pathStack_->setCurrentWidget(pathLabel_);
     upButton_->setEnabled(!QDir(directory_).isRoot());
+    updateDriveButtons();
     return true;
 }
 
@@ -293,16 +331,68 @@ void FilePanel::goUp()
         focusList();
 }
 
-void FilePanel::showDrives()
+void FilePanel::editPath()
 {
-    QMenu menu(this);
-    for (const QFileInfo &drive : QDir::drives()) {
-        const QString path = drive.absoluteFilePath();
-        QAction *action = menu.addAction(QDir::toNativeSeparators(path));
+    pathEdit_->setText(pathLabel_->text());
+    pathStack_->setCurrentWidget(pathEdit_);
+    pathEdit_->setFocus();
+    pathEdit_->selectAll();
+}
+
+void FilePanel::refreshDriveButtons()
+{
+    QStringList paths;
+    for (const QFileInfo &drive : QDir::drives())
+        paths.append(drive.absoluteFilePath());
+    if (paths == drives_)
+        return;
+
+    for (QToolButton *button : driveButtons_) {
+        driveBar_->removeWidget(button);
+        button->hide();
+        button->deleteLater();
+    }
+    driveButtons_.clear();
+    drives_ = paths;
+
+    for (const QString &path : drives_) {
+        auto *button = new QToolButton(this);
+        const QString text = path.size() == 3 && path.at(1) == u':'
+            ? path.left(2) : QDir::toNativeSeparators(path);
+        button->setText(text);
+        button->setToolTip(QDir::toNativeSeparators(path));
+        button->setCheckable(true);
+        driveBar_->insertWidget(driveBar_->count() - 1, button);
+        driveButtons_.append(button);
+        connect(button, &QToolButton::clicked, this, [this, path] {
+            if (openDirectory(path))
+                focusList();
+            else
+                updateDriveButtons();
+        });
+    }
+    updateDriveButtons();
+}
+
+void FilePanel::updateDriveButtons()
+{
+    for (qsizetype i = 0; i < drives_.size(); ++i)
+        driveButtons_[i]->setChecked(directory_.startsWith(drives_[i], Qt::CaseInsensitive));
+}
+
+void FilePanel::showDriveMenu()
+{
+    refreshDriveButtons();
+    QMenu menu(tr("Select drive"), this);
+    for (qsizetype i = 0; i < drives_.size(); ++i) {
+        const QString path = drives_[i];
+        QAction *action = menu.addAction(driveButtons_[i]->text());
+        action->setCheckable(true);
+        action->setChecked(driveButtons_[i]->isChecked());
         connect(action, &QAction::triggered, this, [this, path] {
             if (openDirectory(path))
                 focusList();
         });
     }
-    menu.exec(drivesButton_->mapToGlobal(QPoint(0, drivesButton_->height())));
+    menu.exec(mapToGlobal(QPoint(9, driveBar_->geometry().bottom() + 1)));
 }

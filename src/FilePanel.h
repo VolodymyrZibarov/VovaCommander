@@ -2,12 +2,16 @@
 
 #include <QFileInfo>
 #include <QList>
+#include <QStringList>
 #include <QWidget>
 
 class QFileSystemModel;
+class QHBoxLayout;
+class QLabel;
 class QLineEdit;
 class QModelIndex;
 class PanelFileModel;
+class QStackedWidget;
 class QToolButton;
 class QTreeView;
 
@@ -19,6 +23,7 @@ public:
     explicit FilePanel(const QString &name, QWidget *parent = nullptr);
     void setActive(bool active);
     void focusList();
+    void showDriveMenu();
     QString directory() const;
     QList<QFileInfo> selectedItems() const;
 
@@ -28,17 +33,23 @@ signals:
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override;
+    void editPath();
+    void refreshDriveButtons();
+    void updateDriveButtons();
     void updateFilterSelection();
     void closeFilter();
     bool openDirectory(const QString &path);
     void openItem(const QModelIndex &index);
     void goUp();
-    void showDrives();
 
+    QLabel *pathLabel_;
     QLineEdit *pathEdit_;
+    QStackedWidget *pathStack_;
     QLineEdit *filterEdit_;
     QToolButton *upButton_;
-    QToolButton *drivesButton_;
+    QHBoxLayout *driveBar_;
+    QStringList drives_;
+    QList<QToolButton *> driveButtons_;
     QTreeView *view_;
     QFileSystemModel *model_;
     PanelFileModel *filteredModel_;
