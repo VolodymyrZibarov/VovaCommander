@@ -4,7 +4,6 @@
 
 Use disposable folders, run the Qt suite and inspect widget captures for each UI change.
 
-- [ ] Insert the current basename with extension into the command field on Ctrl+Enter. Test both Enter keys, existing text, spaces, marks and parent rows. Confirm quoting preference.
 - [ ] Repair outgoing file drags to external apps. Check single and marked files, URI encoding, cancellation, internal drops and incoming drops.
 - [ ] Route plain Delete through F8. Test confirmation, cancellation, Shift+Delete and text editing.
 

@@ -964,6 +964,11 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
             leaveTemporary();
             return true;
         }
+        if (object == view_ && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && (key->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
+            emit insertNameRequested();
+            return true;
+        }
         if (object == view_ && handleSelectionKey(key))
             return true;
         if (object == pathLabel_ && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Space)) {

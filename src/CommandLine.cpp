@@ -125,13 +125,21 @@ CommandLine::~CommandLine()
 bool CommandLine::eventFilter(QObject *object, QEvent *event)
 {
     auto *popup = completer_->popup();
-    if ((object == input_ || object == popup) && popup->isVisible()
+    if ((object == input_ || object == popup)
         && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
         auto *key = static_cast<QKeyEvent *>(event);
         const bool submit = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        if (submit && (key->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress) {
+                popup->hide();
+                emit insertNameRequested();
+            }
+            return true;
+        }
         const bool insert = key->key() == Qt::Key_Tab;
         const QModelIndex current = popup->currentIndex();
-        if ((submit || insert) && current.isValid()
+        if (popup->isVisible() && (submit || insert) && current.isValid()
             && (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)) {
             key->accept();
             if (event->type() == QEvent::KeyPress) {

@@ -68,6 +68,7 @@ signals:
     void currentItemChanged();
     void directoryChanged(const QString &directory);
     void driveRequested(const QString &drive);
+    void insertNameRequested();
     void commandTextEntered(const QString &text);
     void renameRequested(const QFileInfo &item, const QString &name);
 

@@ -177,6 +177,12 @@ CommanderWindow::CommanderWindow()
     layout->addWidget(commandLine_);
     setCentralWidget(center);
 
+    const auto insertName = [this] {
+        const QString name = activePanel_->currentItem().fileName();
+        if (!name.isEmpty())
+            commandLine_->typeText(name.contains(u' ') ? u'"' + name + u'"' : name);
+    };
+    connect(commandLine_, &CommandLine::insertNameRequested, this, insertName);
     for (FilePanel *panel : {leftPanel_, rightPanel_}) {
         rememberDrivePath(panel->directory());
         connect(panel, &FilePanel::directoryChanged, this, &CommanderWindow::rememberDrivePath);
@@ -191,6 +197,7 @@ CommanderWindow::CommanderWindow()
         connect(panel, &FilePanel::renameRequested, this, [this, panel](const QFileInfo &item, const QString &name) {
             renameItem(panel, item, name);
         });
+        connect(panel, &FilePanel::insertNameRequested, this, insertName);
         connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
             setActivePanel(panel);
             commandLine_->typeText(text);
@@ -594,6 +601,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copy items / Paste into the active folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Find by prefix. Up and Down cycle through matches."));
+    add(QStringLiteral("Ctrl+Enter"), QStringLiteral("Insert the current name into the command line"));
     add(QStringLiteral("Ctrl+Down"), QStringLiteral("Show recent commands matching the typed prefix"));
     add(QStringLiteral("F2"), QStringLiteral("Queue a copy, move or deletion in its dialog"));
     add(QStringLiteral("F1"), QStringLiteral("Show keyboard shortcuts"));

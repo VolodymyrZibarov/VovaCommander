@@ -24,6 +24,7 @@ public:
     QString directoryCommandPath(const QString &command) const;
 
 signals:
+    void insertNameRequested();
     void runRequested(const QString &command);
     void returnToPanelRequested();
 

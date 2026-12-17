@@ -38,6 +38,7 @@
 #include <QToolButton>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QSignalSpy>
 #include <QSplitter>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -434,6 +435,51 @@ private slots:
                 QVERIFY(checked);
             }
         }
+    }
+
+    void insertCommandName()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("Documents"));
+        QFile file(temp.filePath("my report.final.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *line = window.findChild<CommandLine *>();
+        QVERIFY(line);
+        auto *input = line->findChild<QLineEdit *>();
+        QVERIFY(input);
+        QSignalSpy runs(line, &CommandLine::runRequested);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QTest::keyClick(view, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(input->text().isEmpty());
+        QVERIFY(view->hasFocus());
+        QTest::keyClick(view, Qt::Key_Down);
+        QTest::keyClick(view, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(input->text(), "Documents");
+        QVERIFY(input->hasFocus());
+        QTest::keyClick(input, Qt::Key_Escape);
+        QTest::keyClick(view, Qt::Key_Insert);
+        input->setText("echo  end");
+        input->setCursorPosition(5);
+        QTest::keyClick(view, Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
+        QCOMPARE(input->text(), "echo \"my report.final.txt\" end");
+        capture(&window, "command-name");
+        input->selectAll();
+        QTest::keyClick(input, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(input->text(), "\"my report.final.txt\"");
+        input->clear();
+        QTest::keyClick(input, Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier);
+        QCOMPARE(input->text(), "\"my report.final.txt\"");
+        QVERIFY(runs.isEmpty());
     }
 
     void commandDirectory()

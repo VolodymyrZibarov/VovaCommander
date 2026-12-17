@@ -116,6 +116,8 @@ Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary 
 
 Plain typing in the file list starts entering a command. Enter or Run launches it as a separate process in the active pane's folder. Commands have no embedded output panel. Enter `.` alone to open the active folder in Windows Explorer or the default Linux file manager. Typing `cmd` opens a new Command Prompt window. A drive command such as `U:` behaves like clicking that drive. Escape returns focus to the file list.
 
+In the file list or command field, Ctrl+Enter (including keypad Enter) inserts the name under the cursor at the command caret, replacing selected text. It includes the extension, wraps names containing spaces in double quotes and ignores marked items elsewhere. The parent row and an empty cursor have no effect. The command stays editable.
+
 The command line remembers up to 10,000 recent commands. Ctrl+Down lists up to 20 matches for the current prefix, newest first. A `cd` command completes folder names relative to the active directory or from an absolute path. On Windows it also accepts paths without a separating space, including `cd\\server\share`, `cdC:\folder` and `cd..`. An extra leading separator in a UNC path is normalized. A single compatible match completes inline. Multiple matches appear in a list. In both history and path completion lists, arrow keys highlight a suggestion. Enter inserts and runs the highlighted command immediately. Tab and mouse clicks insert the suggestion for further editing. Tab is local to an open completion list with a highlighted item. Submitting `cd` changes the active pane's folder.
 
 Other Windows commands use a detached `cmd.exe` with standard streams closed. Network folders need a mapped drive for these commands.
@@ -143,6 +145,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Ctrl+Enter (2026-12-17) passed Qt 6.10.3 Linux Release XCB tests with the test-only D-Bus machine ID. Both Enter keys inserted names from the list and command field without submitting. Inspected command and shortcut captures in `build/command-name/`.
 
 Inline rename (2026-12-17) passed the Qt 6.10.3 Linux Release XCB suite with the test-only D-Bus machine ID. Temporary files and folders covered Escape and moving 40 rows in sorted order while retaining the cursor position on screen. Inspected both captures under `build/rename/`.
 

@@ -84,6 +84,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | F8 | Send selected items to the Recycle Bin |
 | Shift+Delete | Permanently delete selected items after confirmation |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
+| Ctrl+Enter | Insert the current file or folder name at the command caret, including the extension and quoting names with spaces |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |
 | Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right while keeping the current pane active. When the cursor is on `..`, open its parent folder. |
