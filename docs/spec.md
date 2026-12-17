@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.3.6
+## Windows v0.4.0
 
 ### Distribution
 
@@ -143,6 +143,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Version 0.4.0 (2026-12-17) built on Linux with Qt 6.10.3 Release and passed all 28 Qt Test cases on XCB with the test-only D-Bus machine ID. The refreshed portable install opened and closed with the title `Vova Commander v0.4.0`. Inspected `build/version-040.png`. Windows release build and packaging verification are pending the tagged workflow.
 
 Black symbolic-link outline (2026-12-17) built with Qt 6.10.3 Linux Release and refreshed the portable install. Inspected the unchanged-size orange arrows with black outlines in light and dark captures under `build/black-link-outline`. Automated tests were skipped following the user’s preceding instruction.
 
