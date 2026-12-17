@@ -19,3 +19,9 @@
 For UI changes, capture the affected Qt widget window with `QWidget::grab()` and inspect the screenshot before committing. Check the default window size and a resized window when spacing or resizing behavior changes. Save captures under `build/`.
 
 Record what actually shipped and what was verified so the next session can resume from the repository.
+
+## Version increments
+
+When the user requests a version increment, update the version in CMake, README and the product specification, build and verify it, and commit the changes. Create an annotated `v<version>` tag on the release commit and push `main` and that tag to GitHub together to trigger the release workflow. For example, run `git push origin main v0.3.6` for version 0.3.6.
+
+On Linux, follow any push restrictions in `AGENTS.local.md`. When pushing is restricted, create the commit and annotated tag locally and give the user the exact command to push `main` and the new tag together. Never move an existing published tag.

@@ -145,7 +145,9 @@ ctest --test-dir build --output-on-failure
 
 ## Publishing a Windows release
 
-Update the version in CMake and the documentation, build, test and push the commit. From that commit, push an annotated tag matching the CMake version. For example, for version 0.3.6 run `git tag -a v0.3.6 -m "VovaCommander 0.3.6"` and `git push origin v0.3.6`.
+Each requested version increment includes a release tag and GitHub push. Update the version in CMake and the documentation, build, test and commit the changes. Create an annotated tag on that commit matching the CMake version. For example, for version 0.3.6 run `git tag -a v0.3.6 -m "VovaCommander 0.3.6"` and `git push origin main v0.3.6` to push main and the tag together.
+
+If `AGENTS.local.md` restricts pushing on Linux, create the commit and tag locally. The agent provides the exact push command for the user to run.
 
 The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.3.6` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
 
