@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.3.5
+## Windows v0.3.6
 
 ### Distribution
 
@@ -144,6 +144,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Version 0.3.6 (2026-12-17) built on Linux with Qt 6.10.3 Release and passed all 27 Qt test cases on XCB with the test-only D-Bus machine ID. The refreshed portable install opened and closed with the title `Vova Commander v0.3.6`. Inspected `build/version-036.png`. Windows verification is pending.
 
 Ubuntu GNOME on X11, Qt 6.10.3 Release, 2026-12-17. The portable package includes the desktop registration script and a 256-pixel PNG derived from the existing application icon. CTest passed. Validated the generated desktop entry, checked GTK icon lookup, and launched a relocated copy with spaces in its path through `gtk-launch VovaCommander`. X11 reported both window class values as VovaCommander and the process executable resolved to the relocated copy. Re-registration replaced the existing entry. Also checked launch quoting with a fixture containing quotes, a dollar sign, a backslash, a backtick and a percent sign, and rejection of an incomplete package. Inspected the 1100 × 640 QWidget capture in `build/desktop-check/window.png`. Registration used an isolated XDG data directory. Dock pinning, Wayland and the Windows build remain unverified for this change.
 
