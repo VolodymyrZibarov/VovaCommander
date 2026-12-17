@@ -181,11 +181,12 @@ private:
                 urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
             if (urls.isEmpty())
                 return false;
-            QDrag drag(view_);
+            // XCB targets can request the payload after exec() returns. Let Qt manage its lifetime.
+            auto *drag = new QDrag(view_);
             auto *data = new QMimeData;
             data->setUrls(urls);
-            drag.setMimeData(data);
-            drag.exec(panel_->temporaryView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
+            drag->setMimeData(data);
+            drag->exec(panel_->temporaryView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
             panel_->refreshNetworkDirectory();
             return true;
         } else if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove

@@ -40,7 +40,7 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 Drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch. Each pane fits column widths to the current listing whenever it enters a folder or finishes calculating a folder size until the user resizes a column by dragging a header boundary. After that, the pane retains the manually adjusted column widths for the session. Resizing the window or moving the pane divider scales column widths proportionally.
 
-Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
+Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag files between panes or into applications that accept file URLs, such as VzLogView. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
 
 ### Browse
 
@@ -146,11 +146,13 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 
 ### Linux verification record
 
+External drag (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. On Xephyr X11, VzLogView previously received an empty URL list on drop. With Qt managing the drag lifetime, the installed VzLogView received and opened `sample test.bin` from the installed file manager. The dummy file had no valid log header. Inspected `build/interop/source.png`.
+
 Ctrl+Enter (2026-12-17) passed Qt 6.10.3 Linux Release XCB tests with the test-only D-Bus machine ID. Both Enter keys inserted names from the list and command field without submitting. Inspected command and shortcut captures in `build/command-name/`.
 
 Inline rename (2026-12-17) passed the Qt 6.10.3 Linux Release XCB suite with the test-only D-Bus machine ID. Temporary files and folders covered Escape and moving 40 rows in sorted order while retaining the cursor position on screen. Inspected both captures under `build/rename/`.
 
-Linux clipboard (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. Verified two marked names, URI and GNOME formats, paste from Cut with source retained and command text paste. Inspected `build/clipboard/clipboard.png`. Native file manager exchange remains in TODO.md.
+Linux clipboard (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. Verified two marked names, URI and GNOME formats, paste from Cut with source retained and command text paste. Inspected `build/clipboard/clipboard.png`. A follow-up Xephyr X11 test verified clipboard file exchange in both directions with Nautilus.
 
 Standalone dot command (2026-12-17) passed the Linux Qt 6.10.3 Release XCB suite with the test-only D-Bus machine ID. A file URL handler verified the active folder with spaces and both panes retained their paths. Inspected `build/dot/dot-command.png`. Native Explorer testing remains in TODO.md.
 
