@@ -103,6 +103,18 @@ cmake --build build
 
 The default Release build recreates the repository's `install/` directory. Keep personal files outside it. Copy the entire directory with `cp -a` to preserve symbolic links and executable permissions. Run `VovaCommander` at the top of the copy. The package includes Qt libraries and plugins. The destination needs a compatible Linux system with the same architecture, system runtime and desktop libraries.
 
+### Ubuntu application launcher and dock icon
+
+After extracting the portable ZIP or copying the install directory to its final location, open a terminal in that directory and run:
+
+```sh
+./install-desktop.sh
+```
+
+The script registers VovaCommander in your user account's applications menu and installs its icon. No sudo is needed. Launch it from **Show Apps** and pin it to the dock if desired. Running the script again from a new release folder updates the same launcher, so an existing dock favorite can point to the new version. If you move the folder, run the script again from its new location. You can still launch the executable directly.
+
+To remove the launcher and icon, delete `VovaCommander.desktop` from `~/.local/share/applications/` and `vovacommander.png` from `~/.local/share/icons/hicolor/256x256/apps/`. If you set `XDG_DATA_HOME`, the script uses that directory in place of `~/.local/share`.
+
 ## Build on Windows
 
 CMake downloads and verifies the [miniz 3.1.2 release](https://github.com/richgel999/miniz/releases/tag/3.1.2) on first configuration. For an offline build, extract the release ZIP and pass `-DFETCHCONTENT_SOURCE_DIR_MINIZ=<absolute path to the folder containing miniz.c>`. The MIT-licensed reader links statically into the app and tests. No separate ZIP utility or .NET runtime is required.

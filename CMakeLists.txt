@@ -154,6 +154,8 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_property(TARGET VovaCommander PROPERTY INSTALL_RPATH "$ORIGIN/lib")
     install(FILES LICENSE DESTINATION ".")
+    install(FILES assets/vovacommander.png DESTINATION ".")
+    install(PROGRAMS scripts/install-desktop.sh DESTINATION ".")
     qt_generate_deploy_script(
         TARGET VovaCommander
         OUTPUT_SCRIPT deploy_linux

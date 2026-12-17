@@ -133,6 +133,8 @@ Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install`
 
 On Linux, the default Release build recreates `install/` with the executable at the root, a relative library path (`$ORIGIN/lib`), Qt plugins and `qt.conf`. Debug builds skip packaging.
 
+The Linux portable folder includes `install-desktop.sh` and a PNG of the application icon. Running the script from an extracted release registers `VovaCommander.desktop` and the icon in the user's XDG data directory. The desktop entry uses the absolute path of that release and the stable VovaCommander desktop ID and X11 window class. Running the script from a new release or after moving a folder replaces the same launcher. Direct executable launches remain available.
+
 Use disposable source and destination folders to check pane switching, folder navigation, copy, move, rename, and new folder. Reuse a destination filename to verify its contents are preserved. Verify cancellation keeps the original item before checking Recycle Bin behavior on a disposable file.
 
 Check that a fast same-volume move completes without a progress dialog. Use a destination that requires copying to verify that the transfer dialog reports the copy and the original is removed after success.
@@ -142,6 +144,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Ubuntu GNOME on X11, Qt 6.10.3 Release, 2026-12-17. The portable package includes the desktop registration script and a 256-pixel PNG derived from the existing application icon. CTest passed. Validated the generated desktop entry, checked GTK icon lookup, and launched a relocated copy with spaces in its path through `gtk-launch VovaCommander`. X11 reported both window class values as VovaCommander and the process executable resolved to the relocated copy. Re-registration replaced the existing entry. Also checked launch quoting with a fixture containing quotes, a dollar sign, a backslash, a backtick and a percent sign, and rejection of an incomplete package. Inspected the 1100 × 640 QWidget capture in `build/desktop-check/window.png`. Registration used an isolated XDG data directory. Dock pinning, Wayland and the Windows build remain unverified for this change.
 
 The local 0.3.4 Linux Release build passed all 23 Qt tests on XCB with Qt 6.10.3 and a test-only D-Bus machine ID. The installed application opened with the title `Vova Commander v0.3.4`. Inspected `build/version-034.png`. Windows packaging remains unverified for this version.
 
