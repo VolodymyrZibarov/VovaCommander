@@ -47,6 +47,26 @@
 
 namespace {
 
+#ifdef Q_OS_LINUX
+const QString gnomeFiles = QStringLiteral("x-special/gnome-copied-files");
+#endif
+
+QList<QUrl> clipboardUrls(const QMimeData *data)
+{
+    auto urls = data->urls();
+#ifdef Q_OS_LINUX
+    if (urls.isEmpty() && data->hasFormat(gnomeFiles)) {
+        auto lines = data->data(gnomeFiles).split('\n');
+        const auto action = lines.takeFirst().trimmed();
+        if (action == "copy" || action == "cut") {
+            for (const auto &line : lines)
+                urls.append(QUrl::fromEncoded(line.trimmed(), QUrl::StrictMode));
+        }
+    }
+#endif
+    return urls;
+}
+
 bool entryExists(const QFileInfo &item)
 {
     return item.exists() || item.isSymLink() || item.isJunction();
@@ -705,6 +725,12 @@ void CommanderWindow::clipboardFiles(bool paste)
         if (!urls.isEmpty()) {
             auto *data = new QMimeData;
             data->setUrls(urls);
+#ifdef Q_OS_LINUX
+            QByteArray copied("copy");
+            for (const auto &url : urls)
+                copied += '\n' + url.toEncoded();
+            data->setData(gnomeFiles, copied);
+#endif
             clipboard->setMimeData(data);
             clipboardStage_ = stage;
         }
@@ -713,8 +739,9 @@ void CommanderWindow::clipboardFiles(bool paste)
     if (activePanel_->temporaryView() || activePanel_->directory().isEmpty() || !clipboard->mimeData())
         return;
     QList<QFileInfo> items;
-    for (const auto &url : clipboard->mimeData()->urls()) {
-        if (url.isLocalFile() && !QFileInfo(url.toLocalFile()).fileName().isEmpty())
+    for (const auto &url : clipboardUrls(clipboard->mimeData())) {
+        if (url.isValid() && url.isLocalFile() && QDir::isAbsolutePath(url.toLocalFile())
+            && !QFileInfo(url.toLocalFile()).fileName().isEmpty())
             items.append(QFileInfo(url.toLocalFile()));
     }
     if (!items.isEmpty())

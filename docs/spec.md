@@ -67,7 +67,7 @@ Ctrl+R reloads the active listing, clears cached folder sizes and preserves the 
 
 Alt+F7 searches the active folder recursively, including hidden files and skipping links. Filter by case-insensitive filename fragment or wildcard, literal case-sensitive UTF-8 text, inclusive byte limits and inclusive local modification dates. A plain fragment such as `zip` matches any filename containing it. Explicit wildcards such as `*.zip` keep whole-filename matching. An empty filter matches every filename. Stop cancels the search. Activate a result to open its containing folder with the file highlighted.
 
-Ctrl+C copies file URLs from the list to the system clipboard. Ctrl+V copies local filesystem URLs into the active folder using normal conflict handling. Paste always copies, including when the clipboard came from an external Cut command.
+On Linux, Ctrl+C offers both a standard URI list and GNOME’s copied-files format. Ctrl+V accepts either format and always copies local items. Ctrl+C copies file URLs from the list to the system clipboard. Ctrl+V copies local filesystem URLs into the active folder using normal conflict handling. Paste always copies, including when the clipboard came from an external Cut command.
 
 ### Manage files
 
@@ -143,6 +143,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Linux clipboard (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. Verified two marked names, URI and GNOME formats, paste from Cut with source retained and command text paste. Inspected `build/clipboard/clipboard.png`. Native file manager exchange remains in TODO.md.
 
 Standalone dot command (2026-12-17) passed the Linux Qt 6.10.3 Release XCB suite with the test-only D-Bus machine ID. A file URL handler verified the active folder with spaces and both panes retained their paths. Inspected `build/dot/dot-command.png`. Native Explorer testing remains in TODO.md.
 

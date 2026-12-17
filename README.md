@@ -40,6 +40,8 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 ### Desktop integration
 
+On Linux, Ctrl+C offers both a standard URI list and GNOME’s copied-files format. Ctrl+V accepts either format and always copies local items.
+
 Drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units, and the active pane's entire path row and marked file and folder text use the application's icon orange (`#C5590B`). The active path and capacity labels use white text, with the same font weight as the inactive pane. The path row has the same frame as the file list, and text selections and focused input borders use the same icon orange. Compact margins and a slim, draggable divider leave more room for the file lists. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch. Each pane auto-fits its columns on entering a folder and after a folder-size calculation until a header boundary is dragged. Manual column widths are retained for that pane for the session and scale proportionally when the pane is resized.
 
 Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag file paths between panes or to other applications. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.

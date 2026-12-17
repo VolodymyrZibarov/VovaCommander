@@ -14,6 +14,8 @@
 #include "UserSettings.h"
 #include "ZipBrowser.h"
 
+#include <QClipboard>
+#include <QMimeData>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QDialog>
@@ -574,6 +576,62 @@ private slots:
         window.close();
         userSettings().clear();
     }
+
+#ifdef Q_OS_LINUX
+    void linuxClipboard()
+    {
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        const QString first = QStringLiteral("a #1.txt");
+        const QString second = QStringLiteral("two ü.txt");
+        for (const auto &name : {first, second})
+            QVERIFY(QFile(source.filePath(name)).open(QIODevice::WriteOnly));
+        userSettings().setValue("panes/left", source.path());
+        userSettings().setValue("panes/right", destination.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
+        auto *clipboard = QApplication::clipboard();
+        const auto *data = clipboard->mimeData();
+        QVERIFY(data && data->hasFormat("text/uri-list"));
+        const auto a = QUrl::fromLocalFile(source.filePath(first));
+        const auto b = QUrl::fromLocalFile(source.filePath(second));
+        QCOMPARE(data->urls().size(), 2);
+        QVERIFY(data->urls().contains(a) && data->urls().contains(b));
+        const auto gnome = QStringLiteral("x-special/gnome-copied-files");
+        const auto lines = data->data(gnome).split('\n');
+        QCOMPARE(lines.first(), "copy");
+        QVERIFY(lines.contains(a.toEncoded()) && lines.contains(b.toEncoded()));
+        capture(&window, "clipboard");
+        QTest::keyClick(view, Qt::Key_Tab);
+        auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(target && target != view);
+        QTRY_COMPARE(target->model()->rowCount(target->rootIndex()), 1);
+        auto *standard = new QMimeData;
+        standard->setUrls({a, QUrl("https://example.org/ignored")});
+        clipboard->setMimeData(standard);
+        QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(QFileInfo::exists(destination.filePath(first)));
+        auto *external = new QMimeData;
+        external->setData(gnome, "cut\n" + b.toEncoded());
+        clipboard->setMimeData(external);
+        QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(QFileInfo::exists(destination.filePath(second)));
+        QVERIFY(QFileInfo::exists(source.filePath(second)));
+        auto *input = window.findChild<CommandLine *>()->findChild<QLineEdit *>();
+        input->setFocus();
+        clipboard->setText("echo");
+        QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(input->text(), "echo");
+        clipboard->clear();
+    }
+#endif
 
     void wildcardSelection()
     {

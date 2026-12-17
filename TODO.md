@@ -4,7 +4,6 @@
 
 Use disposable folders, run the Qt suite and inspect widget captures for each UI change.
 
-- [ ] Repair Linux Ctrl+C and Ctrl+V file exchange. Test local URI lists in both directions, multiple files, Unicode, spaces, unsupported URLs and text editing.
 - [ ] Preserve cursor position through inline rename. Test files and folders across sort changes, cancellation and name conflicts. Clarify whether to follow the item or the row.
 - [ ] Insert the current basename with extension into the command field on Ctrl+Enter. Test both Enter keys, existing text, spaces, marks and parent rows. Confirm quoting preference.
 - [ ] Repair outgoing file drags to external apps. Check single and marked files, URI encoding, cancellation, internal drops and incoming drops.
