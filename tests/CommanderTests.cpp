@@ -569,6 +569,72 @@ private slots:
 #endif
     }
 
+    void deleteShortcut()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile file(temp.filePath("keep.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        userSettings().setValue("panes/left", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        panel->focusCreatedFolder(temp.path(), "keep.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "keep.txt");
+
+        QString title;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            title = dialog->windowTitle();
+            if (auto *tree = dialog->findChild<QTreeWidget *>()) {
+                const auto rows = tree->findItems("F8 / Delete", Qt::MatchExactly);
+                if (!rows.isEmpty())
+                    tree->scrollToItem(rows.first(), QAbstractItemView::PositionAtCenter);
+                else
+                    title.clear();
+                capture(dialog, "delete-help");
+            } else {
+                capture(dialog, "delete-confirmation");
+            }
+            dialog->reject();
+        });
+        poll.start(20);
+        QTest::keyClick(view, Qt::Key_F1);
+        QCOMPARE(title, "Keyboard shortcuts");
+        for (auto key : {Qt::Key_F8, Qt::Key_Delete}) {
+            QTRY_VERIFY(view->hasFocus());
+            title.clear();
+            QTest::keyClick(view, key);
+            QCOMPARE(title, QFile::supportsMoveToTrash() ? QString("Move to trash") : QString());
+            QVERIFY(file.exists());
+        }
+        QTRY_VERIFY(view->hasFocus());
+        QTest::keyClick(view, Qt::Key_Delete, Qt::ShiftModifier);
+        QCOMPARE(title, "Permanently delete");
+        QVERIFY(file.exists());
+        QTRY_VERIFY(view->hasFocus());
+        QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+        QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+        auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        editor->setCursorPosition(0);
+        QTest::keyClick(editor, Qt::Key_Delete);
+        QCOMPARE(editor->text(), "eep.txt");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QVERIFY(file.exists());
+        window.close();
+        userSettings().clear();
+    }
+
     void renameCursor()
     {
         QTemporaryDir temp;

@@ -81,7 +81,7 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 | F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
-| F8 | Delete | Sends the selection to the system trash after confirmation. |
+| F8 / Delete | Delete | Sends the selection to the system trash after confirmation. Plain Delete applies only in the file list. |
 | Shift+Delete | Permanently delete | Deletes the selection directly, including the contents of selected folders. Directory links are removed as links. |
 | Ctrl+N | Copy paths | Copies the full paths of selected files and folders to the clipboard, one per line. |
 | Ctrl+Q | Quick View | Shows the current item's preview in the opposite pane. Press again to restore the other file list. |
@@ -145,6 +145,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Delete shortcut (2026-12-17) passed on Linux Qt 6.10.3 Release with XCB and the test-only D-Bus machine ID. F8 and Delete showed the trash prompt, Shift+Delete showed the permanent prompt, cancellation kept the fixture, and Delete edited the inline name. Inspected the help and confirmation captures under `build/delete/`.
 
 External drag (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. On Xephyr X11, VzLogView previously received an empty URL list on drop. With Qt managing the drag lifetime, the installed VzLogView received and opened `sample test.bin` from the installed file manager. The dummy file had no valid log header. Inspected `build/interop/source.png`.
 

@@ -233,6 +233,8 @@ CommanderWindow::CommanderWindow()
     moveAction_ = addCommand(QStringLiteral("F6 Move"), Qt::Key_F6, [this] { transferFiles(true); });
     newFolderAction_ = addCommand(QStringLiteral("F7 New folder"), Qt::Key_F7, &CommanderWindow::createFolder);
     trashAction_ = addCommand(QStringLiteral("F8 Delete"), Qt::Key_F8, [this] { deleteItems(false); });
+    for (auto *panel : {leftPanel_, rightPanel_})
+        connect(panel, &FilePanel::trashRequested, trashAction_, &QAction::trigger);
     addCommand(QStringLiteral("F9 Terminal"), Qt::Key_F9, [this] {
         const QString directory = activePanel_->directory();
         const QString program = FilePrograms::terminalProgram();
@@ -612,7 +614,8 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("F5"), QStringLiteral("Copy files and folders, including from a ZIP archive"));
     add(QStringLiteral("F6"), QStringLiteral("Move files and folders to the opposite pane"));
     add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
-    add(QStringLiteral("F7 / F8"), QStringLiteral("Create a folder / Move to the Recycle Bin"));
+    add(QStringLiteral("F7"), QStringLiteral("Create a folder"));
+    add(QStringLiteral("F8 / Delete"), QStringLiteral("Move selected items to the trash from the file list"));
     add(QStringLiteral("Shift+Delete"), QStringLiteral("Permanently delete selected items"));
     add(QStringLiteral("F9"), QStringLiteral("Open a terminal"));
     add(QStringLiteral("Ctrl+N"), QStringLiteral("Copy full paths to the clipboard"));

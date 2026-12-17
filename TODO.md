@@ -1,11 +1,5 @@
 # VovaCommander TODO
 
-## Implementation and regression tests
-
-Use disposable folders, run the Qt suite and inspect widget captures for each UI change.
-
-- [ ] Route plain Delete through F8. Test confirmation, cancellation, Shift+Delete and text editing.
-
 ## Windows implementation and tests
 
 - [ ] Profile denied entries during delete planning and Space folder measurements on NTFS and a slow share. Keep scans responsive with cancellable background work or a shorter timeout. Test mixed readable and denied trees, partial totals, cancellation and safe deletion. Determine which call stalls before choosing a timeout.

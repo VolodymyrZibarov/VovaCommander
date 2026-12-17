@@ -63,6 +63,7 @@ public:
 
 signals:
     void filesDropped(const QList<QFileInfo> &items, const QString &folder, bool move);
+    void trashRequested();
     void clipboardRequested(bool paste);
     void selectionChanged();
     void currentItemChanged();

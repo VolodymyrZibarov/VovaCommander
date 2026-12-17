@@ -81,7 +81,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | F6 | Move selected files and folders to the opposite pane |
 | Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |
-| F8 | Send selected items to the Recycle Bin |
+| F8 / Delete | Move selected items to the trash after confirmation. Delete applies in the file list. |
 | Shift+Delete | Permanently delete selected items after confirmation |
 | F9 | Open Git Bash, or Command Prompt when Git Bash is unavailable |
 | Ctrl+Enter | Insert the current file or folder name at the command caret, including the extension and quoting names with spaces |

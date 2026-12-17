@@ -1034,6 +1034,10 @@ bool FilePanel::handleSelectionKey(const QKeyEvent *key)
     if (!shiftArrow && key->modifiers() != Qt::NoModifier)
         return false;
 
+    if (key->key() == Qt::Key_Delete) {
+        emit trashRequested();
+        return true;
+    }
     const bool insert = key->key() == Qt::Key_Insert;
     const bool space = key->key() == Qt::Key_Space;
     if (!insert && !space && !up && !down)
