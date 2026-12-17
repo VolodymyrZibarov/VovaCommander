@@ -27,7 +27,11 @@ signals:
     void runRequested(const QString &command);
     void returnToPanelRequested();
 
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
+    void submitCommand();
     void saveHistory() const;
     void showHistory();
     void completePath(const QString &text);

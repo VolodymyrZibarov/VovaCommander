@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -75,6 +76,8 @@ CommandLine::CommandLine(QWidget *parent)
     completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
     completer_->setMaxVisibleItems(10);
     completer_->popup()->setAccessibleName(QStringLiteral("Command completions"));
+    input_->installEventFilter(this);
+    completer_->popup()->installEventFilter(this);
     connect(completer_, qOverload<const QString &>(&QCompleter::activated), input_, &QLineEdit::setText);
 
     QFile historyFile(historyPath());
@@ -100,22 +103,8 @@ CommandLine::CommandLine(QWidget *parent)
         run_->setEnabled(!text.trimmed().isEmpty());
     });
     connect(input_, &QLineEdit::textEdited, this, &CommandLine::completePath);
-    const auto submit = [this] {
-        if (!run_->isEnabled())
-            return;
-        if (pathRequest_)
-            pathRequest_->cancel();
-        const QString command = input_->text();
-        const QString key = command.trimmed();
-        history_.removeAll(key);
-        history_.prepend(key);
-        if (history_.size() > historyLimit)
-            history_.removeLast();
-        saveTimer_->start(300);
-        emit runRequested(command);
-    };
-    connect(input_, &QLineEdit::returnPressed, this, submit);
-    connect(run_, &QPushButton::clicked, this, submit);
+    connect(input_, &QLineEdit::returnPressed, this, &CommandLine::submitCommand);
+    connect(run_, &QPushButton::clicked, this, &CommandLine::submitCommand);
 
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escape->setContext(Qt::WidgetWithChildrenShortcut);
@@ -131,6 +120,50 @@ CommandLine::~CommandLine()
         pathRequest_->cancel();
     if (saveTimer_->isActive())
         saveHistory();
+}
+
+bool CommandLine::eventFilter(QObject *object, QEvent *event)
+{
+    auto *popup = completer_->popup();
+    if ((object == input_ || object == popup) && popup->isVisible()
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const bool submit = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+        const bool insert = key->key() == Qt::Key_Tab;
+        const QModelIndex current = popup->currentIndex();
+        if ((submit || insert) && current.isValid()
+            && (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress) {
+                const QString command = current.data(Qt::DisplayRole).toString();
+                popup->hide();
+                if (pathRequest_)
+                    pathRequest_->cancel();
+                input_->setText(command);
+                input_->setFocus();
+                if (submit)
+                    submitCommand();
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void CommandLine::submitCommand()
+{
+    if (!run_->isEnabled())
+        return;
+    if (pathRequest_)
+        pathRequest_->cancel();
+    const QString command = input_->text();
+    const QString key = command.trimmed();
+    history_.removeAll(key);
+    history_.prepend(key);
+    if (history_.size() > historyLimit)
+        history_.removeLast();
+    saveTimer_->start(300);
+    emit runRequested(command);
 }
 
 void CommandLine::setDirectory(const QString &directory)
