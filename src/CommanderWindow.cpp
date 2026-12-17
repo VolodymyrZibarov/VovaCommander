@@ -1,4 +1,5 @@
 #include "CommanderWindow.h"
+#include "AppColors.h"
 
 #include "CommandLine.h"
 #include "FilePanel.h"
@@ -132,7 +133,7 @@ CommanderWindow::CommanderWindow()
     setStyleSheet(QStringLiteral(
         "QMenu::item { padding: 4px 16px 4px 9px; margin: 1px 4px; border-radius: 3px; }"
         "QMenu::item:selected:enabled, QMenuBar::item:selected:enabled {"
-        " background-color: #21659b; color: white; }"));
+        " background-color: %1; color: white; }").arg(iconOrange.name()));
     const QSize saved = userSettings().value(QStringLiteral("window/size"), QSize(1100, 640)).toSize();
     resize(saved.boundedTo(screen()->availableGeometry().size()));
 

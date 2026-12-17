@@ -25,6 +25,7 @@ target_include_directories(miniz SYSTEM PUBLIC "${miniz_SOURCE_DIR}")
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS)
 
 set(commander_sources
+    src/AppColors.h
     src/CommandLine.cpp
     src/CommandLine.h
     src/CommanderWindow.cpp

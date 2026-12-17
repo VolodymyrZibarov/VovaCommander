@@ -19,6 +19,7 @@ struct DirectorySnapshot;
 template <typename T> class QFutureWatcher;
 class DriveBar;
 class QKeyEvent;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
@@ -108,7 +109,7 @@ private:
     QLabel *pathLabel_;
     QLineEdit *pathEdit_;
     QStackedWidget *pathStack_;
-    QWidget *pathRow_;
+    QFrame *pathRow_;
     QLineEdit *searchEdit_;
     DriveBar *driveBar_;
     QTreeView *view_;

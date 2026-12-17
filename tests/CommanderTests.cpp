@@ -30,6 +30,7 @@
 #include <QMenuBar>
 #include <QDir>
 #include <QFile>
+#include <QFrame>
 #include <QMenu>
 #include <QToolButton>
 #include <QPushButton>
@@ -292,17 +293,18 @@ private slots:
                 QTRY_VERIFY(label->width() >= label->sizeHint().width());
             }
         }
-        const QColor orange(242, 154, 54);
+        const QColor orange(197, 89, 11);
         const auto orangeRow = [orange](QWidget *row) {
             const QImage image = row->grab().toImage();
-            return image.pixelColor(0, 0) == orange
-                && image.pixelColor(image.width() / 2, 0) == orange
-                && image.pixelColor(image.width() - 1, image.height() - 1) == orange;
+            const int border = qRound(qobject_cast<QFrame *>(row)->frameWidth() * image.devicePixelRatio());
+            return image.pixelColor(border, border) == orange
+                && image.pixelColor(image.width() / 2, border) == orange
+                && image.pixelColor(image.width() - border - 1, image.height() - border - 1) == orange;
         };
         QTRY_VERIFY(orangeRow(leftRow));
         QVERIFY(!orangeRow(rightRow));
-        QVERIFY(capacity->palette().color(QPalette::WindowText).lightness() < 80);
-        QVERIFY(path->palette().color(QPalette::WindowText).lightness() < 80);
+        QCOMPARE(capacity->palette().color(QPalette::WindowText), QColor(Qt::white));
+        QCOMPARE(path->palette().color(QPalette::WindowText), QColor(Qt::white));
         auto *splitter = window.findChild<QSplitter *>();
         QVERIFY(splitter);
         QCOMPARE(splitter->handleWidth(), 3);
@@ -319,7 +321,8 @@ private slots:
         auto *edit = leftRow->findChild<QLineEdit *>();
         QVERIFY(edit);
         QTRY_VERIFY(edit->isVisible() && edit->hasFocus());
-        QTRY_VERIFY(orangeRow(leftRow));
+        QTRY_VERIFY(!orangeRow(leftRow));
+        QTRY_VERIFY(capacity->grab().toImage().pixelColor(0, 0) == orange);
         QVERIFY(!orangeRow(rightRow));
         capture(&window, "active-path-edit-small");
         QTest::keyClick(edit, Qt::Key_Escape);

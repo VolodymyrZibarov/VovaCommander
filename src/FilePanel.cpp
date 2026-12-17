@@ -1,4 +1,5 @@
 #include "FilePanel.h"
+#include "AppColors.h"
 #include "PaneIntegration.h"
 
 #include "DirectoryScan.h"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <QFileSystemModel>
 #include <QFont>
+#include <QFrame>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QHeaderView>
@@ -168,7 +170,7 @@ public:
         initStyleOption(&item, index);
         item.state.setFlag(QStyle::State_Selected, searchCursor);
         if (marked)
-            item.palette.setColor(searchCursor ? QPalette::HighlightedText : QPalette::Text, QColor(197, 89, 11));
+            item.palette.setColor(searchCursor ? QPalette::HighlightedText : QPalette::Text, iconOrange);
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
         if (searchCursor && index.column() == 0)
@@ -469,7 +471,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathLabel_(new PathLabel(this)),
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
-      pathRow_(new QWidget(this)),
+      pathRow_(new QFrame(this)),
       searchEdit_(new QLineEdit(this)),
       driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
@@ -479,8 +481,12 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       folderSizeWatcher_(new QFutureWatcher<DirectoryStats>(this))
 {
     pathEdit_->setAccessibleName(QStringLiteral("%1 directory path").arg(name));
+    pathEdit_->setFrame(false);
+    pathEdit_->setTextMargins(3, 0, 0, 0);
     pathLabel_->setAccessibleName(QStringLiteral("%1 current path").arg(name));
     pathLabel_->setTextFormat(Qt::PlainText);
+    pathLabel_->setContentsMargins(3, 1, 0, 1);
+    pathLabel_->setAttribute(Qt::WA_StyledBackground);
     pathLabel_->setCursor(Qt::PointingHandCursor);
     pathLabel_->setFocusPolicy(Qt::StrongFocus);
     pathLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -506,13 +512,16 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     layout->addWidget(driveBar_);
     connect(driveBar_, &DriveBar::driveRequested, this, &FilePanel::driveRequested);
     pathRow_->setObjectName(QStringLiteral("panePathRow"));
-    pathRow_->setAttribute(Qt::WA_StyledBackground);
+    pathRow_->setFrameStyle(view_->frameStyle());
+    pathRow_->setLineWidth(view_->lineWidth());
     auto *pathRow = new QHBoxLayout(pathRow_);
-    pathRow->setContentsMargins(3, 1, 3, 1);
-    pathRow->setSpacing(4);
+    pathRow->setContentsMargins(0, 0, 0, 0);
+    pathRow->setSpacing(0);
     pathRow->addWidget(pathStack_, 1);
     auto *capacity = new QLabel(pathRow_);
     capacity->setAccessibleName(QStringLiteral("Available and total space"));
+    capacity->setContentsMargins(4, 1, 3, 1);
+    capacity->setAttribute(Qt::WA_StyledBackground);
     pathRow->addWidget(capacity);
     layout->addWidget(pathRow_);
     installPaneIntegration(this, view_, capacity);
@@ -627,6 +636,11 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
         && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
         editPath();
         return true;
+    }
+    if (object == pathEdit_ && event->type() == QEvent::FocusOut
+        && static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason
+        && pathStack_->currentWidget() == pathEdit_) {
+        pathStack_->setCurrentWidget(pathLabel_);
     }
     if (event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);
@@ -944,13 +958,7 @@ void FilePanel::sortFiles(SortColumn column)
 void FilePanel::setActive(bool active)
 {
     pathRow_->setStyleSheet(active ? QStringLiteral(
-        "QWidget#panePathRow { background-color: #f29a36; }"
-        "QLabel { color: #1c1813; }"
-        "QLineEdit { color: #1c1813; background-color: #f29a36; }") : QString());
-    QFont font = pathEdit_->font();
-    font.setBold(active);
-    pathEdit_->setFont(font);
-    pathLabel_->setFont(font);
+        "QLabel { background-color: %1; color: #ffffff; }").arg(iconOrange.name()) : QString());
 }
 
 QString FilePanel::directory() const
