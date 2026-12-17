@@ -405,7 +405,11 @@ void CommanderWindow::runCommand(const QString &command)
     }
     const QString directory = activePanel_->directory();
     const auto launch = [command, directory](const auto &canceled) {
-        return !canceled() && startShellCommand(command, directory);
+        if (canceled())
+            return false;
+        if (command.trimmed() == QStringLiteral("."))
+            return FilePrograms::openAssociatedFile(directory);
+        return startShellCommand(command, directory);
     };
     const auto report = [this, command](bool started) {
         if (started)

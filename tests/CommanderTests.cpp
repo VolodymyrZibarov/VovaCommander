@@ -436,7 +436,7 @@ private slots:
 
     void commandDirectory()
     {
-        QTemporaryDir temp;
+        QTemporaryDir temp(QDir::tempPath() + "/command folder-XXXXXX");
         QVERIFY(temp.isValid());
         QDir root(temp.path());
         QVERIFY(root.mkdir("target"));
@@ -481,6 +481,18 @@ private slots:
         QTRY_COMPARE(panel->directory(), root.filePath("target"));
         QCOMPARE(opposite->directory(), root.path());
         QVERIFY(input->text().isEmpty());
+#ifdef Q_OS_LINUX
+        openedUrl_.clear();
+        QDesktopServices::setUrlHandler("file", this, "recordOpen");
+        const auto resetHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        line->typeText(".");
+        capture(&window, "dot-command");
+        QTest::keyClick(input, Qt::Key_Return);
+        QCOMPARE(openedUrl_.toLocalFile(), root.filePath("target"));
+        QCOMPARE(panel->directory(), root.filePath("target"));
+        QCOMPARE(opposite->directory(), root.path());
+        QVERIFY(input->text().isEmpty());
+#endif
         const QString back = QStringLiteral("cd") +
 #ifdef Q_OS_WIN
             QStringLiteral("..");
