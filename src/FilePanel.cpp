@@ -18,6 +18,8 @@
 #include <QDir>
 #include <QInputDialog>
 #include <QRegularExpression>
+#include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <filesystem>
 #include <QFileSystemModel>
 #include <QFont>
@@ -87,7 +89,93 @@ class FileTreeView final : public QTreeView
 public:
     using QTreeView::QTreeView;
 
+    void configureColumnSizing()
+    {
+        header()->setStretchLastSection(false);
+        header()->setSectionResizeMode(QHeaderView::Interactive);
+        header()->viewport()->installEventFilter(this);
+        connect(header(), &QHeaderView::sectionResized, this, [this] {
+            if (!headerInteraction_ || applyingColumnWidths_ || columnFractions_.isEmpty())
+                return;
+            manualColumnWidths_ = true;
+            const double scale = columnScale_;
+            const int available = viewport()->width();
+            if (available <= 0)
+                return;
+            for (int column = 0; column < columnFractions_.size(); ++column) {
+                if (!isColumnHidden(column))
+                    columnFractions_[column] = columnWidth(column) / (available * scale);
+            }
+        });
+    }
+
+    void fitFolderColumns()
+    {
+        if (manualColumnWidths_) {
+            applyColumnWidths();
+            return;
+        }
+        const int available = viewport()->width();
+        if (available <= 0 || !header()->count())
+            return;
+
+        QList<int> widths;
+        int otherWidth = 0;
+        for (int column = 0; column < header()->count(); ++column) {
+            int preferred = qMax(header()->sectionSizeHint(column), sizeHintForColumn(column));
+            if (column == static_cast<int>(FilePanel::SortColumn::Modified))
+                preferred = qMax(preferred, fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12);
+            widths.append(qMax(header()->minimumSectionSize(), preferred));
+            if (column != 0 && !isColumnHidden(column))
+                otherWidth += widths.last();
+        }
+        // Give filenames the remaining space after fitting the metadata columns.
+        widths[0] = qMax(header()->minimumSectionSize(), available - otherWidth);
+        int totalWidth = 0;
+        for (const int width : std::as_const(widths))
+            totalWidth += width;
+        columnFractions_.clear();
+        for (const int width : std::as_const(widths))
+            columnFractions_.append(double(width) / totalWidth);
+        columnScale_ = visibleColumnScale();
+        applyColumnWidths();
+    }
+
+    void refreshAutoColumnWidths()
+    {
+        if (!manualColumnWidths_)
+            fitFolderColumns();
+    }
+
+    void setDateColumnHidden(bool hidden)
+    {
+        const QScopedValueRollback guard(applyingColumnWidths_, true);
+        if (isColumnHidden(static_cast<int>(FilePanel::SortColumn::Modified)) != hidden) {
+            setColumnHidden(static_cast<int>(FilePanel::SortColumn::Modified), hidden);
+            columnScale_ = visibleColumnScale();
+        }
+    }
+
 protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == header()->viewport()) {
+            if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+                headerInteraction_ = static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
+            } else if (event->type() == QEvent::MouseButtonRelease) {
+                headerInteraction_ = false;
+            }
+        }
+        return QTreeView::eventFilter(object, event);
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QTreeView::resizeEvent(event);
+        if (event->oldSize().width() != event->size().width())
+            applyColumnWidths();
+    }
+
     void keyPressEvent(QKeyEvent *event) override
     {
         CursorAction direction;
@@ -124,6 +212,43 @@ protected:
         }
         return QTreeView::selectionCommand(index, event);
     }
+
+private:
+    double visibleColumnScale() const
+    {
+        double total = 0.0;
+        double visible = 0.0;
+        for (int column = 0; column < columnFractions_.size(); ++column) {
+            total += columnFractions_[column];
+            if (!isColumnHidden(column))
+                visible += columnFractions_[column];
+        }
+        return visible > 0.0 ? total / visible : 1.0;
+    }
+
+    void applyColumnWidths()
+    {
+        if (applyingColumnWidths_ || columnFractions_.isEmpty() || viewport()->width() <= 0)
+            return;
+        const QScopedValueRollback guard(applyingColumnWidths_, true);
+        const double scale = columnScale_ * viewport()->width();
+        double cumulative = 0.0;
+        int previous = 0;
+        for (int column = 0; column < columnFractions_.size(); ++column) {
+            if (isColumnHidden(column))
+                continue;
+            cumulative += columnFractions_[column] * scale;
+            const int boundary = qRound(cumulative);
+            setColumnWidth(column, qMax(header()->minimumSectionSize(), boundary - previous));
+            previous = boundary;
+        }
+    }
+
+    QList<double> columnFractions_;
+    double columnScale_ = 1.0;
+    bool manualColumnWidths_ = false;
+    bool applyingColumnWidths_ = false;
+    bool headerInteraction_ = false;
 };
 
 QStringView fileExtension(QStringView name)
@@ -672,12 +797,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     view_->setSelectionBehavior(QAbstractItemView::SelectRows);
     view_->setSortingEnabled(true);
     view_->sortByColumn(static_cast<int>(SortColumn::Ext), Qt::AscendingOrder);
-    view_->header()->setStretchLastSection(false);
-    view_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    view_->header()->setSectionResizeMode(static_cast<int>(SortColumn::Size), QHeaderView::ResizeToContents);
-    view_->setColumnWidth(static_cast<int>(SortColumn::Ext), 60);
-    const int dateWidth = view_->fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12;
-    view_->setColumnWidth(3, qMax(145, dateWidth));
+    static_cast<FileTreeView *>(view_)->configureColumnSizing();
 
     connect(pathEdit_, &QLineEdit::returnPressed, this, [this] {
         if (openDirectory(pathEdit_->text()))
@@ -724,8 +844,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
                         return;
                     }
                 }
-                if (runningFolderValid_)
+                if (runningFolderValid_) {
                     filteredModel_->setFolderSize(runningFolder_, stats);
+                    static_cast<FileTreeView *>(view_)->refreshAutoColumnWidths();
+                }
             } else {
                 filteredModel_->forgetFolderSize(runningFolder_);
             }
@@ -1340,6 +1462,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         previousModel->deleteLater();
 
     filteredModel_->setRowsVisible(true);
+    static_cast<FileTreeView *>(view_)->fitFolderColumns();
     if (!changed)
         restoreMarks();
     restoreCursor(cursorName);
@@ -1437,6 +1560,8 @@ void FilePanel::showTemporary(QStandardItemModel *model, const QString &title, c
     temporaryModel_ = model;
     filteredModel_->setFolder(model, {}, true, false);
     view_->setRootIndex({});
+    static_cast<FileTreeView *>(view_)->setDateColumnHidden(inArchive());
+    static_cast<FileTreeView *>(view_)->fitFolderColumns();
     pathLabel_->setText(title);
     pathLabel_->setToolTip(title);
     pathStack_->setCurrentWidget(pathLabel_);
@@ -1453,7 +1578,7 @@ void FilePanel::leaveTemporary()
     temporaryModel_->deleteLater();
     temporaryModel_ = nullptr;
     archive_.reset();
-    view_->setColumnHidden(3, false);
+    static_cast<FileTreeView *>(view_)->setDateColumnHidden(false);
     resultPath_->hide();
     const QModelIndex root = localModel_ ? localModel_->index(directory_) : QModelIndex();
     QAbstractItemModel *model = networkModel_;
@@ -1461,6 +1586,7 @@ void FilePanel::leaveTemporary()
         model = localModel_;
     filteredModel_->setFolder(model, root, hasParent(directory_), false);
     view_->setRootIndex(filteredModel_->mapFromSource(root));
+    static_cast<FileTreeView *>(view_)->fitFolderColumns();
     pathLabel_->setText(QDir::toNativeSeparators(directory_));
     pathLabel_->setToolTip(pathLabel_->text());
     previousMarks_.swap(savedMarks_);
@@ -1501,7 +1627,6 @@ void FilePanel::showArchiveFolder(const QString &cursor)
     for (const auto &entry : archive_->children())
         add(entry);
     showTemporary(model, QDir::toNativeSeparators(path), cursor);
-    view_->setColumnHidden(3, true);
 }
 
 void FilePanel::showResults(const QList<QFileInfo> &files)
