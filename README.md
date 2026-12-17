@@ -30,7 +30,7 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 
 ### Symbolic links and file errors
 
-On Linux, the first symbolic link in a copy prompts for the whole operation. **Copy as links** preserves the original link text, including relative and broken links. **Follow links** copies the target files and folders under the link names, even outside the selected tree. **Abort** stops the copy. Moves and deletions act on links themselves.
+On Linux, symbolic links have an orange curved-arrow icon and show the link’s own size followed by the target size in parentheses, for example `34 (23 234 234)`. Library symlinks display only their own size. Directory targets show `<DIR>` until measured and unavailable targets show `?`. The first symbolic link in a copy prompts for the whole operation. **Copy as links** preserves the original link text, including relative and broken links. **Follow links** copies the target files and folders under the link names, even outside the selected tree. **Abort** stops the copy. Moves and deletions act on links themselves.
 
 If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. The summary shows the failure count and the first ten paths and reasons. For longer lists, **Show all** opens a temporary text report in the configured editor. Save a copy before exiting VovaCommander if you need to keep it.
 

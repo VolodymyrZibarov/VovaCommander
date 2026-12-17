@@ -21,6 +21,7 @@
 #include <QResizeEvent>
 #include <QScopedValueRollback>
 #include <filesystem>
+#include <QFile>
 #include <QFileSystemModel>
 #include <QFont>
 #include <QFrame>
@@ -36,6 +37,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QProcess>
 #include <QPromise>
 #include <QProgressDialog>
@@ -50,6 +52,9 @@
 #include <QtConcurrentRun>
 
 #include <optional>
+#ifdef Q_OS_LINUX
+#include <sys/stat.h>
+#endif
 
 struct DirectorySnapshot
 {
@@ -66,6 +71,9 @@ constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr int ReadFailureRole = Qt::UserRole + 53;
 constexpr int ExecutableRole = Qt::UserRole + 54;
+#ifdef Q_OS_LINUX
+constexpr int SymbolicLinkRole = Qt::UserRole + 55;
+#endif
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
@@ -291,6 +299,44 @@ int compareLibraryVersions(QStringView left, QStringView right)
     return 0;
 }
 
+#ifdef Q_OS_LINUX
+QString symbolicLinkSize(const QFileInfo &item)
+{
+    struct stat metadata {};
+    const QByteArray path = QFile::encodeName(item.absoluteFilePath());
+    return ::lstat(path.constData(), &metadata) == 0 && S_ISLNK(metadata.st_mode)
+        ? formatByteCount(metadata.st_size) : QStringLiteral("?");
+}
+
+QIcon symbolicLinkIcon(const QIcon &icon, const QSize &size, qreal devicePixelRatio)
+{
+    QPixmap pixmap = icon.pixmap(size, devicePixelRatio);
+    if (pixmap.isNull())
+        return icon;
+    const QSizeF logicalSize = pixmap.deviceIndependentSize();
+    const qreal badgeSize = qMin(logicalSize.width(), logicalSize.height()) * 0.60;
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(0, logicalSize.height() - badgeSize);
+    painter.scale(badgeSize / 12, badgeSize / 12);
+
+    QPainterPath arrow;
+    arrow.moveTo(1.0, 11.0);
+    arrow.cubicTo(1.0, 6.0, 3.0, 3.9, 6.5, 3.3);
+    arrow.lineTo(4.7, 1.5);
+    arrow.lineTo(11.0, 1.0);
+    arrow.lineTo(10.5, 7.3);
+    arrow.lineTo(8.5, 5.4);
+    arrow.cubicTo(5.8, 6.1, 4.6, 7.7, 4.6, 11.0);
+    arrow.closeSubpath();
+    painter.setPen(QPen(Qt::black, 0.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(iconOrange);
+    painter.drawPath(arrow);
+    painter.end();
+    return QIcon(pixmap);
+}
+#endif
+
 bool matchesSearch(const QModelIndex &index, const QString &prefix)
 {
     const QString name = index.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString();
@@ -322,13 +368,22 @@ public:
             && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)
             && matchesSearch(index, searchEdit_->text());
         const bool executable = !marked && index.data(ExecutableRole).toBool();
-        if (!marked && !searchCursor && !executable) {
+#ifdef Q_OS_LINUX
+        const bool linked = index.column() == 0 && index.data(SymbolicLinkRole).toBool();
+#else
+        const bool linked = false;
+#endif
+        if (!marked && !searchCursor && !executable && !linked) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
 
         QStyleOptionViewItem item(option);
         initStyleOption(&item, index);
+#ifdef Q_OS_LINUX
+        if (linked)
+            item.icon = symbolicLinkIcon(item.icon, item.decorationSize, view_->devicePixelRatioF());
+#endif
         item.state.setFlag(QStyle::State_Selected, searchCursor);
         const auto textRole = searchCursor ? QPalette::HighlightedText : QPalette::Text;
         if (marked) {
@@ -505,6 +560,10 @@ public:
             return false;
 #endif
         }
+#ifdef Q_OS_LINUX
+        if (index.isValid() && role == SymbolicLinkRole)
+            return !index.siblingAtColumn(0).data(ArchiveFolderRole).isValid() && fileInfo(index).isSymLink();
+#endif
         if (role != Qt::DisplayRole || !index.isValid())
             return QSortFilterProxyModel::data(index, role);
 
@@ -532,18 +591,26 @@ public:
             return item.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Size)) {
             const auto size = sizes_.constFind(nameIndex.data(QFileSystemModel::FilePathRole).toString());
+            QString formatted;
             if (size != sizes_.cend()) {
-                if (!*size)
-                    return QStringLiteral("?");
-                QString formatted = formatByteCount((*size)->bytes);
-                if ((*size)->incomplete)
+                formatted = *size ? formatByteCount((*size)->bytes) : QStringLiteral("?");
+                if (*size && (*size)->incomplete)
                     formatted.prepend(u'≥');
-                return formatted;
+            } else if (folder) {
+                formatted = QStringLiteral("<DIR>");
+            } else if (item.isFile()) {
+                formatted = formatByteCount(item.size());
             }
-            if (folder)
-                return QStringLiteral("<DIR>");
-            if (item.isFile())
-                return formatByteCount(item.size());
+#ifdef Q_OS_LINUX
+            if (item.isSymLink()) {
+                const QString linkSize = symbolicLinkSize(item);
+                if (name.startsWith(u"lib") && extensionGroup(extension) == u"so")
+                    return linkSize;
+                return QStringLiteral("%1 (%2)").arg(linkSize, formatted.isEmpty() ? QStringLiteral("?") : formatted);
+            }
+#endif
+            if (!formatted.isEmpty())
+                return formatted;
         }
         return QSortFilterProxyModel::data(index, role);
     }
