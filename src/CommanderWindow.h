@@ -38,7 +38,7 @@ private:
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move, bool queued = false,
                        std::shared_ptr<QTemporaryDir> stage = {});
-    void renameItem(const QFileInfo &item, const QString &name);
+    void renameItem(FilePanel *panel, const QFileInfo &item, const QString &name);
     void editSelectedFile();
     void createAndEditFile();
     void copySelectedPaths();

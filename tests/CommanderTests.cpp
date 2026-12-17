@@ -523,6 +523,51 @@ private slots:
 #endif
     }
 
+    void renameCursor()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        for (int i = 100; i < 200; ++i) {
+            QVERIFY(root.mkdir(QString::number(i)));
+            QVERIFY(QFile(root.filePath(QString::number(i) + ".txt")).open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", root.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        for (const auto &suffix : QStringList{"", ".txt"}) {
+            const QString before = "130" + suffix;
+            const QString after = "170a" + suffix;
+            panel->focusCreatedFolder(root.path(), before);
+            QTRY_COMPARE(panel->currentItem().fileName(), before);
+            view->scrollTo(view->currentIndex(), QAbstractItemView::PositionAtCenter);
+            const int top = view->visualRect(view->currentIndex()).top();
+            QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+            QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+            QTRY_COMPARE(panel->currentItem().fileName(), before);
+            QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+            QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+            auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+            editor->setText(after);
+            QTest::keyClick(editor, Qt::Key_Return);
+            QTRY_COMPARE(panel->currentItem().fileName(), after);
+            QVERIFY(root.exists(after));
+            QVERIFY(!root.exists(before));
+            QTRY_COMPARE(view->visualRect(view->currentIndex()).top(), top);
+            capture(&window, suffix.isEmpty() ? "rename-folder" : "rename-file");
+        }
+        window.close();
+        userSettings().clear();
+    }
+
     void paneTotals()
     {
         QTemporaryDir temp;

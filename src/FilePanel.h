@@ -43,6 +43,7 @@ public:
     void showDriveMenu();
     bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     void restoreDirectory(const QString &path);
+    void focusRenamedItem(const QFileInfo &item, const QString &name);
     void focusCreatedFolder(const QString &directory, const QString &name);
     void stepHistory(int direction);
     void sortFiles(SortColumn column);
@@ -130,6 +131,7 @@ private:
     QPointer<QProgressDialog> directoryProgress_;
     QSet<QString> previousMarks_;
     QString previousCursor_;
+    int renameCursorOffset_ = -1;
     QPointer<QWidget> focusBeforeProgress_;
     quint64 directoryRequest_ = 0;
     bool loadingDirectory_ = false;

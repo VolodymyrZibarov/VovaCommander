@@ -79,7 +79,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | F5 | Copy files or folders to an editable destination. A bare name makes a copy in the active folder. |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
-| Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. |
+| Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |
 | F8 | Send selected items to the Recycle Bin |
 | Shift+Delete | Permanently delete selected items after confirmation |

@@ -42,6 +42,7 @@
 #include <QPromise>
 #include <QProgressDialog>
 #include <QSortFilterProxyModel>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -1342,6 +1343,7 @@ void FilePanel::stepHistory(int direction)
 bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination)
 {
     leaveTemporary();
+    renameCursorOffset_ = -1;
     revealPath_.clear();
     const QString enteredPath = QDir::fromNativeSeparators(path);
     if (enteredPath.isEmpty()) {
@@ -1533,6 +1535,12 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     if (!changed)
         restoreMarks();
     restoreCursor(cursorName);
+    if (renameCursorOffset_ >= 0 && currentItem().fileName() == cursorName) {
+        const auto index = view_->currentIndex();
+        const int rowHeight = view_->visualRect(index).height();
+        const int step = view_->verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? rowHeight : 1;
+        view_->verticalScrollBar()->setValue((index.row() - renameCursorOffset_) * step);
+    }
     if (!revealPath_.isEmpty() && currentItem().absoluteFilePath() == revealPath_)
         view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     revealPath_.clear();
@@ -1563,6 +1571,20 @@ void FilePanel::refreshNetworkDirectory()
     if (!temporaryView() && !loadingDirectory_ && isNetworkPath(directory_)) {
         const QFileInfo item = currentItem();
         openDirectory(directory_, item.fileName().isEmpty() ? QStringLiteral("..") : item.fileName());
+    }
+}
+
+void FilePanel::focusRenamedItem(const QFileInfo &item, const QString &name)
+{
+    if (temporaryView() || loadingDirectory_ || directory_ != item.absolutePath())
+        return;
+    // Reload the sorted listing so the old and new names cannot coexist during a watcher update.
+    const QRect rect = view_->visualRect(view_->currentIndex());
+    if (openDirectory(directory_, name)) {
+        if (rect.height() > 0)
+            renameCursorOffset_ = qMax(0, rect.top() / rect.height());
+        if (previousMarks_.remove(item.fileName()))
+            previousMarks_.insert(name);
     }
 }
 

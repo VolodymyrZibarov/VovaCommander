@@ -79,7 +79,7 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
 | F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
-| Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. |
+| Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
 | F8 | Delete | Sends the selection to the system trash after confirmation. |
 | Shift+Delete | Permanently delete | Deletes the selection directly, including the contents of selected folders. Directory links are removed as links. |
@@ -143,6 +143,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+Inline rename (2026-12-17) passed the Qt 6.10.3 Linux Release XCB suite with the test-only D-Bus machine ID. Temporary files and folders covered Escape and moving 40 rows in sorted order while retaining the cursor position on screen. Inspected both captures under `build/rename/`.
 
 Linux clipboard (2026-12-17) passed Qt 6.10.3 Release CTest on XCB with the test-only D-Bus machine ID. Verified two marked names, URI and GNOME formats, paste from Cut with source retained and command text paste. Inspected `build/clipboard/clipboard.png`. Native file manager exchange remains in TODO.md.
 

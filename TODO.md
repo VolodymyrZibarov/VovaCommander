@@ -4,7 +4,6 @@
 
 Use disposable folders, run the Qt suite and inspect widget captures for each UI change.
 
-- [ ] Preserve cursor position through inline rename. Test files and folders across sort changes, cancellation and name conflicts. Clarify whether to follow the item or the row.
 - [ ] Insert the current basename with extension into the command field on Ctrl+Enter. Test both Enter keys, existing text, spaces, marks and parent rows. Confirm quoting preference.
 - [ ] Repair outgoing file drags to external apps. Check single and marked files, URI encoding, cancellation, internal drops and incoming drops.
 - [ ] Route plain Delete through F8. Test confirmation, cancellation, Shift+Delete and text editing.
@@ -19,5 +18,5 @@ Use disposable folders, run the Qt suite and inspect widget captures for each UI
 - [ ] On Windows x64 build Release with MSVC and Qt 6.10.3, run CTest and use install/VovaCommander.exe with disposable fixtures.
 - [ ] Check `.` opens the active folder in Explorer from either pane, including a mapped drive. Verify that launch failure leaves the command editable and that dot-prefixed commands still run.
 - [ ] Exchange clipboard files with Explorer both ways and drag files to Explorer and an editor. Check cancellation and source retention.
-- [ ] Verify rename cursor behavior, Ctrl+Enter insertion and Delete versus F8 in both panes. Verify Shift+Delete separately and check editing focus.
+- [ ] Verify the cursor follows renamed files and folders across sort changes and stays on the same screen row when possible. Check name conflicts and cancellation. Verify Ctrl+Enter insertion and Delete versus F8 in both panes. Verify Shift+Delete separately and check editing focus.
 - [ ] On Linux verify clipboard exchange and outbound drag with a native file manager and editor. Record desktop, session and target applications if problems persist.

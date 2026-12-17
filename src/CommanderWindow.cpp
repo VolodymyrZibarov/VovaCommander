@@ -188,7 +188,9 @@ CommanderWindow::CommanderWindow()
                 beginTransfer(items, items.first().absolutePath(), folder, {}, move);
         });
         connect(panel, &FilePanel::clipboardRequested, this, &CommanderWindow::clipboardFiles);
-        connect(panel, &FilePanel::renameRequested, this, &CommanderWindow::renameItem);
+        connect(panel, &FilePanel::renameRequested, this, [this, panel](const QFileInfo &item, const QString &name) {
+            renameItem(panel, item, name);
+        });
         connect(panel, &FilePanel::commandTextEntered, this, [this, panel](const QString &text) {
             setActivePanel(panel);
             commandLine_->typeText(text);
@@ -771,7 +773,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
     });
 }
 
-void CommanderWindow::renameItem(const QFileInfo &item, const QString &name)
+void CommanderWindow::renameItem(FilePanel *panel, const QFileInfo &item, const QString &name)
 {
     if (name == item.fileName())
         return;
@@ -793,10 +795,12 @@ void CommanderWindow::renameItem(const QFileInfo &item, const QString &name)
         if (!canceled() && !folder.rename(item.fileName(), name))
             return QStringLiteral("Could not rename “%1”.").arg(item.fileName());
         return {};
-    }, [this](const QString &error) {
+    }, [this, panel, item, name](const QString &error) {
         if (!error.isEmpty())
             QMessageBox::warning(this, QStringLiteral("Rename"), error);
-    }, [this] { refreshNetworkPanels(); });
+        else
+            panel->focusRenamedItem(item, name);
+    }, [this, panel] { oppositePanel(panel)->refreshNetworkDirectory(); });
 }
 
 void CommanderWindow::createFolder()
