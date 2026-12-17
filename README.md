@@ -10,7 +10,7 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 ### ZIP archives
 
-Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
+Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to its default application. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
 F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
@@ -71,7 +71,6 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Alt+F7 | Search subfolders by filename fragment or wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
 | Ctrl+C / Ctrl+V | Copy file and folder references / paste copies into the active folder |
 | F1 | Show keyboard shortcuts |
-| F3 | Open the selected file in the viewer |
 | Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |
 | F4 | Open the selected file in the editor |
 | Shift+F4 | Create or edit a named file in the active folder |
@@ -89,7 +88,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
-Use **Options → Settings** to choose programs for F3, F4, and F9. Empty viewer and editor fields use the Windows default app for `.txt` files. An empty terminal field keeps automatic terminal detection.
+Use **Options → Settings** to choose programs for F4 and F9. An empty editor field uses the Windows default app for `.txt` files. On Linux, it prefers Sublime Text (`subl` on PATH) when installed and otherwise uses the file’s default application. An empty terminal field keeps automatic terminal detection.
 
 ## Build on Linux
 

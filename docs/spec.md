@@ -14,7 +14,7 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 The same C++ reader and pane navigation are enabled on all platforms. Qt provides seekable file I/O, temporary storage and background execution. Statically linked miniz 3.1.2 reads the central directory and streams stored and deflated files. Extraction rechecks each selected entry by index, name, size and CRC before writing to a numeric staging file. A failed or canceled extraction discards the staging directory. Linux build and desktop validation remain pending.
 
-Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to the configured viewer. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
+Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to its default application. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
 F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
@@ -75,8 +75,7 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 
 | Key | Operation | Behavior |
 | --- | --- | --- |
-| F3 | View | Opens one selected file using the configured viewer or the Windows default app for `.txt` files. |
-| F4 | Edit | Opens one selected file using the configured editor or the Windows default app for `.txt` files. |
+| F4 | Edit | Opens one selected file using the configured editor or automatic editor selection. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
 | F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
@@ -107,7 +106,7 @@ Copy, move and deletion errors show the path and reason. Skip continues, Skip al
 
 The final dialog counts encountered failures, excluding intentional conflict skips and items never attempted after Abort. It lists the first ten paths and reasons. More than ten adds an ellipsis and Show all, which writes the full UTF-8 report to a temporary .txt file and opens it with the configured editor. Reports are removed on application exit. The next queued job waits for the summary to close.
 
-**Options → Settings** saves the program choices per user. Viewer and editor programs receive the selected file's absolute path as one argument. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
+**Options → Settings** saves the program choices per user. The editor receives the selected file’s absolute path as one argument. Automatic editor selection uses the Windows default app for `.txt` files, or on Linux prefers Sublime Text (`subl` on PATH) and falls back to the file’s default application. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
 **File** contains Exit. **Commands** contains Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
@@ -144,6 +143,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+F3 removal and automatic editor selection (2026-12-17) passed the Qt 6.10.3 Linux Release build and all 28 Qt Test cases on XCB with the test-only D-Bus machine ID. Verified F3 is unbound, F4 prefers a fixture `subl` executable, manual editor selection takes precedence, an unavailable configured editor reports failure, and automatic selection with no `subl` uses the default application handler. Verified ZIP member contents through the same default application handler and removal of the legacy viewer preference on saving Settings. Inspected the toolbar at 1100 × 640 and 880 × 540, Settings, shortcut dialog and portable launch captures under `build/editor-check`. The portable application opened and closed normally. Actual Sublime Text and Windows desktop verification remain pending.
 
 Version 0.3.6 (2026-12-17) built on Linux with Qt 6.10.3 Release and passed all 27 Qt test cases on XCB with the test-only D-Bus machine ID. The refreshed portable install opened and closed with the title `Vova Commander v0.3.6`. Inspected `build/version-036.png`. Windows verification is pending.
 

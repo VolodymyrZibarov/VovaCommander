@@ -117,7 +117,7 @@ private:
     bool totalsDirty_ = false;
     QLabel *resultPath_;
     std::unique_ptr<ZipBrowser> archive_;
-    QList<std::shared_ptr<QTemporaryDir>> viewedFiles_;
+    QList<std::shared_ptr<QTemporaryDir>> openedArchiveFiles_;
     QStandardItemModel *temporaryModel_ = nullptr;
     QString savedCursor_;
     QSet<QString> savedMarks_;

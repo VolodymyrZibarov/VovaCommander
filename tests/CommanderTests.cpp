@@ -1,6 +1,7 @@
 #include "CommanderWindow.h"
 #include "CommandLine.h"
 #include "FileCompare.h"
+#include "FilePrograms.h"
 #include <QTableView>
 #include <QScopeGuard>
 #include <QMessageBox>
@@ -976,6 +977,96 @@ private slots:
     }
 
 #ifdef Q_OS_LINUX
+    void editorSelection()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("bin"));
+        QVERIFY(root.mkdir("files"));
+        const QByteArray previousPath = qgetenv("PATH");
+        const auto cleanup = qScopeGuard([previousPath] {
+            qputenv("PATH", previousPath);
+            userSettings().remove("programs");
+            QDesktopServices::unsetUrlHandler("file");
+        });
+        const auto makeEditor = [&](const QString &name) {
+            QFile script(root.filePath(name));
+            if (!script.open(QIODevice::WriteOnly))
+                return false;
+            script.write("#!/bin/sh\nprintf '%s\\n%s\\n' \"$0\" \"$1\" > editor-result\n");
+            script.close();
+            return script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        QVERIFY(makeEditor("bin/subl"));
+        QVERIFY(makeEditor("custom editor"));
+        QFile file(root.filePath("files/file name.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QFile result(root.filePath("files/editor-result"));
+        qputenv("PATH", root.filePath("bin").toLocal8Bit());
+        userSettings().remove("programs/editor");
+        userSettings().setValue("programs/viewer", root.filePath("custom editor"));
+        userSettings().setValue("panes/left", QFileInfo(file).absolutePath());
+        userSettings().setValue("panes/right", QFileInfo(file).absolutePath());
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), QFileInfo(file).absolutePath());
+        panel->focusCreatedFolder(panel->directory(), QFileInfo(file).fileName());
+        QTRY_COMPARE(panel->currentItem().absoluteFilePath(), file.fileName());
+        QTest::keyClick(view, Qt::Key_F3);
+        QVERIFY(!result.exists());
+        for (auto *action : window.findChildren<QAction *>())
+            QVERIFY(action->shortcut() != QKeySequence(Qt::Key_F3));
+        capture(&window, "editor-window");
+        window.resize(880, 540);
+        capture(&window, "editor-window-small");
+        QTest::keyClick(view, Qt::Key_F4);
+        const QByteArray expected = root.filePath("bin/subl").toLocal8Bit() + '\n' + file.fileName().toLocal8Bit() + '\n';
+        QTRY_COMPARE(QFileInfo(result).size(), expected.size());
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), expected);
+        result.close();
+        QVERIFY(result.remove());
+        userSettings().setValue("programs/editor", root.filePath("custom editor"));
+        QVERIFY(FilePrograms::openEditor(QFileInfo(file)));
+        const QByteArray custom = root.filePath("custom editor").toLocal8Bit() + '\n' + file.fileName().toLocal8Bit() + '\n';
+        QTRY_COMPARE(QFileInfo(result).size(), custom.size());
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), custom);
+        result.close();
+        userSettings().setValue("programs/editor", root.filePath("missing editor"));
+        QVERIFY(!FilePrograms::openEditor(QFileInfo(file)));
+        userSettings().remove("programs/editor");
+        QVERIFY(QFile::remove(root.filePath("bin/subl")));
+        QDesktopServices::setUrlHandler("file", this, "recordOpen");
+        openedUrl_.clear();
+        QVERIFY(FilePrograms::openEditor(QFileInfo(file)));
+        QCOMPARE(openedUrl_.toLocalFile(), file.fileName());
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                capture(dialog, "editor-settings");
+                dialog->accept();
+            }
+        });
+        FilePrograms::configure(&window);
+        QVERIFY(!userSettings().contains("programs/viewer"));
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                capture(dialog, "editor-shortcuts");
+                dialog->reject();
+            }
+        });
+        QTest::keyClick(view, Qt::Key_F1);
+    }
+
     void runExtensionlessFile()
     {
         QTemporaryDir temp;
@@ -996,6 +1087,7 @@ private slots:
         QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
         QTest::keyClick(view, Qt::Key_End);
         QCOMPARE(view->currentIndex().data().toString(), QString("test program"));
+        openedUrl_.clear();
         QDesktopServices::setUrlHandler("file", this, "recordOpen");
         const auto reset = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
         QTest::keyClick(view, Qt::Key_Return);
@@ -1359,6 +1451,17 @@ private slots:
         QCOMPARE(files.size(), 1);
         QCOMPARE(files.first().fileName(), QString("hello.txt"));
         QCOMPARE(files.first().size(), 5);
+#ifdef Q_OS_LINUX
+        openedUrl_.clear();
+        QDesktopServices::setUrlHandler("file", this, "recordOpen");
+        const auto resetHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        QTest::keyClick(view, Qt::Key_Return);
+        QFile openedMember(openedUrl_.toLocalFile());
+        QCOMPARE(QFileInfo(openedMember).fileName(), QString("hello.txt"));
+        QVERIFY(openedMember.open(QIODevice::ReadOnly));
+        QCOMPARE(openedMember.readAll(), QByteArray("hello"));
+        openedMember.close();
+#endif
         QTest::keyClick(view, Qt::Key_Backspace);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));
         QTRY_VERIFY(window.isActiveWindow());

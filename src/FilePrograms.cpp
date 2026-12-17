@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QUrl>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -24,12 +25,6 @@
 #endif
 
 namespace {
-
-QString settingsKey(FilePrograms::Mode mode)
-{
-    return mode == FilePrograms::Mode::View ? QStringLiteral("programs/viewer")
-                                          : QStringLiteral("programs/editor");
-}
 
 #ifdef Q_OS_WIN
 bool launchWithShell(const QString &path, const wchar_t *programId = nullptr)
@@ -95,8 +90,12 @@ void FilePrograms::configure(QWidget *parent)
         return edit;
     };
 
-    const auto *viewer = addProgram(QStringLiteral("Viewer (F3)"), settingsKey(Mode::View), QStringLiteral("Default text application"));
-    const auto *editor = addProgram(QStringLiteral("Editor (F4)"), settingsKey(Mode::Edit), QStringLiteral("Default text application"));
+    const auto *editor = addProgram(QStringLiteral("Editor (F4)"), QStringLiteral("programs/editor"),
+#ifdef Q_OS_LINUX
+                                    QStringLiteral("Detect the editor automatically"));
+#else
+                                    QStringLiteral("Default text application"));
+#endif
     const auto *terminal = addProgram(QStringLiteral("Terminal (F9)"), QStringLiteral("programs/terminal"),
                                       QStringLiteral("Detect the terminal automatically"));
     auto *readWarnings = new QCheckBox(QStringLiteral("Show folder read warnings"), &dialog);
@@ -110,8 +109,8 @@ void FilePrograms::configure(QWidget *parent)
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    settings.setValue(settingsKey(Mode::View), QDir::fromNativeSeparators(viewer->text().trimmed()));
-    settings.setValue(settingsKey(Mode::Edit), QDir::fromNativeSeparators(editor->text().trimmed()));
+    settings.remove(QStringLiteral("programs/viewer"));
+    settings.setValue(QStringLiteral("programs/editor"), QDir::fromNativeSeparators(editor->text().trimmed()));
     settings.setValue(QStringLiteral("programs/terminal"), QDir::fromNativeSeparators(terminal->text().trimmed()));
     settings.setValue(QStringLiteral("navigation/showFolderReadWarnings"), readWarnings->isChecked());
     settings.sync();
@@ -119,10 +118,13 @@ void FilePrograms::configure(QWidget *parent)
         QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save the file programs."));
 }
 
-bool FilePrograms::open(const QFileInfo &file, Mode mode)
+bool FilePrograms::openEditor(const QFileInfo &file)
 {
-    const QSettings settings = userSettings();
-    const QString program = settings.value(settingsKey(mode)).toString();
+    QString program = configuredEditor();
+#ifdef Q_OS_LINUX
+    if (program.isEmpty())
+        program = QStandardPaths::findExecutable(QStringLiteral("subl"));
+#endif
     const QString path = file.absoluteFilePath();
     if (program.isEmpty())
         return openWithDefaultTextApp(path);
@@ -140,9 +142,9 @@ bool FilePrograms::openAssociatedFile(const QString &path)
 #endif
 }
 
-QString FilePrograms::configuredProgram(Mode mode)
+QString FilePrograms::configuredEditor()
 {
-    return userSettings().value(settingsKey(mode)).toString();
+    return userSettings().value(QStringLiteral("programs/editor")).toString();
 }
 
 QString FilePrograms::terminalProgram()

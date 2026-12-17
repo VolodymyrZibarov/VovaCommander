@@ -39,7 +39,7 @@ private:
                        const QString &destination, const QString &targetName, bool move, bool queued = false,
                        std::shared_ptr<QTemporaryDir> stage = {});
     void renameItem(const QFileInfo &item, const QString &name);
-    void openSelectedFile(bool edit);
+    void editSelectedFile();
     void createAndEditFile();
     void copySelectedPaths();
     void showShortcuts();
@@ -61,7 +61,6 @@ private:
     QAction *compareAction_;
     QAction *newFolderAction_;
     QAction *renameAction_;
-    QAction *viewAction_;
     QAction *editAction_;
     QAction *copyAction_;
     QAction *moveAction_;

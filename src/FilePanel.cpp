@@ -1424,10 +1424,10 @@ void FilePanel::openItem(const QModelIndex &index)
             QList<QFileInfo> file{filteredModel_->fileInfo(row)};
             auto stage = extractSelection(file);
             if (stage) {
-                if (FilePrograms::open(file.first(), FilePrograms::Mode::View))
-                    viewedFiles_.append(stage);
+                if (FilePrograms::openAssociatedFile(file.first().absoluteFilePath()))
+                    openedArchiveFiles_.append(stage);
                 else
-                    QMessageBox::warning(this, QStringLiteral("View"), QStringLiteral("Could not open this file."));
+                    QMessageBox::warning(this, QStringLiteral("Open file"), QStringLiteral("Could not open this file."));
             }
         }
         return;
