@@ -30,6 +30,7 @@
 #include <QMenuBar>
 #include <QDir>
 #include <QFile>
+#include <QFileSystemModel>
 #include <QFrame>
 #include <QMenu>
 #include <QToolButton>
@@ -177,7 +178,7 @@ private slots:
         QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
         const auto parent = view->model()->index(0, 0, view->rootIndex());
         const auto failure = view->model()->index(1, 0, view->rootIndex());
-        QCOMPARE(parent.data().toString(), QString(".."));
+        QCOMPARE(parent.data().toString(), QString("[..]"));
         QCOMPARE(failure.data().toString(), QString("<read failed>"));
         QVERIFY(!(failure.flags() & Qt::ItemIsSelectable));
         QVERIFY(!failure.data(Qt::ToolTipRole).toString().isEmpty());
@@ -206,7 +207,7 @@ private slots:
 
         QCOMPARE(QProcess::execute(QStringLiteral("icacls.exe"), {native, "/remove:d", account}), 0);
         QTest::keyClick(view, Qt::Key_R, Qt::ControlModifier);
-        QTRY_COMPARE(view->model()->index(1, 0, view->rootIndex()).data().toString(), QString("inside.txt"));
+        QTRY_COMPARE(view->model()->index(1, 0, view->rootIndex()).data().toString(), QString("inside"));
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/1    Folders 0/0    Bytes 0/0");
         capture(&window, "read-recovered-small");
         QAction *settings = nullptr;
@@ -402,7 +403,7 @@ private slots:
         for (int row = -1; row < 3; ++row) {
             const auto index = view->model()->index(row, 0, view->rootIndex());
             view->setCurrentIndex(index);
-            const QString expected = row <= 0 ? QString() : index.data().toString();
+            const QString expected = row <= 0 ? QString() : index.data(QFileSystemModel::FileNameRole).toString();
             for (auto key : {Qt::Key_F7, Qt::Key_F4}) {
                 QTRY_VERIFY(window.isActiveWindow());
                 bool checked = false;

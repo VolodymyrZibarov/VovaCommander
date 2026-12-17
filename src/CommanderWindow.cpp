@@ -253,7 +253,7 @@ CommanderWindow::CommanderWindow()
                       [this, column] { activePanel_->sortFiles(column); });
     };
     sortShortcut(Qt::Key_F3, FilePanel::SortColumn::Name);
-    sortShortcut(Qt::Key_F4, FilePanel::SortColumn::Type);
+    sortShortcut(Qt::Key_F4, FilePanel::SortColumn::Ext);
     sortShortcut(Qt::Key_F5, FilePanel::SortColumn::Modified);
     sortShortcut(Qt::Key_F6, FilePanel::SortColumn::Size);
 

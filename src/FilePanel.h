@@ -34,7 +34,7 @@ class FilePanel final : public QWidget
     Q_OBJECT
 
 public:
-    enum class SortColumn { Name, Size, Type, Modified };
+    enum class SortColumn { Name, Ext, Size, Modified };
 
     explicit FilePanel(const QString &name, QWidget *parent = nullptr);
     ~FilePanel() override;

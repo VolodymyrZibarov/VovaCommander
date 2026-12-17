@@ -63,6 +63,7 @@ constexpr int ArchiveFolderRole = Qt::UserRole + 51;
 constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr int ReadFailureRole = Qt::UserRole + 53;
+constexpr int ExecutableRole = Qt::UserRole + 54;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
@@ -127,8 +128,42 @@ protected:
 
 QStringView fileExtension(QStringView name)
 {
+    if (name.startsWith(u"lib")) {
+        static const QRegularExpression sharedLibrary(QStringLiteral(R"(\Alib.*\.(so(?:\.[0-9]+)*)\z)"),
+                                                        QRegularExpression::DotMatchesEverythingOption);
+        const auto match = sharedLibrary.matchView(name);
+        if (match.hasMatch())
+            return name.mid(match.capturedStart(1));
+    }
     const qsizetype dot = name.lastIndexOf(u'.');
     return dot > 0 ? name.mid(dot + 1) : QStringView();
+}
+
+QStringView extensionGroup(QStringView extension)
+{
+    return extension.startsWith(u"so.") ? extension.first(2) : extension;
+}
+
+int compareLibraryVersions(QStringView left, QStringView right)
+{
+    const auto leftParts = left.split(u'.');
+    const auto rightParts = right.split(u'.');
+    for (qsizetype i = 1; i < qMin(leftParts.size(), rightParts.size()); ++i) {
+        auto a = leftParts[i];
+        auto b = rightParts[i];
+        while (a.size() > 1 && a.front() == u'0')
+            a = a.sliced(1);
+        while (b.size() > 1 && b.front() == u'0')
+            b = b.sliced(1);
+        if (a.size() != b.size())
+            return a.size() < b.size() ? -1 : 1;
+        const int comparison = a.compare(b);
+        if (comparison != 0)
+            return comparison;
+    }
+    if (leftParts.size() != rightParts.size())
+        return leftParts.size() < rightParts.size() ? -1 : 1;
+    return 0;
 }
 
 bool matchesSearch(const QModelIndex &index, const QString &prefix)
@@ -161,7 +196,8 @@ public:
         const bool searchCursor = !searchEdit_->isHidden()
             && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)
             && matchesSearch(index, searchEdit_->text());
-        if (!marked && !searchCursor) {
+        const bool executable = !marked && index.data(ExecutableRole).toBool();
+        if (!marked && !searchCursor && !executable) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
@@ -169,8 +205,14 @@ public:
         QStyleOptionViewItem item(option);
         initStyleOption(&item, index);
         item.state.setFlag(QStyle::State_Selected, searchCursor);
-        if (marked)
-            item.palette.setColor(searchCursor ? QPalette::HighlightedText : QPalette::Text, iconOrange);
+        const auto textRole = searchCursor ? QPalette::HighlightedText : QPalette::Text;
+        if (marked) {
+            item.palette.setColor(textRole, iconOrange);
+        } else if (executable) {
+            const auto backgroundRole = searchCursor ? QPalette::Highlight : QPalette::Base;
+            const bool dark = item.palette.color(backgroundRole).lightness() < 128;
+            item.palette.setColor(textRole, QColor(dark ? "#79D98A" : "#176A32"));
+        }
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
         if (searchCursor && index.column() == 0)
@@ -296,19 +338,75 @@ public:
         return sourceFileInfo(mapToSource(index));
     }
 
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override
+    {
+        if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
+            if (section == static_cast<int>(FilePanel::SortColumn::Ext))
+                return QStringLiteral("Ext");
+            if (section == static_cast<int>(FilePanel::SortColumn::Size))
+                return QStringLiteral("Size");
+        }
+        return QSortFilterProxyModel::headerData(section, orientation, role);
+    }
+
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
-        if (role == Qt::DisplayRole && index.siblingAtColumn(0).data(ArchiveFolderRole).isValid())
-            return QSortFilterProxyModel::data(index, role);
-        if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Modified))
-            return fileInfo(index).lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-        if (role == Qt::DisplayRole && index.column() == static_cast<int>(FilePanel::SortColumn::Type)) {
-            const QFileInfo item = fileInfo(index);
-            const QString name = index.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString();
-            return item.isDir() || item.isJunction() ? QString() : fileExtension(name).toString();
+        if (index.isValid() && role == Qt::TextAlignmentRole) {
+            if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
+                return int(Qt::AlignLeft | Qt::AlignVCenter);
+            if (index.column() == static_cast<int>(FilePanel::SortColumn::Size))
+                return int(Qt::AlignRight | Qt::AlignVCenter);
         }
-        if (role == Qt::DisplayRole && index.column() == 1) {
-            const auto size = sizes_.constFind(index.siblingAtColumn(0).data(QFileSystemModel::FilePathRole).toString());
+        if (index.isValid() && role == ExecutableRole) {
+            const auto nameIndex = index.siblingAtColumn(0);
+            const auto archivedFolder = nameIndex.data(ArchiveFolderRole);
+#ifdef Q_OS_WIN
+            if (archivedFolder.isValid() ? archivedFolder.toBool() : !fileInfo(index).isFile())
+                return false;
+            static const QSet<QString> executableExtensions = {
+                QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("bat"), QStringLiteral("cmd"),
+                QStringLiteral("scr"), QStringLiteral("ps1"), QStringLiteral("vbs"), QStringLiteral("vbe"),
+                QStringLiteral("js"), QStringLiteral("jse"), QStringLiteral("wsf"), QStringLiteral("wsh"),
+                QStringLiteral("msc")
+            };
+            const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
+            return executableExtensions.contains(fileExtension(name).toString().toLower());
+#elif defined(Q_OS_LINUX)
+            if (archivedFolder.isValid())
+                return false;
+            const QFileInfo item = fileInfo(index);
+            return item.isFile() && item.permissions().testAnyFlags(QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+#else
+            return false;
+#endif
+        }
+        if (role != Qt::DisplayRole || !index.isValid())
+            return QSortFilterProxyModel::data(index, role);
+
+        const QModelIndex nameIndex = index.siblingAtColumn(0);
+        const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
+        const QVariant archivedFolder = nameIndex.data(ArchiveFolderRole);
+        const QFileInfo item = fileInfo(index);
+        const bool folder = name == QStringLiteral("..")
+            || (archivedFolder.isValid() ? archivedFolder.toBool() : item.isDir() || item.isJunction());
+        const QStringView extension = folder ? QStringView() : fileExtension(name);
+        if (index.column() == static_cast<int>(FilePanel::SortColumn::Name)) {
+            if (folder)
+                return QStringLiteral("[%1]").arg(name);
+            if (!extension.isEmpty())
+                return name.left(name.size() - extension.size() - 1);
+        }
+        if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
+            return extension.toString();
+        if (archivedFolder.isValid()) {
+            if (index.column() == static_cast<int>(FilePanel::SortColumn::Size) && folder)
+                return QStringLiteral("<DIR>");
+            return QSortFilterProxyModel::data(index, role);
+        }
+        if (index.column() == static_cast<int>(FilePanel::SortColumn::Modified))
+            return item.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        if (index.column() == static_cast<int>(FilePanel::SortColumn::Size)) {
+            const auto size = sizes_.constFind(nameIndex.data(QFileSystemModel::FilePathRole).toString());
             if (size != sizes_.cend()) {
                 if (!*size)
                     return QStringLiteral("?");
@@ -317,7 +415,8 @@ public:
                     formatted.prepend(u'≥');
                 return formatted;
             }
-            const QFileInfo item = fileInfo(index);
+            if (folder)
+                return QStringLiteral("<DIR>");
             if (item.isFile())
                 return formatByteCount(item.size());
         }
@@ -365,7 +464,7 @@ private:
         for (int row = 0; row < rowCount(mapFromSource(folder_)); ++row) {
             const QModelIndex item = index(row, 0, mapFromSource(folder_));
             if (item.data(QFileSystemModel::FilePathRole).toString() == path) {
-                const QModelIndex sizeIndex = item.siblingAtColumn(1);
+                const QModelIndex sizeIndex = item.siblingAtColumn(static_cast<int>(FilePanel::SortColumn::Size));
                 emit dataChanged(sizeIndex, sizeIndex, {Qt::DisplayRole});
                 break;
             }
@@ -421,10 +520,22 @@ protected:
             if (leftInfo.size() != rightInfo.size())
                 return leftInfo.size() < rightInfo.size();
             break;
-        case FilePanel::SortColumn::Type: {
-            const int comparison = names_.compare(fileExtension(leftName), fileExtension(rightName));
+        case FilePanel::SortColumn::Ext: {
+            const QStringView leftExt = fileExtension(leftName);
+            const QStringView rightExt = fileExtension(rightName);
+            const int comparison = names_.compare(extensionGroup(leftExt), extensionGroup(rightExt));
             if (comparison != 0)
                 return comparison < 0;
+            if (extensionGroup(leftExt).compare(u"so", Qt::CaseInsensitive) == 0) {
+                const auto leftBase = QStringView(leftName).chopped(leftExt.size() + 1);
+                const auto rightBase = QStringView(rightName).chopped(rightExt.size() + 1);
+                const int baseComparison = names_.compare(leftBase, rightBase);
+                if (baseComparison != 0)
+                    return baseComparison < 0;
+                const int versionComparison = compareLibraryVersions(leftExt, rightExt);
+                if (versionComparison != 0)
+                    return versionComparison < 0;
+            }
             break;
         }
         case FilePanel::SortColumn::Modified:
@@ -448,7 +559,7 @@ private:
 void FileSelectionDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
 {
     auto *line = static_cast<QLineEdit *>(editor);
-    const QString name = index.data().toString();
+    const QString name = index.data(QFileSystemModel::FileNameRole).toString();
     const QFileInfo item = static_cast<const PanelFileModel *>(index.model())->fileInfo(index);
     const QStringView extension = fileExtension(name);
     const qsizetype selectionEnd = item.isDir() || item.isJunction() || extension.isEmpty()
@@ -495,6 +606,11 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     pathStack_->addWidget(pathLabel_);
     pathStack_->addWidget(pathEdit_);
     view_->setAccessibleName(name);
+    const QFont headerFont = view_->header()->font();
+    QFont listFont = view_->font();
+    listFont.setWeight(QFont::DemiBold);
+    view_->setFont(listFont);
+    view_->header()->setFont(headerFont);
     selectionSummary_->setAccessibleName(QStringLiteral("%1 selection total").arg(name));
     selectionSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     selectionSummary_->setObjectName(QStringLiteral("paneTotals"));
@@ -540,7 +656,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
             resultPath_->setText(QDir::toNativeSeparators(currentItem().absoluteFilePath()));
     });
 
-    networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"), QStringLiteral("Size"), QStringLiteral("Date Modified")});
     filteredModel_->setFolder(networkModel_, {}, false);
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view_->setModel(filteredModel_);
@@ -555,12 +671,13 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     view_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     view_->setSelectionBehavior(QAbstractItemView::SelectRows);
     view_->setSortingEnabled(true);
-    view_->sortByColumn(static_cast<int>(SortColumn::Type), Qt::AscendingOrder);
+    view_->sortByColumn(static_cast<int>(SortColumn::Ext), Qt::AscendingOrder);
     view_->header()->setStretchLastSection(false);
     view_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    view_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    view_->resizeColumnToContents(2);
-    view_->setColumnWidth(3, 145);
+    view_->header()->setSectionResizeMode(static_cast<int>(SortColumn::Size), QHeaderView::ResizeToContents);
+    view_->setColumnWidth(static_cast<int>(SortColumn::Ext), 60);
+    const int dateWidth = view_->fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12;
+    view_->setColumnWidth(3, qMax(145, dateWidth));
 
     connect(pathEdit_, &QLineEdit::returnPressed, this, [this] {
         if (openDirectory(pathEdit_->text()))
@@ -1105,7 +1222,7 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
         entry->setData(name, QFileSystemModel::FileNameRole);
         entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(item), FileInfoRole);
-        networkModel_->appendRow({entry, new QStandardItem(size), new QStandardItem, new QStandardItem});
+        networkModel_->appendRow({entry, new QStandardItem, new QStandardItem(size), new QStandardItem});
     };
     if (hasParent(listing.path))
         add({}, QStringLiteral(".."), {}, {});
@@ -1363,8 +1480,8 @@ std::shared_ptr<QTemporaryDir> FilePanel::extractSelection(QList<QFileInfo> &ite
 void FilePanel::showArchiveFolder(const QString &cursor)
 {
     auto *model = new QStandardItemModel(this);
-    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"),
-                                      QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"),
+                                      QStringLiteral("Size"), QStringLiteral("Date Modified")});
     const auto path = archive_->currentPath();
     const auto folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
     const auto fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
@@ -1378,8 +1495,7 @@ void FilePanel::showArchiveFolder(const QString &cursor)
             row->setData(QVariant::fromValue(QFileInfo(path + entry.name)), FileInfoRole);
         }
         auto *size = new QStandardItem(entry.folder ? QString() : formatByteCount(entry.size));
-        auto *type = new QStandardItem(entry.folder ? QString() : fileExtension(entry.name).toString());
-        model->appendRow({row, size, type, new QStandardItem});
+        model->appendRow({row, new QStandardItem, size, new QStandardItem});
     };
     add({QStringLiteral(".."), true, 0});
     for (const auto &entry : archive_->children())
@@ -1393,8 +1509,8 @@ void FilePanel::showResults(const QList<QFileInfo> &files)
     if (files.isEmpty() || loadingDirectory_ || inArchive())
         return;
     auto *model = new QStandardItemModel(this);
-    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Size"),
-                                      QStringLiteral("Type"), QStringLiteral("Date Modified")});
+    model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"),
+                                      QStringLiteral("Size"), QStringLiteral("Date Modified")});
     const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
     for (const auto &file : files) {
         auto *entry = new QStandardItem(icon, file.fileName());
