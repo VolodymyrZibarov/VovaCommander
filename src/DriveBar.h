@@ -13,6 +13,9 @@ public:
     explicit DriveBar(QWidget *parent);
     void setDirectory(const QString &directory);
     void showMenu();
+#ifdef Q_OS_LINUX
+    static QString mountForPath(const QString &path);
+#endif
 
 signals:
     void driveRequested(const QString &path);

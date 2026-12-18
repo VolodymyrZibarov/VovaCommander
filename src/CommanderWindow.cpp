@@ -1,4 +1,5 @@
 #include "CommanderWindow.h"
+#include "DriveBar.h"
 #include "AppColors.h"
 
 #include "CommandLine.h"
@@ -79,6 +80,8 @@ QString driveRoot(const QString &path)
     if (directory.size() >= 3 && directory.at(1) == u':' && directory.at(2) == u'/')
         return directory.left(3).toUpper();
     return {};
+#elif defined(Q_OS_LINUX)
+    return DriveBar::mountForPath(path);
 #else
     return QDir::isAbsolutePath(path) ? QStringLiteral("/") : QString();
 #endif
@@ -389,7 +392,8 @@ bool CommanderWindow::changeDrive(FilePanel *panel, const QString &drive)
     const QString root = driveRoot(drive);
     const QString remembered = driveRoot(other) == root ? other : lastDrivePaths_.value(root);
     const QFileInfo folder(remembered);
-    const bool useRemembered = isNetworkPath(remembered) || (folder.isDir() && folder.isReadable());
+    const bool useRemembered = driveRoot(remembered) == root
+        && (isNetworkPath(remembered) || (folder.isDir() && folder.isReadable()));
     if (!panel->openDirectory(useRemembered ? remembered : drive))
         return false;
 

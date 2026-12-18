@@ -219,6 +219,10 @@ void CommandLine::showHistory()
             break;
     }
     showCompletions(matches);
+    if (!matches.isEmpty()) {
+        auto *popup = completer_->popup();
+        popup->setCurrentIndex(popup->model()->index(0, 0));
+    }
 }
 
 void CommandLine::completePath(const QString &text)

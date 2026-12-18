@@ -15,6 +15,7 @@
 #include "ZipBrowser.h"
 
 #include <QClipboard>
+#include <QCompleter>
 #include <QMimeData>
 #include <QDesktopServices>
 #include <QUrl>
@@ -435,6 +436,143 @@ private slots:
                 QVERIFY(checked);
             }
         }
+    }
+
+#ifdef Q_OS_LINUX
+    void removableVolumes()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto card = temp.filePath("Boot");
+        const auto data = temp.filePath("Data");
+        QVERIFY(QDir().mkdir(card));
+        QVERIFY(QDir().mkdir(data));
+        const auto script = [&](QString name, QByteArray content) {
+            QFile file(temp.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write("#!/bin/sh\n" + content) > 0
+                && file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        QVERIFY(script("lsblk", QString(R"json(
+cd "$(dirname "$0")"
+if test -f removed; then echo '{"blockdevices":[]}'; exit; fi
+mount='"%1"'
+if test -f unmounted; then mount=null; fi
+cat <<END
+{"blockdevices":[
+{"name":"/dev/root","mountpoint":"/"},
+{"name":"/dev/loop1","type":"loop","mountpoint":"/snap/app/42"},
+{"name":"/dev/testcard","rm":true},
+{"name":"/dev/testcard1","pkname":"/dev/testcard","label":"Boot","fstype":"vfat","mountpoint":$mount},
+{"name":"/dev/testcard2","pkname":"/dev/testcard","label":"Data","fstype":"ext4","mountpoint":"%2"}]}
+END
+)json").arg(card, data).toUtf8()));
+        QVERIFY(script("udisksctl", R"sh(
+cd "$(dirname "$0")"
+if test "$*" = "unmount --block-device /dev/testcard1"; then touch unmounted; exit; fi
+echo "Device busy" >&2
+exit 1
+)sh"));
+        const auto path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+        qputenv("PATH", temp.path().toUtf8() + ':' + path);
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto panes = window.findChildren<FilePanel *>();
+        QCOMPARE(panes.size(), 2);
+        auto *bar = panes.first()->findChild<DriveBar *>();
+        const auto button = [bar](QString name) -> QToolButton * {
+            for (auto *b : bar->findChildren<QToolButton *>())
+                if (b->isVisible() && b->text() == name)
+                    return b;
+            return nullptr;
+        };
+        QTRY_VERIFY(button("Boot") && button("Data"));
+        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 3);
+        QCOMPARE(button("/")->contextMenuPolicy(), Qt::DefaultContextMenu);
+        button("Data")->click();
+        QTRY_COMPARE(panes.first()->directory(), data);
+        QCOMPARE(panes.last()->directory(), temp.path());
+        QVERIFY(button("Data")->isChecked());
+        QVERIFY(!button("/")->isChecked());
+        QCOMPARE(DriveBar::mountForPath(data + "2/path"), QString("/"));
+        capture(&window, "volumes");
+        const auto unmount = [&](QToolButton *drive) {
+            QTimer::singleShot(80, bar, [&] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                if (!menu)
+                    return;
+                capture(menu, "unmount");
+                QTest::keyClick(menu, Qt::Key_Down);
+                QTest::keyClick(menu, Qt::Key_Return);
+            });
+            drive->customContextMenuRequested(QPoint(0, 0));
+        };
+        unmount(button("Boot"));
+        QTRY_VERIFY(button("Boot") && !button("Boot")->isEnabled());
+        QVERIFY(button("Data")->isEnabled());
+        window.resize(880, 540);
+        capture(&window, "volumes-small");
+        for (auto *pane : panes) {
+            auto *list = pane->findChild<DriveBar *>();
+            bool disabled = false;
+            QTimer::singleShot(80, list, [&] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                if (!menu)
+                    return;
+                for (auto *action : menu->actions())
+                    if (action->text() == "Boot")
+                        disabled = !action->isEnabled();
+                menu->close();
+            });
+            list->showMenu();
+            QVERIFY(disabled);
+        }
+        bool busy = false;
+        QTimer close;
+        connect(&close, &QTimer::timeout, &window, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                busy = box->text().contains("busy");
+                box->accept();
+            }
+        });
+        close.start(20);
+        unmount(button("Data"));
+        QTRY_VERIFY(busy);
+        QVERIFY(button("Data")->isEnabled());
+        QVERIFY(QFile(temp.filePath("removed")).open(QIODevice::WriteOnly));
+        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 1);
+    }
+#endif
+
+    void historySelection()
+    {
+        CommandLine line;
+        line.resize(660, line.sizeHint().height());
+        line.show();
+        auto *input = line.findChild<QLineEdit *>();
+        input->setFocus();
+        QVERIFY(QTest::qWaitForWindowActive(&line));
+        QSignalSpy runs(&line, &CommandLine::runRequested);
+        for (const QString &text : {"history-test first", "history-test second"}) {
+            input->setText(text);
+            QTest::keyClick(input, Qt::Key_Return);
+        }
+        input->setText("history-test");
+        QTest::keyClick(input, Qt::Key_Down, Qt::ControlModifier);
+        auto *popup = line.findChild<QCompleter *>()->popup();
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->currentIndex().row(), 0);
+        QVERIFY(popup->selectionModel()->isSelected(popup->currentIndex()));
+        QCOMPARE(popup->currentIndex().data().toString(), QString("history-test second"));
+        QCOMPARE(input->text(), QString("history-test"));
+        capture(popup, "history");
+        QTest::keyClick(popup, Qt::Key_Tab);
+        QCOMPARE(input->text(), QString("history-test second"));
+        QCOMPARE(runs.size(), 2);
     }
 
     void insertCommandName()

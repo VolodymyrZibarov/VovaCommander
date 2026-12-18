@@ -70,6 +70,10 @@ set(commander_sources
     src/ZipReader.h
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND commander_sources src/LinuxVolumes.cpp src/LinuxVolumes.h)
+endif()
+
 qt_add_executable(VovaCommander WIN32 src/main.cpp ${commander_sources})
 target_compile_features(VovaCommander PRIVATE cxx_std_17)
 target_compile_definitions(VovaCommander PRIVATE VOVACOMMANDER_VERSION="${PROJECT_VERSION}")
