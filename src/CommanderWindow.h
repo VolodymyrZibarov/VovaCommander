@@ -5,6 +5,7 @@
 #include <memory>
 
 class QTemporaryDir;
+struct ZipSource;
 
 class FilePanel;
 class OperationQueue;
@@ -37,7 +38,7 @@ private:
     void clipboardFiles(bool paste);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move, bool queued = false,
-                       std::shared_ptr<QTemporaryDir> stage = {});
+                       std::shared_ptr<QTemporaryDir> stage = {}, std::shared_ptr<const ZipSource> archive = {});
     void renameItem(FilePanel *panel, const QFileInfo &item, const QString &name);
     void editSelectedFile();
     void createAndEditFile();

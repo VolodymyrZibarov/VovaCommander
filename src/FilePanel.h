@@ -10,6 +10,7 @@
 #include <memory>
 
 class ZipBrowser;
+struct ZipSource;
 class QTemporaryDir;
 
 class QFileSystemModel;
@@ -54,6 +55,7 @@ public:
     void refresh();
     void showResults(const QList<QFileInfo> &files);
     void revealFile(const QFileInfo &file);
+    std::shared_ptr<const ZipSource> archiveSource() const;
     bool inArchive() const { return bool(archive_); }
     std::shared_ptr<QTemporaryDir> extractSelection(QList<QFileInfo> &items);
     bool temporaryView() const { return temporaryModel_ != nullptr; }

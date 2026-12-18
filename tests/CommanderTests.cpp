@@ -9,6 +9,8 @@
 #include "DriveBar.h"
 #include "FilePanel.h"
 #include "FileTransfer.h"
+#include "FileOperations_p.h"
+#include "FileConflicts.h"
 #include "OperationQueue.h"
 #include "MultiRename.h"
 #include "UserSettings.h"
@@ -1834,23 +1836,33 @@ exit 1
         QTest::keyClick(view, Qt::Key_Backspace);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));
         QTRY_VERIFY(window.isActiveWindow());
+        OperationQueue *queue = nullptr;
+        for (auto *child : window.findChildren<QWidget *>())
+            if (auto *operations = dynamic_cast<OperationQueue *>(child))
+                queue = operations;
+        QVERIFY(queue);
+        std::function<void()> release;
+        queue->submit(true, [&](auto, auto done) { release = done; });
         QString requested;
         QTimer::singleShot(100, &window, [&] {
             auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
             if (prompt) {
                 requested = QDir::fromNativeSeparators(prompt->textValue());
-                prompt->accept();
+                QTest::keyClick(prompt, Qt::Key_F2);
             }
         });
         QTest::keyClick(view, Qt::Key_F5);
         QCOMPARE(requested, out + "/folder");
         QFile result(temp.filePath("out/folder/hello.txt"));
+        QVERIFY(!result.exists());
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QVERIFY(!panel->temporaryView());
+        release();
+        QTRY_VERIFY(!queue->busy());
         QTRY_VERIFY(result.exists());
         QVERIFY(result.open(QIODevice::ReadOnly));
         QCOMPARE(result.readAll(), QByteArray("hello"));
         QVERIFY(!QFile::exists(temp.filePath("out/unselected.bin")));
-        QTest::keyClick(view, Qt::Key_Backspace);
-        QVERIFY(!panel->temporaryView());
         QCOMPARE(panel->currentItem().fileName(), QString("sample.zip"));
         QTest::keyClick(view, Qt::Key_Return);
         QVERIFY(panel->inArchive());
@@ -1861,6 +1873,120 @@ exit 1
             return p->directory() == temp.path() && !p->temporaryView();
         }));
         userSettings().clear();
+    }
+
+    void directZipTransfer()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("out"));
+        QFile zip(root.filePath("direct.zip"));
+        QVERIFY(zip.open(QIODevice::WriteOnly));
+        // Deflated nested file, empty folder, zero-length file, second selection and an unselected file.
+        const QByteArray bytes = QByteArray::fromBase64(
+            "UEsDBBQAAAAIAJNTkl2+05DQkQAAAAAAAgANAAAAZGlyL3N1Yi9sYXJnZe3BMQEAAADCoJ7rH8TDGkABAAAAAAAAAAAAAAAAAAAA"
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA3ABQSwMEFAAAAAgAk1OSXQAAAAACAAAAAAAAAAoAAABkaXIvZW1w"
+            "dHkvAwBQSwMEFAAAAAgAk1OSXQAAAAACAAAAAAAAAAgAAABkaXIvemVybwMAUEsDBBQAAAAIAJNTkl2gqdtKBgAAAAQAAAAGAAAA"
+            "c2Vjb25ky0ksLgEAUEsDBBQAAAAIAJNTkl1OQdTWCQAAAAcAAAAFAAAAb3RoZXLLTM/LL0pNAQBQSwECFAMUAAAACACTU5JdvtOQ"
+            "0JEAAAAAAAIADQAAAAAAAAAAAAAAgAEAAAAAZGlyL3N1Yi9sYXJnZVBLAQIUAxQAAAAIAJNTkl0AAAAAAgAAAAAAAAAKAAAAAAAA"
+            "AAAAEAD9QbwAAABkaXIvZW1wdHkvUEsBAhQDFAAAAAgAk1OSXQAAAAACAAAAAAAAAAgAAAAAAAAAAAAAAIAB5gAAAGRpci96ZXJv"
+            "UEsBAhQDFAAAAAgAk1OSXaCp20oGAAAABAAAAAYAAAAAAAAAAAAAAIABDgEAAHNlY29uZFBLAQIUAxQAAAAIAJNTkl1OQdTWCQAA"
+            "AAcAAAAFAAAAAAAAAAAAAACAATgBAABvdGhlclBLBQYAAAAABQAFABABAABkAQAAAAA=");
+        QCOMPARE(zip.write(bytes), bytes.size());
+        zip.close();
+        auto browser = ZipBrowser::open(nullptr, zip.fileName());
+        QVERIFY(browser);
+        auto archive = browser->source();
+        const QList<QFileInfo> items{QFileInfo("dir"), QFileInfo("second")};
+        QWidget owner;
+        owner.show();
+        FileConflicts conflicts(&owner, "Extract");
+        FileOperations::TransferProgress progress;
+        const auto copy = [&](bool cancel) {
+            return QtConcurrent::run([&, cancel] {
+                return FileOperations::runTransfer(items, root.path(), root.filePath("out"), {}, false,
+                    progress, conflicts, [&] { return cancel && progress.snapshot().transferredBytes > 0; }, &archive);
+            });
+        };
+        auto full = copy(false);
+        QTRY_VERIFY(full.isFinished());
+        QVERIFY(full.result().validDestination);
+        QVERIFY(full.result().failures.isEmpty());
+        const auto final = progress.snapshot();
+        QCOMPARE(final.totalFiles, 3);
+        QCOMPARE(final.completedFiles, 3);
+        QCOMPARE(final.totalBytes, 131076);
+        QCOMPARE(final.transferredBytes, final.totalBytes);
+        QCOMPARE(final.completedBytes, final.totalBytes);
+        QVERIFY(QFileInfo(root.filePath("out/dir/empty")).isDir());
+        QVERIFY(root.exists("out/dir/zero"));
+        QVERIFY(!root.exists("out/other"));
+        QFile large(root.filePath("out/dir/sub/large"));
+        QVERIFY(large.open(QIODevice::ReadOnly));
+        QCOMPARE(large.readAll(), QByteArray(131072, 'Z'));
+        large.close();
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        QCOMPARE(large.write("preserve"), 8);
+        large.close();
+        QVERIFY(root.remove("out/second"));
+
+        QStringList answers{"Overwrite"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        progress.update([](auto &p) { p = {}; });
+        auto partial = copy(true);
+        QTRY_VERIFY(partial.isFinished());
+        QVERIFY(answers.isEmpty());
+        QVERIFY(progress.snapshot().transferredBytes > 0);
+        QVERIFY(progress.snapshot().transferredBytes < 131072);
+        QCOMPARE(progress.snapshot().completedFiles, 0);
+        QVERIFY(!root.exists("out/second"));
+        QCOMPARE(QDir(root.filePath("out/dir/sub")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList{"large"});
+        QVERIFY(large.open(QIODevice::ReadOnly));
+        QCOMPARE(large.readAll(), QByteArray("preserve"));
+        large.close();
+
+        // Hold the transfer at the second selection's conflict to inspect the real copy dialog.
+        QVERIFY(root.mkdir("progress"));
+        QVERIFY(QFile(root.filePath("progress/second")).open(QIODevice::WriteOnly));
+        auto state = std::make_shared<OperationState>();
+        state->paused = true;
+        bool done = false;
+        startFileTransfer(&owner, items, root.path(), root.filePath("progress"), {}, false,
+                          [](const auto &r) { QVERIFY(r.failures.isEmpty()); }, [&] { done = true; },
+                          state, std::make_shared<ZipSource>(archive));
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QCOMPARE(dialog->findChildren<QProgressBar *>().size(), 2);
+        state->paused = false;
+        QTRY_VERIFY(state->progress.contains("2 / 3"));
+        QStringList labels;
+        for (auto *label : dialog->findChildren<QLabel *>())
+            labels.append(label->text());
+        QVERIFY(labels.join(" ").contains("131 072 / 131 076 bytes"));
+        QVERIFY(labels.join(" ").contains("MB/s"));
+        capture(dialog, "zip-progress");
+        dialog->resize(425, dialog->height());
+        capture(dialog, "zip-progress-small");
+        answers = {"Overwrite"};
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(QFileInfo(root.filePath("progress/second")).size(), 4);
+
+        // The queued directory entry no longer agrees with the archive.
+        archive.members.first().crc ^= 1;
+        answers = {"Overwrite", "Abort"};
+        progress.update([](auto &p) { p = {}; });
+        auto changed = copy(false);
+        QTRY_VERIFY(changed.isFinished());
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(changed.result().failures.size(), 1);
+        QVERIFY(large.open(QIODevice::ReadOnly));
+        QCOMPARE(large.readAll(), QByteArray("preserve"));
     }
 
     void nativeZip()

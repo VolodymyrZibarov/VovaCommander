@@ -47,7 +47,8 @@ private:
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,
                                const QString &targetName, bool move,
-                               TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled);
+                               TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled,
+                               const ZipSource *archive = nullptr);
 
 QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, TransferProgress &progress,
                        FileConflicts &conflicts, const CancellationCheck &canceled);

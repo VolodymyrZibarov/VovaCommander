@@ -12,7 +12,9 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to its default application. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
-F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
+F5 extracts selected files and folders directly on the destination drive. Press F2 in the destination prompt to queue the job before extraction starts. The copy dialog shows current-file and overall progress, file counts, uncompressed bytes and speed in MB/s. Cancel discards the unfinished file or new folder. Files already published remain in place.
+
+Ctrl+C still unpacks the selection into temporary storage for clipboard applications. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
 ### Search results
 

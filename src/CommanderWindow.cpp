@@ -713,14 +713,7 @@ void CommanderWindow::transferFiles(bool move)
         }
     }
 
-    std::shared_ptr<QTemporaryDir> stage;
-    if (panel->inArchive()) {
-        stage = panel->extractSelection(items);
-        if (!stage)
-            return;
-    }
-    beginTransfer(items, stage ? items.first().absolutePath() : source, destination.absolutePath(),
-                  targetName, move, queued, stage);
+    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued, {}, panel->archiveSource());
 }
 
 void CommanderWindow::clipboardFiles(bool paste)
@@ -767,7 +760,7 @@ void CommanderWindow::clipboardFiles(bool paste)
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
                                     const QString &destination, const QString &targetName, bool move, bool queued,
-                                    std::shared_ptr<QTemporaryDir> stage)
+                                    std::shared_ptr<QTemporaryDir> stage, std::shared_ptr<const ZipSource> archive)
 {
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     operations_->submit(queued, [=](auto state, auto done) {
@@ -784,7 +777,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
             updateActions();
             refreshNetworkPanels();
             done();
-        }, state);
+        }, state, archive);
     });
 }
 

@@ -216,14 +216,14 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
 void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move,
                        std::function<void(const FileTransferResult &)> report, std::function<void()> finished,
-                            std::shared_ptr<OperationState> state)
+                       std::shared_ptr<OperationState> state, std::shared_ptr<const ZipSource> archive)
 {
     auto conflicts = std::make_shared<FileConflicts>(owner, move ? QStringLiteral("Move failed") : QStringLiteral("Copy failed"));
     startMeasuredOperation<FileTransferResult>(
         owner, true, move ? QStringLiteral("Moving items") : QStringLiteral("Copying items"),
         move ? QStringLiteral("Files moved: %1 / %2") : QStringLiteral("Files copied: %1 / %2"),
-        [items, source, destination, targetName, move, conflicts](TransferProgress &progress, const CancellationCheck &canceled) {
-            return runTransfer(items, source, destination, targetName, move, progress, *conflicts, canceled);
+        [items, source, destination, targetName, move, conflicts, archive](TransferProgress &progress, const CancellationCheck &canceled) {
+            return runTransfer(items, source, destination, targetName, move, progress, *conflicts, canceled, archive.get());
         }, std::move(report), std::move(finished), std::move(state));
 }
 

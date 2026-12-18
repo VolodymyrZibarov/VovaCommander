@@ -1696,6 +1696,11 @@ void FilePanel::leaveTemporary()
     focusList();
 }
 
+std::shared_ptr<const ZipSource> FilePanel::archiveSource() const
+{
+    return archive_ ? std::make_shared<ZipSource>(archive_->source()) : nullptr;
+}
+
 std::shared_ptr<QTemporaryDir> FilePanel::extractSelection(QList<QFileInfo> &items)
 {
     return archive_ ? archive_->extract(this, items) : nullptr;

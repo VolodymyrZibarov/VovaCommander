@@ -1,14 +1,17 @@
 #include "FileOperations_p.h"
 
 #include "FileConflicts.h"
+#include "ZipBrowser.h"
 
 #include <QDir>
+#include <QMap>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QSet>
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <memory>
 
 namespace FileOperations {
@@ -21,6 +24,7 @@ struct Entry
     qint64 size = 0;
     bool directory = false;
     bool link = false;
+    const ZipMember *member = nullptr;
 };
 
 struct TransferItem
@@ -38,6 +42,8 @@ struct TransferContext
     FileConflicts &conflicts;
     const CancellationCheck &canceled;
     bool batch = false;
+    ZipReader *reader = nullptr;
+    QString archivePath;
 };
 
 bool isRegularDirectory(const QFileInfo &item)
@@ -155,9 +161,61 @@ QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan
     return {};
 }
 
-QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, const CancellationCheck &canceled,
+// Include implicit folders. Sorting with a trailing slash keeps each subtree
+// together so the normal transfer loop can skip an inaccessible folder.
+QString collectZipEntries(const QList<const ZipMember *> &members, const ZipSource &archive,
+                          TransferItem &plan, const CancellationCheck &canceled)
+{
+    if (members.isEmpty())
+        return QStringLiteral("The selected ZIP entry is no longer available.");
+    QMap<QString, const ZipMember *> paths;
+    const QString root = archive.prefix + plan.name;
+    plan.source = archive.path + '/' + root;
+    for (const auto *member : members) {
+        if (canceled())
+            return {};
+        const QString relative = member->path.mid(root.size() + 1);
+        const auto duplicate = [&] {
+            return QStringLiteral("Duplicate or conflicting ZIP path: %1").arg(member->path);
+        };
+        if (!member->directory) {
+            if (paths.contains(relative) || paths.contains(relative + '/'))
+                return duplicate();
+            paths.insert(relative, member);
+        }
+        QString folder = member->directory ? relative : relative.section('/', 0, -2);
+        if (relative.isEmpty() && !member->directory)
+            continue;
+        for (;;) {
+            if (paths.contains(folder))
+                return duplicate();
+            const QString key = folder + '/';
+            if (paths.contains(key))
+                break;
+            paths.insert(key, nullptr);
+            if (folder.isEmpty())
+                break;
+            folder = folder.section('/', 0, -2);
+        }
+    }
+    plan.directory = paths.contains("/");
+    paths.remove("/");
+    for (auto it = paths.cbegin(); it != paths.cend(); ++it) {
+        if (canceled())
+            return {};
+        const auto *member = it.value();
+        const QString relative = member ? it.key() : it.key().chopped(1);
+        const QString source = relative.isEmpty() ? plan.source : plan.source + '/' + relative;
+        plan.entries.append({relative.isEmpty() ? plan.name : relative, source, member ? member->size : 0,
+                             !member, false, member});
+    }
+    return {};
+}
+
+QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, TransferContext &context,
                      const std::function<void(qint64)> &progress)
 {
+    const auto &canceled = context.canceled;
     if (canceled())
         return {};
     const QString &source = entry.source;
@@ -175,7 +233,9 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, co
         return QStringLiteral("Cannot stage the file in the destination. %1").arg(stage.errorString());
     const QString stagedFile = stage.filePath(QStringLiteral("contents"));
     QString error;
-    if (entry.link) {
+    if (entry.member) {
+        error = context.reader->extract(*entry.member, stagedFile, progress);
+    } else if (entry.link) {
         std::error_code ec;
         std::filesystem::copy_symlink(QFileInfo(source).filesystemFilePath(), QFileInfo(stagedFile).filesystemFilePath(), ec);
         if (ec)
@@ -201,10 +261,12 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
 {
     const QString &source = entry.source;
     const QFileInfo item(source);
-    if (entry.link != item.isSymLink() || item.isJunction()
-        || (!entry.link && (!item.isFile() || item.size() != entry.size)))
+    if (!entry.member && (entry.link != item.isSymLink() || item.isJunction()
+        || (!entry.link && (!item.isFile() || item.size() != entry.size))))
         return QStringLiteral("The file changed after the transfer was planned.");
 
+    if (entry.member && QFileInfo(destination) == QFileInfo(context.archivePath))
+        return QStringLiteral("Cannot overwrite the source ZIP archive.");
     const FileTarget target = context.conflicts.resolve(source, destination, context.batch, context.canceled);
     if (!target.error.isEmpty() || target.action == FileConflictAction::Abort)
         return target.error;
@@ -223,15 +285,16 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
         state.fileBytes = 0;
         state.fileFinished = false;
     });
-    const QString error = copyToTarget(entry, target, move, context.canceled, [&](qint64 bytes) {
+    const QString error = copyToTarget(entry, target, move, context, [&](qint64 bytes) {
         context.progress.update([&](Progress &state) {
             state.fileBytes = qBound<qint64>(0, bytes, entry.size);
             state.transferredBytes += qMax<qint64>(0, bytes - lastReported);
             lastReported = qMax(lastReported, bytes);
         });
     });
+    const bool completed = error.isEmpty() && !context.canceled();
     context.progress.update([&](Progress &state) {
-        if (error.isEmpty() && !context.canceled()) {
+        if (completed) {
             ++state.completedFiles;
             state.completedBytes += entry.size;
             state.fileBytes = entry.size;
@@ -251,11 +314,11 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
         return transferEntry(item.entries.constFirst(), target, move, context);
 
     const QFileInfo root(item.source);
-    if (!isRegularDirectory(root))
+    if (!context.reader && !isRegularDirectory(root))
         return QStringLiteral("The source folder changed after the transfer was planned.");
 
     const bool merge = isRegularDirectory(QFileInfo(target));
-    if (merge && (isWithinFolder(root, QFileInfo(target), context.canceled)
+    if (!context.reader && merge && (isWithinFolder(root, QFileInfo(target), context.canceled)
                   || isWithinFolder(QFileInfo(target), root, context.canceled)))
         return QStringLiteral("Source and destination folders cannot overlap.");
     if (!merge && hasFileSystemEntry(target))
@@ -293,7 +356,7 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
             || relativeParent.startsWith(QStringLiteral("../")) || QDir::isAbsolutePath(relativeParent)) {
             reason = QStringLiteral("The destination folder changed during the transfer.");
         } else if (entry.directory) {
-            if (!isRegularDirectory(QFileInfo(entry.source)))
+            if (!context.reader && !isRegularDirectory(QFileInfo(entry.source)))
                 reason = QStringLiteral("The source folder changed after the transfer was planned.");
             else if (!isRegularDirectory(QFileInfo(outputPath)) && !output.mkdir(entry.relativePath))
                 reason = QStringLiteral("Cannot create destination folder “%1”.").arg(QDir(target).filePath(entry.relativePath));
@@ -345,13 +408,16 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,
                                const QString &targetName, bool move,
-                               TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled)
+                               TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled,
+                               const ZipSource *archive)
 {
     FileTransferResult result;
+    if (archive && move)
+        return {false, {}};
     const bool mixedSources = std::any_of(items.cbegin(), items.cend(), [&](const QFileInfo &item) {
         return item.absolutePath() != source;
     });
-    const QString targetPath = resolveDestination(source, destination, !move && (mixedSources || !targetName.isEmpty()));
+    const QString targetPath = resolveDestination(source, destination, !move && (archive || mixedSources || !targetName.isEmpty()));
     result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;
@@ -361,6 +427,27 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     qint64 totalBytes = 0;
     const CancellationCheck stop = [&] { return canceled() || conflicts.aborted(); };
     TransferContext context{progress, conflicts, stop};
+    std::unique_ptr<ZipReader> reader;
+    QHash<QString, QList<const ZipMember *>> selected;
+    if (archive) {
+        reader = std::make_unique<ZipReader>(archive->path, stop);
+        if (const auto error = reader->open(); !error.isEmpty())
+            return {true, {archive->path + ": " + error}};
+        context.reader = reader.get();
+        context.archivePath = archive->path;
+        for (const auto &item : items)
+            selected.insert(item.fileName(), {});
+        for (const auto &member : archive->members) {
+            if (stop())
+                return result;
+            if (!member.path.startsWith(archive->prefix))
+                continue;
+            const QString relative = member.path.mid(archive->prefix.size());
+            auto group = selected.find(relative.section('/', 0, 0));
+            if (group != selected.end() && safeArchivePath(member.path))
+                group.value().append(&member);
+        }
+    }
     for (QFileInfo item : items) {
         if (stop())
             break;
@@ -370,14 +457,17 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         plan.source = item.absoluteFilePath();
         plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
         QSet<QString> ancestors;
-        const QString error = collectEntry(item, {}, plan, QFileInfo(target.filePath(plan.destinationName)),
-                                           move, ancestors, context);
+        const QString error = archive
+            ? collectZipEntries(selected[plan.name], *archive, plan, stop)
+            : collectEntry(item, {}, plan, QFileInfo(target.filePath(plan.destinationName)), move, ancestors, context);
         if (!error.isEmpty()) {
             conflicts.fail(plan.source, error, stop);
             continue;
         }
         for (const Entry &entry : std::as_const(plan.entries)) {
             if (!entry.directory) {
+                if (entry.size > std::numeric_limits<qint64>::max() - totalBytes)
+                    return {true, {QStringLiteral("The total transfer size is too large.")}};
                 ++totalFiles;
                 totalBytes += entry.size;
             }

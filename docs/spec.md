@@ -12,11 +12,13 @@ VovaCommander is a keyboard-oriented desktop file manager. Two side-by-side pane
 
 ### ZIP archives
 
-The same C++ reader and pane navigation are enabled on all platforms. Qt provides seekable file I/O, temporary storage and background execution. Statically linked miniz 3.1.2 reads the central directory and streams stored and deflated files. Extraction rechecks each selected entry by index, name, size and CRC before writing to a numeric staging file. A failed or canceled extraction discards the staging directory. Linux build and desktop validation remain pending.
+The same C++ reader and pane navigation are enabled on all platforms. Qt provides seekable file I/O, temporary storage and background execution. Statically linked miniz 3.1.2 reads the central directory and streams stored and deflated files. F5 snapshots the archive path, current prefix and member metadata so a queued job can run after the pane leaves the ZIP. The worker counts selected files recursively and includes implicit and empty folders. It opens the archive once, checks each file by index, name, size and CRC, and streams blocks to private staging on the destination filesystem. The normal copy conflict rules apply. Only verified files replace existing files by rename. No second copy through the system temporary directory is needed.
 
 Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to its default application. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
-F5 and Ctrl+C copy selected files and folders out of the current archive directory. Only the selection is unpacked into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
+F5 extracts selected files and folders directly on the destination drive. Press F2 in the destination prompt to queue the job before extraction starts. The copy dialog shows current-file and overall progress, file counts, uncompressed bytes and speed in MB/s. Cancel discards the unfinished file or new folder. Files already published remain in place.
+
+Ctrl+C still unpacks the selection into temporary storage for clipboard applications. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
 ### Search results
 
@@ -148,7 +150,9 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 
 ### Linux verification record
 
-2026-12-18 · Linux Qt 6.10.3 Release, offscreen with a test-only D-Bus machine ID. Simulated two SD partitions and a Snap mount. Verified pane navigation, disabled buttons and menu entries after unmounting, busy errors and removal. Ctrl+Down selected the newest match without submitting and Tab inserted it. Inspected widget captures in `build/volumes`. Physical devices, a live UDisks session and Windows remain unverified.
+2026-12-18 · Linux Qt 6.10.3 Release passed all 35 tests on XCB with the test-only D-Bus machine ID. Verified F2 queueing across ZIP navigation, nested files, empty folders, zero-byte files, byte and file counts, and preservation of existing content on mid-file cancellation and changed archive metadata. Inspected the regular copy dialog at two widths in `build/volumes/zip-progress*.png`. The portable install opened and closed at 1100 × 640 (`build/volumes/smoke/build/version-040.png`). Windows MSVC verification remains pending.
+
+2026-12-18 · Linux Qt 6.10.3 Release, offscreen and XCB with a test-only D-Bus machine ID. Simulated two SD partitions and a Snap mount. Verified pane navigation, disabled buttons and menu entries after unmounting, busy errors and removal. Ctrl+Down selected the newest match without submitting and Tab inserted it. Inspected widget captures in `build/volumes`. Physical devices, a live UDisks session and Windows remain unverified.
 
 Delete shortcut (2026-12-17) passed on Linux Qt 6.10.3 Release with XCB and the test-only D-Bus machine ID. F8 and Delete showed the trash prompt, Shift+Delete showed the permanent prompt, cancellation kept the fixture, and Delete edited the inline name. Inspected the help and confirmation captures under `build/delete/`.
 

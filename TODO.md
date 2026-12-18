@@ -11,16 +11,9 @@
   - Refresh in the background. Clear stale values when switching shares or losing a connection. Distinguish unavailable space information from zero bytes free.
   - Verify Linux network mounts, including two panes browsing different shares on the same server.
 
-### File operations
-
-- [ ] Stream ZIP entries directly to the destination folder. Avoid a second copy and the need for enough space in the temporary directory for all uncompressed files (for example, on C: when extracting to another drive).
-  - Let F2 queue the entire operation before extraction begins. Support cancellation during extraction and remove incomplete output without damaging existing files.
-  - Count all selected files, including those inside selected folders, and calculate their total uncompressed size. Use the regular copy dialog to show current-file and overall progress, files completed and bytes extracted against their totals, and speed in MB/s.
-
 ## Linux and shared desktop checks
 
 - [ ] On a real two-volume SD card, verify both drive bars and Alt+F1/Alt+F2 show root and both volumes without Snap mounts. Unmount one via its context menu. It should remain visible but disabled while the other stays accessible. Check remount, busy errors and removal.
-
 - [ ] Verify the cursor follows renamed files and folders across sort changes and stays on the same screen row when possible. Check name conflicts and cancellation. Verify Ctrl+Enter insertion and Delete versus F8 in both panes. Verify Shift+Delete separately and check editing focus.
 - [ ] On Linux check marked file drags to a native file manager, cancellation, internal copies and moves, and incoming drops. Repeat clipboard and drag checks on Wayland. Record desktop, session and target applications if problems persist.
 - [ ] Check mount navigation, default applications, F9 terminal launch and trash behavior across Linux desktops and distributions.

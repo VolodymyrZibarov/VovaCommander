@@ -21,6 +21,7 @@ public:
 
     static std::unique_ptr<ZipBrowser> open(QWidget *owner, const QString &path);
     QString currentPath() const { return archive_ + u'/' + prefix_; }
+    ZipSource source() const { return {archive_, prefix_, members_}; }
     int skipped() const { return skipped_; }
     bool atRoot() const { return prefix_.isEmpty(); }
     void enter(const QString &name) { prefix_ += name + u'/'; }
