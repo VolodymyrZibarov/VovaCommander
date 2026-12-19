@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.4.0
+## Windows v0.4.1
 
 ### Distribution
 
@@ -225,6 +225,8 @@ Compare files passed the XCB Qt tests for five-column alignment, gaps, navigatio
 Ubuntu 24.04 x86-64, GCC 12.4 and Qt 6.10.3, 2026-12-16. The Release build and Qt tests passed with XCB. A copy in a path containing spaces opened a 1100 × 640 window from an unrelated working directory. Process mappings confirmed that Qt, ICU and the XCB platform plugin loaded from the copy. Wayland and a second machine remain untested.
 
 ### Windows verification record
+
+Version 0.4.1 (2026-12-19) passed the Windows x64 MSVC Release build with Qt 6.10.3 and CTest with the release workflow's 0.8 scale factor and 25 ms key delay. The rename test now sends Escape and Return through the window so delayed key releases survive editor disposal. With only Windows system directories on PATH, the portable app opened as `Vova Commander v0.4.1` and closed normally. ZIP packaging is left to the tagged workflow.
 
 Windows x64 Release with Qt 6.10.3, 2026-12-16. Temporary NTFS fixtures covered ancestor and descendant rejection, folder copies, merged moves with Skip and Overwrite all, empty folders, colliding numbered names, and cancellation during a 2,000-file move. Each file retained its original bytes in exactly one location. A test build forced the copy fallback and slowed its progress callback. Canceling both a copy and a move during transfer preserved the source and left no partial destination or staging directory.
 

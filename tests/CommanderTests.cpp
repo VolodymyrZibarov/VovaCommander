@@ -813,13 +813,14 @@ exit 1
             const int top = view->visualRect(view->currentIndex()).top();
             QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
-            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+            // The inline editor can be destroyed before a delayed key release.
+            QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
             QTRY_COMPARE(panel->currentItem().fileName(), before);
             QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
             auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
             editor->setText(after);
-            QTest::keyClick(editor, Qt::Key_Return);
+            QTest::keyClick(window.windowHandle(), Qt::Key_Return);
             QTRY_COMPARE(panel->currentItem().fileName(), after);
             QVERIFY(root.exists(after));
             QVERIFY(!root.exists(before));
