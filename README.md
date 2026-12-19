@@ -140,16 +140,41 @@ The Release build clears the repository's `install` folder and runs CMake instal
 
 The build uses precompiled Qt headers. With Ninja, CMake uses [ccache](https://ccache.dev/download) when it is on `PATH` or in `build/tools/ccache`. MSVC caching is configured for precompiled headers and uses embedded debug information on CMake 3.25 and later. The build works without ccache. Pass `-DVOVACOMMANDER_USE_CCACHE=OFF` to disable its automatic detection.
 
-## Tests
+## Windows tests
 
-From the same developer prompt with the Qt kit on PATH, enable the optional Qt Test executable and run CTest.
+Use the **x64 Native Tools Command Prompt** from the Windows build steps, in the repository root. Close the portable app before rebuilding. Keep the desktop unlocked and let the tests control focus. Run one suite at a time without typing or clicking in other windows.
 
 ```bat
 set "PATH=%QT_DIR%\bin;%PATH%"
 cmake -S . -B build -DVOVACOMMANDER_TESTS=ON
 cmake --build build
-ctest --test-dir build --output-on-failure
+set "QT_SCALE_FACTOR=0.8"
+set "QTEST_KEYEVENT_DELAY=25"
+cd build
+start "" /wait CommanderTests.exe -o qt-tests.txt,txt
+echo Qt Test exit code %ERRORLEVEL%
+type qt-tests.txt
+cd ..
+ctest --test-dir build --output-on-failure --no-tests=error
+echo CTest exit code %ERRORLEVEL%
 ```
+
+Both exit codes must be zero. The first run writes per-test results because CTest can omit Qt assertions on Windows. The second run checks CTest registration and timeout handling. The release workflow uses the same scale to fit smaller desktops and a 25 ms key delay to let focus changes complete. Close this prompt after testing so those settings stay out of normal app launches.
+
+If a run fails, save `build\qt-tests.txt` and `build\Testing\Temporary\LastTest.log` from their respective runs before repeating them. From `build` in the same prompt, isolate a case with `start "" /wait CommanderTests.exe deleteShortcut -o deleteShortcut.txt,txt`, substituting the failing test name. Check the exit code and log, then rerun the full suite after fixing the cause. Record any failure that only occurs intermittently.
+
+### Portable startup check
+
+In a fresh **Command Prompt** at the repository root, run the following commands. The system-only PATH checks that the portable folder supplies its own Qt runtime.
+
+```bat
+set "PATH=%SystemRoot%\System32;%SystemRoot%"
+cd install
+start "" /wait VovaCommander.exe
+echo Application exit code %ERRORLEVEL%
+```
+
+Wait for the visible main window, verify the version in its title and close it normally. Expect exit code zero. For automated checks, launch visibly and poll the refreshed process for a nonzero `MainWindowHandle` with a timeout. A hidden window can give a false startup failure.
 
 ## Publishing a Windows release
 

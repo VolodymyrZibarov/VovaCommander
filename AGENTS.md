@@ -20,6 +20,13 @@ For UI changes, capture the affected Qt widget window with `QWidget::grab()` and
 
 Record what actually shipped and what was verified so the next session can resume from the repository.
 
+## Windows tests
+
+- Follow [Windows tests in the README](README.md#windows-tests) on an unlocked interactive desktop. Run one suite at a time and leave keyboard and mouse focus to Qt. Use the release workflow's test-only settings `QT_SCALE_FACTOR=0.8` and `QTEST_KEYEVENT_DELAY=25`.
+- Log the first run with Qt Test's `-o qt-tests.txt,txt` from `build/` before running CTest. Check both exit codes. Preserve failing logs before retrying, isolate the failing test with the same settings and rerun the full suite after a fix. Report intermittent failures even when a retry passes.
+- When a key can destroy the focused widget (such as Escape or Return during inline rename), send the key through `QTest::keyClick(window.windowHandle(), key)` so the delayed release has a live target. Wait for focus and state changes with `QTRY_VERIFY` or `QTRY_COMPARE`.
+- Smoke-test the portable app visibly with only Windows system directories on PATH. Wait for the main window, check its title and close it normally. A hidden launch can leave `MainWindowHandle` at zero.
+
 ## Version increments
 
 When the user requests a version increment, update the version in CMake, README and the product specification, build and verify it, and commit the changes. Create an annotated `v<version>` tag on the release commit and push `main` and that tag to GitHub together to trigger the release workflow. For example, run `git push origin main v0.3.6` for version 0.3.6.
