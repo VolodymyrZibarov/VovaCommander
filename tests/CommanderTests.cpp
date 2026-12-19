@@ -99,7 +99,10 @@ class CommanderTests : public QObject
             if (!dialog || answers.isEmpty())
                 return;
             for (auto *button : dialog->findChildren<QPushButton *>()) {
-                if (!button->text().startsWith(answers.first() + " ("))
+                // A closed prompt can still be a child of the progress dialog
+                // until Qt processes its deferred deletion.
+                if (button->window() != dialog || !button->isVisible() || !button->isEnabled()
+                    || !button->text().startsWith(answers.first() + " ("))
                     continue;
                 const QString name = dialog->windowTitle().startsWith("Follow") ? "links" : "operation-error";
                 capture(dialog, name);
