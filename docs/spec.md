@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.4.1
+## Windows v0.4.2
 
 ### Distribution
 
@@ -273,3 +273,5 @@ Windows editor selection (2026-12-19) passed the MSVC x64 Qt 6.10.3 Release buil
 Windows test stability (2026-12-19). The v0.4.1 release crashed in deleteShortcut before the Escape fix on main. A separate operationErrors timeout reproduced twice in 15 attempts. Restricting scripted clicks to visible, enabled buttons in the active dialog passed 30 repetitions, all 33 Qt tests and CTest with the Windows release settings.
 
 Direct transfers (2026-12-19). Windows x64 MSVC Release with Qt 6.10.3 passed 34 Qt tests and CTest with the release settings. The portable app opened as Vova Commander v0.4.1 and closed normally with a system-only PATH. Tests covered ZIP navigation and blocked actions, queued F5, cancellation after overwrite, corrupt ZIP cleanup, exclusive file creation, direct copy cancellation, merges and a whole-folder rename. Inspected the archive pane at both sizes and the notice under build/transfer-captures. A physical cross-volume move and Linux desktop checks remain pending.
+
+Version 0.4.2 (2026-12-19) passed all 34 Qt tests and CTest on Windows x64 with MSVC, Qt 6.10.3 Release, scale factor 0.8 and a 25 ms key delay. With only Windows system directories on PATH, the portable app opened as Vova Commander v0.4.2 and closed normally with exit code zero.
