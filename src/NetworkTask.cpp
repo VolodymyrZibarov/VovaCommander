@@ -5,7 +5,7 @@
 #include <QFileInfo>
 #include <QProgressDialog>
 #ifndef Q_OS_WIN
-#include <QTemporaryFile>
+#include <QScopeGuard>
 #endif
 #include <QTimer>
 #ifdef Q_OS_WIN
@@ -133,7 +133,7 @@ QString transferFile(const QString &source, const QString &destination,
         if (callbacks.canceled())
             return PROGRESS_CANCEL;
         callbacks.progress(bytes.QuadPart);
-        return PROGRESS_CONTINUE;
+        return callbacks.canceled() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
     };
     const auto sourceName = reinterpret_cast<const wchar_t *>(from.utf16());
     const auto targetName = reinterpret_cast<const wchar_t *>(to.utf16());
@@ -144,8 +144,11 @@ QString transferFile(const QString &source, const QString &destination,
     QFile file(source);
     if (!file.open(QIODevice::ReadOnly))
         return file.errorString();
-    QTemporaryFile output(QFileInfo(destination).absoluteDir().filePath(QStringLiteral(".vovacommander-file-XXXXXX")));
-    if (!output.open() || !output.setPermissions(file.permissions()))
+    QFile output(destination);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return output.errorString();
+    auto cleanup = qScopeGuard([&] { output.remove(); });
+    if (!output.setPermissions(file.permissions()))
         return output.errorString();
     QByteArray buffer(1024 * 1024, Qt::Uninitialized);
     qint64 copied = 0;
@@ -162,9 +165,12 @@ QString transferFile(const QString &source, const QString &destination,
     }
     if (canceled())
         return {};
-    if (!output.flush() || !output.rename(destination))
+    if (!output.flush())
         return output.errorString();
-    output.setAutoRemove(false);
+    output.close();
+    if (output.error() != QFileDevice::NoError)
+        return output.errorString();
+    cleanup.dismiss();
     return {};
 #endif
 }

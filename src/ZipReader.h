@@ -36,7 +36,4 @@ private:
     std::unique_ptr<Reader> reader_;
 };
 
-// Open and clipboard operations need individual local files in private temporary storage.
 QString listZip(const QString &path, QList<ZipMember> &members, const std::atomic_bool &cancel);
-QString extractZip(const QString &path, const QList<ZipMember> &files, const QString &stage,
-                   const std::atomic_bool &cancel);

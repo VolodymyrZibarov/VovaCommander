@@ -1701,9 +1701,10 @@ std::shared_ptr<const ZipSource> FilePanel::archiveSource() const
     return archive_ ? std::make_shared<ZipSource>(archive_->source()) : nullptr;
 }
 
-std::shared_ptr<QTemporaryDir> FilePanel::extractSelection(QList<QFileInfo> &items)
+void FilePanel::showArchiveNotice()
 {
-    return archive_ ? archive_->extract(this, items) : nullptr;
+    QMessageBox::information(this, QStringLiteral("ZIP archive"),
+        QStringLiteral("Launching, editing and clipboard operations are unavailable inside ZIP archives. Press F5 to extract files."));
 }
 
 void FilePanel::showArchiveFolder(const QString &cursor)
@@ -1773,14 +1774,7 @@ void FilePanel::openItem(const QModelIndex &index)
             archive_->enter(name);
             showArchiveFolder();
         } else {
-            QList<QFileInfo> file{filteredModel_->fileInfo(row)};
-            auto stage = extractSelection(file);
-            if (stage) {
-                if (FilePrograms::openAssociatedFile(file.first().absoluteFilePath()))
-                    openedArchiveFiles_.append(stage);
-                else
-                    QMessageBox::warning(this, QStringLiteral("Open file"), QStringLiteral("Could not open this file."));
-            }
+            showArchiveNotice();
         }
         return;
     }

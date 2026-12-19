@@ -6,7 +6,6 @@
 #include <memory>
 
 class QWidget;
-class QTemporaryDir;
 
 bool safeArchivePath(const QString &path);
 
@@ -27,7 +26,6 @@ public:
     void enter(const QString &name) { prefix_ += name + u'/'; }
     QString up();
     QList<Entry> children() const;
-    std::shared_ptr<QTemporaryDir> extract(QWidget *owner, QList<QFileInfo> &items) const;
 
 private:
     int skipped_ = 0;

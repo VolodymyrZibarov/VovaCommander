@@ -10,11 +10,11 @@ VovaCommander is an open-source, classic two-pane file manager built with Qt Wid
 
 ### ZIP archives
 
-Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder or sends a temporary copy of a member to its default application. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
+Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder. To open a file, extract it with F5 first. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.
 
-F5 extracts selected files and folders directly on the destination drive. Press F2 in the destination prompt to queue the job before extraction starts. The copy dialog shows current-file and overall progress, file counts, uncompressed bytes and speed in MB/s. Cancel discards the unfinished file or new folder. Files already published remain in place.
+F5 extracts selected files and folders directly on the destination drive. Press F2 in the destination prompt to queue the job before extraction starts. The copy dialog shows current-file and overall progress, file counts, uncompressed bytes and speed in MB/s. Cancel removes the unfinished file and keeps completed files and folders.
 
-Ctrl+C still unpacks the selection into temporary storage for clipboard applications. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
+Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5. Browsing never extracts files into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
 ### Search results
 
@@ -35,6 +35,8 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 On Linux, symbolic links have an orange curved-arrow icon and show the link’s own size followed by the target size in parentheses, for example `34 (23 234 234)`. Library symlinks display only their own size. Directory targets show `<DIR>` until measured and unavailable targets show `?`. The first symbolic link in a copy prompts for the whole operation. **Copy as links** preserves the original link text, including relative and broken links. **Follow links** copies the target files and folders under the link names, even outside the selected tree. **Abort** stops the copy. Moves and deletions act on links themselves.
 
 If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. The summary shows the failure count and the first ten paths and reasons. For longer lists, **Show all** opens a temporary text report in the configured editor. Save a copy before exiting VovaCommander if you need to keep it.
+
+Copies, cross-volume moves and F5 extractions write directly to their final paths. **Overwrite removes the old destination file before writing.** Cancellation or failure removes the unfinished file and keeps completed files and folders. It cannot restore the overwritten file.
 
 ### File operation queue
 
@@ -68,7 +70,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
-Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees and linked entries.
+Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees. A same-volume move to a new folder name renames the whole folder without scanning its contents.
 
 | Key | Command |
 | --- | --- |

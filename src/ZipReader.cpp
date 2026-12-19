@@ -1,6 +1,6 @@
 #include "ZipReader.h"
 
-#include <QDir>
+#include <QScopeGuard>
 #include <QFile>
 #include <miniz.h>
 #include <limits>
@@ -128,13 +128,20 @@ QString ZipReader::extract(const ZipMember &file, const QString &outputPath,
     QFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return output.errorString();
+    auto cleanup = qScopeGuard([&] { output.remove(); });
     Output sink{output, file.size, reader.canceled, progress};
     if (!mz_zip_reader_extract_to_callback(&reader.zip, file.index, writeBlock, &sink, 0))
         return output.error() == QFileDevice::NoError ? reader.error() : output.errorString();
+    if (reader.canceled())
+        return QStringLiteral("Canceled");
     if (!output.flush())
         return output.errorString();
     if (output.pos() != file.size)
         return QStringLiteral("Incorrect extracted size for %1").arg(file.path);
+    output.close();
+    if (output.error() != QFileDevice::NoError)
+        return output.errorString();
+    cleanup.dismiss();
     return {};
 }
 
@@ -144,18 +151,4 @@ QString listZip(const QString &path, QList<ZipMember> &members, const std::atomi
     if (const auto error = reader.open(); !error.isEmpty())
         return error;
     return reader.list(members);
-}
-
-QString extractZip(const QString &path, const QList<ZipMember> &files, const QString &stage,
-                   const std::atomic_bool &cancel)
-{
-    ZipReader reader(path, [&] { return cancel.load(); });
-    if (const auto error = reader.open(); !error.isEmpty())
-        return error;
-    for (const auto &file : files) {
-        const QString error = reader.extract(file, QDir(stage).filePath(QString::number(file.index)));
-        if (!error.isEmpty())
-            return error;
-    }
-    return {};
 }

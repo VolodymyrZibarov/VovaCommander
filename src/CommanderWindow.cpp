@@ -16,7 +16,6 @@
 #include "QuickView.h"
 #include "Terminal.h"
 #include "UserSettings.h"
-#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QPlainTextEdit>
 #include <QLabel>
@@ -515,7 +514,7 @@ void CommanderWindow::updateActions()
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
     renameAction_->setEnabled(writable && count == 1);
-    editAction_->setEnabled(singleFile);
+    editAction_->setEnabled(singleFile || activePanel_->inArchive());
     copyAction_->setEnabled(count > 0);
     moveAction_->setEnabled(writable && count > 0);
     trashAction_->setEnabled(writable && count > 0 && QFile::supportsMoveToTrash());
@@ -524,6 +523,8 @@ void CommanderWindow::updateActions()
 
 void CommanderWindow::editSelectedFile()
 {
+    if (activePanel_->inArchive())
+        return activePanel_->showArchiveNotice();
     const QList<QFileInfo> items = activePanel_->selectedItems();
     if (items.size() != 1 || !items.constFirst().isFile())
         return;
@@ -541,6 +542,8 @@ void CommanderWindow::editSelectedFile()
 
 void CommanderWindow::createAndEditFile()
 {
+    if (activePanel_->inArchive())
+        return activePanel_->showArchiveNotice();
     if (activePanel_->temporaryView())
         return;
     const QDir directory(activePanel_->directory());
@@ -713,22 +716,18 @@ void CommanderWindow::transferFiles(bool move)
         }
     }
 
-    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued, {}, panel->archiveSource());
+    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued, panel->archiveSource());
 }
 
 void CommanderWindow::clipboardFiles(bool paste)
 {
+    if (activePanel_->inArchive())
+        return activePanel_->showArchiveNotice();
     auto *clipboard = QApplication::clipboard();
     if (!paste) {
         auto items = activePanel_->selectedItems();
         if (items.isEmpty())
             return;
-        std::shared_ptr<QTemporaryDir> stage;
-        if (activePanel_->inArchive()) {
-            stage = activePanel_->extractSelection(items);
-            if (!stage)
-                return;
-        }
         QList<QUrl> urls;
         for (const auto &item : items)
             urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
@@ -742,7 +741,6 @@ void CommanderWindow::clipboardFiles(bool paste)
             data->setData(gnomeFiles, copied);
 #endif
             clipboard->setMimeData(data);
-            clipboardStage_ = stage;
         }
         return;
     }
@@ -755,12 +753,12 @@ void CommanderWindow::clipboardFiles(bool paste)
             items.append(QFileInfo(url.toLocalFile()));
     }
     if (!items.isEmpty())
-        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false, false, clipboardStage_);
+        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false);
 }
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
                                     const QString &destination, const QString &targetName, bool move, bool queued,
-                                    std::shared_ptr<QTemporaryDir> stage, std::shared_ptr<const ZipSource> archive)
+                                    std::shared_ptr<const ZipSource> archive)
 {
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     operations_->submit(queued, [=](auto state, auto done) {
@@ -773,7 +771,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                 return;
             }
             reportFailures(this, title, move ? QStringLiteral("moved") : QStringLiteral("copied"), result.failures);
-        }, [this, done, stage] {
+        }, [this, done] {
             updateActions();
             refreshNetworkPanels();
             done();

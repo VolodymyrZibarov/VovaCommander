@@ -11,7 +11,6 @@
 
 class ZipBrowser;
 struct ZipSource;
-class QTemporaryDir;
 
 class QFileSystemModel;
 class QAbstractItemModel;
@@ -56,8 +55,8 @@ public:
     void showResults(const QList<QFileInfo> &files);
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
+    void showArchiveNotice();
     bool inArchive() const { return bool(archive_); }
-    std::shared_ptr<QTemporaryDir> extractSelection(QList<QFileInfo> &items);
     bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
@@ -123,7 +122,6 @@ private:
     bool totalsDirty_ = false;
     QLabel *resultPath_;
     std::unique_ptr<ZipBrowser> archive_;
-    QList<std::shared_ptr<QTemporaryDir>> openedArchiveFiles_;
     QStandardItemModel *temporaryModel_ = nullptr;
     QString savedCursor_;
     QSet<QString> savedMarks_;

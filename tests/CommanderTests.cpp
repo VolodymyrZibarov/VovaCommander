@@ -1698,6 +1698,51 @@ exit 1
         QVERIFY(checked);
     }
 
+    void directCopy()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("out"));
+        QFile input(root.filePath("data"));
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        const QByteArray bytes(4 * 1024 * 1024, 'x');
+        QCOMPARE(input.write(bytes), bytes.size());
+        input.close();
+        QFile output(root.filePath("out/data"));
+        bool cancel = false;
+        bool visible = false;
+        transferFile(input.fileName(), output.fileName(), [&] { return cancel; }, [&](qint64 count) {
+            if (count > 0) {
+                visible = output.exists();
+                cancel = true;
+            }
+        });
+        QVERIFY(visible);
+        QVERIFY(!output.exists());
+        QVERIFY(input.exists());
+
+        QVERIFY(output.open(QIODevice::WriteOnly));
+        QCOMPARE(output.write("old"), 3);
+        output.close();
+        QVERIFY(!transferFile(input.fileName(), output.fileName(), [] { return false; }, [](qint64) {}).isEmpty());
+        QCOMPARE(output.size(), 3);
+        QWidget owner;
+        QStringList answers{"Overwrite"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        bool done = false;
+        FileTransferResult result;
+        startFileTransfer(&owner, {QFileInfo(input)}, root.path(), root.filePath("out"), {}, false,
+                          [&](const auto &r) { result = r; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QVERIFY(result.failures.isEmpty());
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        QCOMPARE(output.readAll(), bytes);
+        QVERIFY(input.exists());
+    }
+
     void moveTree()
     {
         QTemporaryDir temp;
@@ -1722,9 +1767,15 @@ exit 1
         QTRY_VERIFY(done);
         QVERIFY(!result.failures.isEmpty());
         QVERIFY(!root.exists("source/tree/data"));
-        done = false;
-        startFileTransfer(&owner, items, source, root.filePath("destination"), {}, true, report, [] {});
-        QTRY_VERIFY(done);
+        FileOperations::TransferProgress progress;
+        FileConflicts conflicts(&owner, "Move");
+        auto moved = QtConcurrent::run([&] {
+            return FileOperations::runTransfer(items, source, root.filePath("destination"), {}, true,
+                                               progress, conflicts, [] { return false; });
+        });
+        QTRY_VERIFY(moved.isFinished());
+        result = moved.result();
+        QCOMPARE(progress.snapshot().totalFiles, 0); // Whole-tree rename bypassed planning.
         QVERIFY(result.failures.isEmpty());
         QVERIFY(!root.exists("source/tree"));
         QVERIFY(root.exists("destination/tree/tree/empty"));
@@ -1868,23 +1919,22 @@ exit 1
                 QVERIFY(!action->isEnabled());
             QVERIFY(action->text() != "Browse ZIP...");
         }
-        auto files = panel->selectedItems();
-        auto stage = panel->extractSelection(files);
-        QVERIFY(stage);
-        QCOMPARE(files.size(), 1);
-        QCOMPARE(files.first().fileName(), QString("hello.txt"));
-        QCOMPARE(files.first().size(), 5);
-#ifdef Q_OS_LINUX
-        openedUrl_.clear();
-        QDesktopServices::setUrlHandler("file", this, "recordOpen");
-        const auto resetHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
-        QTest::keyClick(view, Qt::Key_Return);
-        QFile openedMember(openedUrl_.toLocalFile());
-        QCOMPARE(QFileInfo(openedMember).fileName(), QString("hello.txt"));
-        QVERIFY(openedMember.open(QIODevice::ReadOnly));
-        QCOMPARE(openedMember.readAll(), QByteArray("hello"));
-        openedMember.close();
-#endif
+        for (const auto key : {Qt::Key_Return, Qt::Key_F4, Qt::Key_C, Qt::Key_V}) {
+            QTRY_VERIFY(view->hasFocus());
+            QString message;
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, &poll, [&] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    message = box->text();
+                    capture(box, "archive-notice");
+                    box->accept();
+                }
+            });
+            poll.start(25);
+            QTest::keyClick(view, key, key == Qt::Key_C || key == Qt::Key_V ? Qt::ControlModifier : Qt::NoModifier);
+            QCOMPARE(message, "Launching, editing and clipboard operations are unavailable inside ZIP archives. Press F5 to extract files.");
+        }
+        QTRY_VERIFY(view->hasFocus());
         QTest::keyClick(view, Qt::Key_Backspace);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));
         QTRY_VERIFY(window.isActiveWindow());
@@ -1995,11 +2045,8 @@ exit 1
         QVERIFY(progress.snapshot().transferredBytes < 131072);
         QCOMPARE(progress.snapshot().completedFiles, 0);
         QVERIFY(!root.exists("out/second"));
-        QCOMPARE(QDir(root.filePath("out/dir/sub")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
-                 QStringList{"large"});
-        QVERIFY(large.open(QIODevice::ReadOnly));
-        QCOMPARE(large.readAll(), QByteArray("preserve"));
-        large.close();
+        QVERIFY(!large.exists());
+        QVERIFY(root.exists("out/dir/zero"));
 
         // Hold the transfer at the second selection's conflict to inspect the real copy dialog.
         QVERIFY(root.mkdir("progress"));
@@ -2030,6 +2077,8 @@ exit 1
         QCOMPARE(QFileInfo(root.filePath("progress/second")).size(), 4);
 
         // The queued directory entry no longer agrees with the archive.
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        large.close();
         archive.members.first().crc ^= 1;
         answers = {"Overwrite", "Abort"};
         progress.update([](auto &p) { p = {}; });
@@ -2037,8 +2086,7 @@ exit 1
         QTRY_VERIFY(changed.isFinished());
         QVERIFY(answers.isEmpty());
         QCOMPARE(changed.result().failures.size(), 1);
-        QVERIFY(large.open(QIODevice::ReadOnly));
-        QCOMPARE(large.readAll(), QByteArray("preserve"));
+        QVERIFY(!large.exists());
     }
 
     void nativeZip()
@@ -2059,10 +2107,17 @@ exit 1
         QVERIFY(browser);
         QCOMPARE(browser->children().size(), 3);
         QList<QFileInfo> files{QFileInfo("empty"), QFileInfo(QStringLiteral("café.txt")), QFileInfo("zero")};
-        auto extracted = browser->extract(nullptr, files);
-        QVERIFY(extracted);
-        QCOMPARE(files.size(), 3);
-        QDir root(extracted->filePath("tree"));
+        QDir root(temp.path());
+        QWidget owner;
+        FileConflicts conflicts(&owner, "Extract");
+        FileOperations::TransferProgress progress;
+        const auto archive = browser->source();
+        auto result = QtConcurrent::run([&] {
+            return FileOperations::runTransfer(files, root.path(), root.path(), {}, false, progress,
+                                               conflicts, [] { return false; }, &archive);
+        });
+        QTRY_VERIFY(result.isFinished());
+        QVERIFY(result.result().failures.isEmpty());
         QVERIFY(QFileInfo(root.filePath("empty")).isDir());
         QVERIFY(root.exists("zero"));
         QCOMPARE(QFileInfo(root.filePath("zero")).size(), 0);
@@ -2075,18 +2130,24 @@ exit 1
         QVERIFY(listZip(zip.fileName(), entries, cancel).isEmpty());
         QCOMPARE(entries.size(), 3);
         const auto original = entries.at(1);
+        const auto extract = [&](const ZipMember &member) {
+            ZipReader reader(zip.fileName(), [&] { return cancel.load(); });
+            const auto error = reader.open();
+            return error.isEmpty() ? reader.extract(member, temp.filePath("1")) : error;
+        };
         cancel = true;
-        QVERIFY(!extractZip(zip.fileName(), {original}, temp.path(), cancel).isEmpty());
+        QVERIFY(!extract(original).isEmpty());
         cancel = false;
         auto changed = original;
         changed.crc ^= 1;
-        QVERIFY(!extractZip(zip.fileName(), {changed}, temp.path(), cancel).isEmpty());
+        QVERIFY(!extract(changed).isEmpty());
         QVERIFY(!QFileInfo::exists(temp.filePath("1")));
         QVERIFY(zip.open(QIODevice::ReadWrite));
         QVERIFY(zip.seek(data.indexOf("stored")));
         QCOMPARE(zip.write("broken"), 6);
         zip.close();
-        QVERIFY(!extractZip(zip.fileName(), {original}, temp.path(), cancel).isEmpty());
+        QVERIFY(!extract(original).isEmpty());
+        QVERIFY(!root.exists("1"));
         QVERIFY(zip.open(QIODevice::WriteOnly));
         QCOMPARE(zip.write("truncated"), 9);
         zip.close();

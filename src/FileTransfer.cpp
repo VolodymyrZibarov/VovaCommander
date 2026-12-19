@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QMap>
 #include <QFile>
-#include <QTemporaryDir>
 #include <QSet>
 
 #include <algorithm>
@@ -227,27 +226,41 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, Tr
             return direct.error;
     }
 
-    // Only expose complete files. Once published, finish the move before honoring Cancel.
-    QTemporaryDir stage(QFileInfo(target.path).absoluteDir().filePath(QStringLiteral(".vovacommander-copy-XXXXXX")));
-    if (!stage.isValid())
-        return QStringLiteral("Cannot stage the file in the destination. %1").arg(stage.errorString());
-    const QString stagedFile = stage.filePath(QStringLiteral("contents"));
+    if (canceled())
+        return {};
+    if (target.action == FileConflictAction::Overwrite || target.action == FileConflictAction::RenameExisting) {
+        const QFileInfo existing(target.path);
+        if (!existing.isFile() || existing.isSymLink() || existing.isJunction())
+            return QStringLiteral("The destination is no longer a regular file.");
+        std::error_code ec;
+        const QFileInfo input(entry.member ? context.archivePath : source);
+        if (std::filesystem::equivalent(input.filesystemAbsoluteFilePath(), existing.filesystemAbsoluteFilePath(), ec) || ec)
+            return QStringLiteral("Cannot safely replace the destination file.");
+        if (canceled())
+            return {};
+        if (target.action == FileConflictAction::RenameExisting) {
+            const auto renamed = tryDirectRename(target.path, availableFileName(target.path));
+            if (renamed.status != RenameStatus::Renamed)
+                return QStringLiteral("Cannot rename the existing file. %1").arg(renamed.error);
+        } else {
+            QFile previous(target.path);
+            if (!previous.remove())
+                return previous.errorString();
+        }
+    }
     QString error;
     if (entry.member) {
-        error = context.reader->extract(*entry.member, stagedFile, progress);
+        error = context.reader->extract(*entry.member, target.path, progress);
     } else if (entry.link) {
         std::error_code ec;
-        std::filesystem::copy_symlink(QFileInfo(source).filesystemFilePath(), QFileInfo(stagedFile).filesystemFilePath(), ec);
+        std::filesystem::copy_symlink(QFileInfo(source).filesystemFilePath(), QFileInfo(target.path).filesystemFilePath(), ec);
         if (ec)
             return QString::fromLocal8Bit(ec.message());
     } else {
-        error = transferFile(source, stagedFile, canceled, progress);
+        error = transferFile(source, target.path, canceled, progress);
     }
     if (!error.isEmpty() || canceled())
         return error;
-    const RenameAttempt published = placeByRename(stagedFile, target);
-    if (published.status != RenameStatus::Renamed)
-        return QStringLiteral("Cannot place the copied file in the destination. %1").arg(published.error);
     if (move) {
         QFile original(source);
         if (!original.remove())
@@ -323,22 +336,11 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
         return QStringLiteral("Source and destination folders cannot overlap.");
     if (!merge && hasFileSystemEntry(target))
         return QStringLiteral("The destination name is already in use by a file or link.");
-    std::unique_ptr<QTemporaryDir> staging;
-    QDir output(target);
-    if (!merge && move) {
-        if (context.canceled())
-            return {};
-        if (!destination.mkdir(item.destinationName))
-            return QStringLiteral("Cannot create the destination folder.");
-    } else if (!merge) {
-        // Keep incomplete new folders out of the destination's final path.
-        staging = std::make_unique<QTemporaryDir>(destination.filePath(QStringLiteral(".vovacommander-copy-XXXXXX")));
-        if (!staging->isValid() || !QDir(staging->path()).mkdir(QStringLiteral("contents")))
-            return QStringLiteral("Cannot create a temporary folder in the destination.");
-        output = QDir(staging->filePath(QStringLiteral("contents")));
-    }
-
-    const Progress before = context.progress.snapshot();
+    const QDir output(target);
+    if (context.canceled())
+        return {};
+    if (!merge && !destination.mkdir(item.destinationName))
+        return QStringLiteral("Cannot create the destination folder.");
     const QDir outputRoot(output.canonicalPath());
     QString skippedFolder;
     QSet<QString> createdFolders;
@@ -387,21 +389,7 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
         if (!context.canceled())
             prune(item.source);
     }
-    QString error;
-    if (staging) {
-        if (!context.canceled()) {
-            const auto published = tryDirectRename(output.absolutePath(), target);
-            if (published.status != RenameStatus::Renamed)
-                error = QStringLiteral("Cannot place the copied folder in the destination. %1").arg(published.error);
-        }
-        if (!error.isEmpty() || context.canceled()) {
-            context.progress.update([&](Progress &state) {
-                state.completedBytes = before.completedBytes;
-                state.completedFiles = before.completedFiles;
-            });
-        }
-    }
-    return error;
+    return {};
 }
 
 } // namespace
@@ -456,10 +444,20 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         plan.name = item.fileName();
         plan.source = item.absoluteFilePath();
         plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
+        const QFileInfo output(target.filePath(plan.destinationName));
+        // Rename an intact tree before visiting any of its children.
+        if (move && isRegularDirectory(item) && !hasFileSystemEntry(output.filePath())
+            && !isWithinFolder(item, QFileInfo(output.absolutePath()), stop) && !stop()) {
+            const auto renamed = tryDirectRename(plan.source, output.filePath());
+            if (renamed.status == RenameStatus::Renamed)
+                continue;
+            // A cross-volume move or a filesystem without directory rename
+            // support still uses the per-entry transfer below.
+        }
         QSet<QString> ancestors;
         const QString error = archive
             ? collectZipEntries(selected[plan.name], *archive, plan, stop)
-            : collectEntry(item, {}, plan, QFileInfo(target.filePath(plan.destinationName)), move, ancestors, context);
+            : collectEntry(item, {}, plan, output, move, ancestors, context);
         if (!error.isEmpty()) {
             conflicts.fail(plan.source, error, stop);
             continue;

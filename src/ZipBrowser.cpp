@@ -3,12 +3,9 @@
 #include "FileNames.h"
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
-#include <QDir>
-#include <QFile>
 #include <QEventLoop>
 #include <QMessageBox>
 #include <QProgressDialog>
-#include <QTemporaryDir>
 #include <QTimer>
 
 bool safeArchivePath(const QString &path)
@@ -98,48 +95,4 @@ QList<ZipBrowser::Entry> ZipBrowser::children() const
         result.append({name, folder, folder ? 0 : member.size});
     }
     return result;
-}
-
-std::shared_ptr<QTemporaryDir> ZipBrowser::extract(QWidget *owner, QList<QFileInfo> &items) const
-{
-    QSet<QString> selected;
-    for (const auto &item : std::as_const(items))
-        selected.insert(item.fileName());
-    auto stage = std::make_shared<QTemporaryDir>();
-    QDir root(stage->path());
-    if (!stage->isValid() || !root.mkdir("files") || !root.mkdir("tree")) {
-        QMessageBox::warning(owner, QStringLiteral("Extract"), QStringLiteral("Cannot create temporary storage."));
-        return {};
-    }
-    QDir treeRoot(root.filePath("tree"));
-    QList<ZipMember> files;
-    for (const auto &member : members_) {
-        if (!member.path.startsWith(prefix_))
-            continue;
-        const QString relative = member.path.mid(prefix_.size());
-        if (!selected.contains(relative.section(u'/', 0, 0)))
-            continue;
-        const QString parent = member.directory ? relative : QFileInfo(relative).path();
-        if (!treeRoot.mkpath(parent)) {
-            QMessageBox::warning(owner, QStringLiteral("Extract"), QStringLiteral("Cannot create %1").arg(parent));
-            return {};
-        }
-        if (!member.directory)
-            files.append(member);
-    }
-    const auto storage = root.filePath("files");
-    if (!files.isEmpty() && !runZip(owner, QStringLiteral("Extracting selected files..."), [&](const auto &cancel) {
-            return extractZip(archive_, files, storage, cancel);
-        }))
-        return {};
-    for (const auto &file : files) {
-        const auto relative = file.path.mid(prefix_.size());
-        if (!QFile::rename(QDir(storage).filePath(QString::number(file.index)), treeRoot.filePath(relative))) {
-            QMessageBox::warning(owner, QStringLiteral("Extract"),
-                                 QStringLiteral("Duplicate or unusable archive path: %1").arg(file.path));
-            return {};
-        }
-    }
-    items = treeRoot.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
-    return items.isEmpty() ? nullptr : stage;
 }
