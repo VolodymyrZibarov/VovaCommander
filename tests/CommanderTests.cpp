@@ -779,7 +779,7 @@ exit 1
         editor->setCursorPosition(0);
         QTest::keyClick(editor, Qt::Key_Delete);
         QCOMPARE(editor->text(), "eep.txt");
-        QTest::keyClick(editor, Qt::Key_Escape);
+        QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
         QVERIFY(file.exists());
         window.close();
         userSettings().clear();
@@ -1358,7 +1358,45 @@ exit 1
         }
     }
 
-#ifdef Q_OS_LINUX
+#ifdef Q_OS_WIN
+    void editorSelection()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        const auto environment = QProcessEnvironment::systemEnvironment();
+        const auto cleanup = qScopeGuard([&] {
+            for (const char *key : {"ProgramFiles", "ProgramFiles(x86)", "PATH"}) {
+                if (environment.contains(key))
+                    qputenv(key, environment.value(key).toLocal8Bit());
+                else
+                    qunsetenv(key);
+            }
+            userSettings().remove("programs/editor");
+        });
+        qputenv("ProgramFiles", root.filePath("Program Files").toLocal8Bit());
+        qputenv("ProgramFiles(x86)", root.filePath("x86").toLocal8Bit());
+        qputenv("PATH", root.path().toLocal8Bit());
+        QVERIFY(FilePrograms::automaticEditor().isEmpty());
+        for (const QString &name : QStringList{"notepad++.exe", "x86/Notepad++/notepad++.exe",
+                                               "Program Files/Notepad++/notepad++.exe"}) {
+            const QString path = root.filePath(name);
+            QVERIFY(root.mkpath(QFileInfo(path).absolutePath()));
+            QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+            QCOMPARE(FilePrograms::automaticEditor(), path);
+        }
+        userSettings().setValue("programs/editor", root.filePath("missing.exe"));
+        QVERIFY(!FilePrograms::openEditor(QFileInfo(root.filePath("example.txt"))));
+        userSettings().remove("programs/editor");
+        QTimer::singleShot(50, this, [] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                capture(dialog, "editor-settings");
+                dialog->reject();
+            }
+        });
+        FilePrograms::configure(nullptr);
+    }
+#elif defined(Q_OS_LINUX)
     void editorSelection()
     {
         QTemporaryDir temp;

@@ -97,7 +97,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
-Use **Options → Settings** to choose programs for F4 and F9. An empty editor field uses the Windows default app for `.txt` files. On Linux, it prefers Sublime Text (`subl` on PATH) when installed and otherwise uses the file’s default application. An empty terminal field keeps automatic terminal detection.
+Use **Options → Settings** to choose programs for F4 and F9. On Windows, leave the editor blank to prefer Notepad++. VovaCommander checks Program Files, Program Files (x86) and `PATH` in order. If it cannot find or start Notepad++, it uses the default app for `.txt` files. On Linux, it prefers Sublime Text (`subl` on PATH) when installed and otherwise uses the file’s default application. An empty terminal field keeps automatic terminal detection.
 
 ## Build on Linux
 

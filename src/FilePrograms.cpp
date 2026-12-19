@@ -91,7 +91,9 @@ void FilePrograms::configure(QWidget *parent)
     };
 
     const auto *editor = addProgram(QStringLiteral("Editor (F4)"), QStringLiteral("programs/editor"),
-#ifdef Q_OS_LINUX
+#ifdef Q_OS_WIN
+                                    QStringLiteral("Notepad++ or default text application"));
+#elif defined(Q_OS_LINUX)
                                     QStringLiteral("Detect the editor automatically"));
 #else
                                     QStringLiteral("Default text application"));
@@ -118,19 +120,40 @@ void FilePrograms::configure(QWidget *parent)
         QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save the file programs."));
 }
 
+QString FilePrograms::automaticEditor()
+{
+#ifdef Q_OS_WIN
+    for (const char *variable : {"ProgramFiles", "ProgramFiles(x86)"}) {
+        const QString root = qEnvironmentVariable(variable);
+        if (!QDir::isAbsolutePath(root))
+            continue;
+        const QFileInfo candidate(QDir(root), QStringLiteral("Notepad++/notepad++.exe"));
+        if (candidate.isFile() && candidate.isExecutable())
+            return candidate.absoluteFilePath();
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("notepad++.exe"));
+#elif defined(Q_OS_LINUX)
+    return QStandardPaths::findExecutable(QStringLiteral("subl"));
+#else
+    return {};
+#endif
+}
+
 bool FilePrograms::openEditor(const QFileInfo &file)
 {
-    QString program = configuredEditor();
-#ifdef Q_OS_LINUX
-    if (program.isEmpty())
-        program = QStandardPaths::findExecutable(QStringLiteral("subl"));
-#endif
+    const QString configured = configuredEditor();
+    const QString program = configured.isEmpty() ? automaticEditor() : configured;
     const QString path = file.absoluteFilePath();
-    if (program.isEmpty())
-        return openWithDefaultTextApp(path);
-
-    return QProcess::startDetached(program, {QDir::toNativeSeparators(path)},
-                                   QDir::toNativeSeparators(file.absolutePath()));
+    if (!program.isEmpty()) {
+        const bool started = QProcess::startDetached(program, {QDir::toNativeSeparators(path)},
+                                                     QDir::toNativeSeparators(file.absolutePath()));
+#ifdef Q_OS_WIN
+        if (!started && configured.isEmpty())
+            return openWithDefaultTextApp(path);
+#endif
+        return started;
+    }
+    return openWithDefaultTextApp(path);
 }
 
 bool FilePrograms::openAssociatedFile(const QString &path)
