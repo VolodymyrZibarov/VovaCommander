@@ -494,12 +494,20 @@ exit 1
         };
         QTRY_VERIFY(button("Boot") && button("Data"));
         QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 3);
+        const auto orangeDrive = [](QToolButton *drive) {
+            const auto image = drive->grab().toImage();
+            return image.pixelColor(qRound(3 * image.devicePixelRatio()), image.height() / 2)
+                == QColor(197, 89, 11);
+        };
         QCOMPARE(button("/")->contextMenuPolicy(), Qt::DefaultContextMenu);
+        QVERIFY(orangeDrive(button("/")));
         button("Data")->click();
         QTRY_COMPARE(panes.first()->directory(), data);
         QCOMPARE(panes.last()->directory(), temp.path());
         QVERIFY(button("Data")->isChecked());
         QVERIFY(!button("/")->isChecked());
+        QVERIFY(orangeDrive(button("Data")));
+        QVERIFY(!orangeDrive(button("/")));
         QCOMPARE(DriveBar::mountForPath(data + "2/path"), QString("/"));
         capture(&window, "volumes");
         const auto unmount = [&](QToolButton *drive) {
@@ -516,6 +524,8 @@ exit 1
         unmount(button("Boot"));
         QTRY_VERIFY(button("Boot") && !button("Boot")->isEnabled());
         QVERIFY(button("Data")->isEnabled());
+        QVERIFY(!orangeDrive(button("Boot")));
+        QVERIFY(orangeDrive(button("Data")));
         window.resize(880, 540);
         capture(&window, "volumes-small");
         for (auto *pane : panes) {

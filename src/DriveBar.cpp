@@ -1,5 +1,6 @@
 #include "DriveBar.h"
 
+#include "AppColors.h"
 #include "NetworkTask.h"
 #ifdef Q_OS_LINUX
 #include "LinuxVolumes.h"
@@ -76,7 +77,25 @@ protected:
             const auto shortened = fontMetrics().elidedText(label, Qt::ElideRight, available);
             option.text = escaped(shortened.size() > 3 ? shortened : label.left(2));
         }
-        QStylePainter(this).drawComplexControl(QStyle::CC_ToolButton, option);
+        QStylePainter painter(this);
+        if (!isChecked() || !isEnabled()) {
+            painter.drawComplexControl(QStyle::CC_ToolButton, option);
+            return;
+        }
+
+        // Keep the native size hint and label layout when the current drive changes.
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(iconOrange);
+        painter.drawRoundedRect(option.rect, 2, 2);
+        option.palette.setColor(QPalette::ButtonText, Qt::white);
+        painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+        if (hasFocus()) {
+            QStyleOptionFocusRect focus;
+            focus.initFrom(this);
+            focus.rect = rect().adjusted(2, 2, -2, -2);
+            focus.backgroundColor = iconOrange;
+            painter.drawPrimitive(QStyle::PE_FrameFocusRect, focus);
+        }
     }
 };
 

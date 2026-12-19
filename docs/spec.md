@@ -40,6 +40,8 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 ### Desktop integration
 
+Each pane highlights its current drive button with the application icon’s orange background (`#C5590B`) and white text.
+
 On Linux, both drive bars and the Alt+F1 and Alt+F2 menus show `/` and separate volumes for mounted disks and SD cards. Snap mounts are hidden. Right-click a mounted removable volume and choose **Unmount** to unmount just that volume. It stays visible but disabled until remounted or disconnected. The lists refresh automatically. Disk detection uses the system's `lsblk` utility and unmounting uses `udisksctl` (UDisks2).
 
 On Windows, drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch. Each pane fits column widths to the current listing whenever it enters a folder or finishes calculating a folder size until the user resizes a column by dragging a header boundary. After that, the pane retains the manually adjusted column widths for the session. Resizing the window or moving the pane divider scales column widths proportionally.
@@ -149,6 +151,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+2026-12-18 · Current drive highlighting passed all 35 Linux Qt 6.10.3 Release tests on XCB with the test-only D-Bus machine ID. Checked exact orange pixels before and after switching drives and confirmed disabled volumes stay unhighlighted. Inspected light and dark widget captures at 1100 × 640 and 880 × 540 in `build/drive-orange/`. Windows verification remains pending.
 
 2026-12-18 · Linux Qt 6.10.3 Release passed all 35 tests on XCB with the test-only D-Bus machine ID. Verified F2 queueing across ZIP navigation, nested files, empty folders, zero-byte files, byte and file counts, and preservation of existing content on mid-file cancellation and changed archive metadata. Inspected the regular copy dialog at two widths in `build/volumes/zip-progress*.png`. The portable install opened and closed at 1100 × 640 (`build/volumes/smoke/build/version-040.png`). Windows MSVC verification remains pending.
 
