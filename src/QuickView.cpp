@@ -84,11 +84,11 @@ QString folderSummary(const DirectoryStats &stats, bool counting, const QStringL
 
 QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
 {
-    const QString path = item.isJunction() ? item.junctionTarget() : item.absoluteFilePath();
+    const QString path = item.absoluteFilePath();
     promise.setProgressRange(0, std::numeric_limits<int>::max());
     int update = 0;
     QStringList unreadable;
-    const auto stats = scanDirectory(path, [&promise] { return promise.isCanceled(); }, false,
+    const auto stats = scanDirectory(path, [&promise] { return promise.isCanceled(); }, ScanLinks::Skip,
                                      [&](const DirectoryStats &partial) {
         promise.setProgressValueAndText(++update, folderSummary(partial, true, unreadable));
     }, [&](const QString &folder) {
@@ -140,6 +140,7 @@ void QuickView::showItem(const QFileInfo &item)
     path_->setText(path.isEmpty() ? QStringLiteral("Quick View") : QDir::toNativeSeparators(path));
     path_->setToolTip(QDir::toNativeSeparators(path));
     const bool folder = item.isDir() || item.isJunction();
+    content_->setLineWrapMode(folder ? QPlainTextEdit::NoWrap : QPlainTextEdit::WidgetWidth);
     if (path.isEmpty() || (!folder && !item.isFile())) {
         content_->setPlainText(QStringLiteral("Select a file or folder to preview."));
         return;

@@ -1177,7 +1177,8 @@ void FilePanel::scanRunningFolder(bool followExternal)
     folderSizeWatcher_->setFuture(QtConcurrent::run([folder = runningFolder_, followExternal](QPromise<DirectoryStats> &promise) {
         if (promise.isCanceled())
             return;
-        const DirectoryStats stats = scanDirectory(folder, [&promise] { return promise.isCanceled(); }, followExternal);
+        const auto links = followExternal ? ScanLinks::FollowExternal : ScanLinks::DetectExternal;
+        const DirectoryStats stats = scanDirectory(folder, [&promise] { return promise.isCanceled(); }, links);
         if (!promise.isCanceled())
             promise.addResult(stats);
     }));

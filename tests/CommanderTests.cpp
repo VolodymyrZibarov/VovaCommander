@@ -36,6 +36,7 @@
 #include <QProgressBar>
 #include <QProcess>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <filesystem>
 #include <QMenuBar>
 #include <QDir>
@@ -139,13 +140,40 @@ private slots:
     }
 
 #ifdef Q_OS_WIN
+    void scanSkipsLinkedFolders()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("tree"));
+        QVERIFY(root.mkdir("outside"));
+        const auto link = root.filePath("tree/link");
+        const auto target = root.filePath("outside");
+        QCOMPARE(QProcess::execute("cmd.exe", {"/d", "/c", "mklink", "/J",
+                                               QDir::toNativeSeparators(link),
+                                               QDir::toNativeSeparators(target)}), 0);
+        const auto scan = [&](ScanLinks links) {
+            return scanDirectory(root.filePath("tree"), [] { return false; }, links);
+        };
+        QVERIFY(!scan(ScanLinks::Skip).externalLinks);
+        QVERIFY(scan(ScanLinks::DetectExternal).externalLinks);
+        QCOMPARE(scan(ScanLinks::FollowExternal).folders, 1);
+        QVERIFY(root.rmdir("outside"));
+        const auto stats = scan(ScanLinks::Skip);
+        QVERIFY(!stats.incomplete);
+        QCOMPARE(stats.folders, 0);
+        QCOMPARE(stats.files, 0);
+        QVERIFY(root.rmdir("tree/link"));
+    }
+
     void quickViewUnreadableFolders()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         QDir root(temp.path());
         QVERIFY(root.mkpath("tree/Restricted"));
-        QVERIFY(root.mkpath("tree/branch/Restricted"));
+        const QString nested = "tree/branch/long directory name for horizontal scrolling/Restricted";
+        QVERIFY(root.mkpath(nested));
         QVERIFY(QFile(root.filePath("tree/visible.txt")).open(QIODevice::WriteOnly));
         QProcess who;
         who.start(QStringLiteral("whoami.exe"), QStringList{});
@@ -154,7 +182,7 @@ private slots:
         const auto account = QString::fromLocal8Bit(who.readAllStandardOutput()).trimmed();
         QVERIFY(!account.isEmpty());
         const QStringList paths{QDir::toNativeSeparators(root.filePath("tree/Restricted")),
-                                QDir::toNativeSeparators(root.filePath("tree/branch/Restricted"))};
+                                QDir::toNativeSeparators(root.filePath(nested))};
         const auto restore = qScopeGuard([&] {
             for (const auto &path : paths)
                 QProcess::execute("icacls.exe", {path, "/remove:d", account});
@@ -184,8 +212,12 @@ private slots:
         QVERIFY(lines.contains("Files: 1"));
         for (const auto &path : paths)
             QCOMPARE(lines.count(path), 1);
+        QCOMPARE(preview->lineWrapMode(), QPlainTextEdit::NoWrap);
+        QTRY_VERIFY(preview->horizontalScrollBar()->maximum() > 0);
         capture(&window, "unreadable-folders");
         window.resize(880, 540);
+        auto *scroll = preview->horizontalScrollBar();
+        scroll->setValue(scroll->maximum());
         capture(&window, "unreadable-folders-small");
     }
 
@@ -3211,6 +3243,7 @@ exit 1
         capture(&window, "quick-view-small");
         QTest::keyClick(view, Qt::Key_Down);
         QTRY_COMPARE(preview->toPlainText(), sample);
+        QCOMPARE(preview->lineWrapMode(), QPlainTextEdit::WidgetWidth);
         QCOMPARE(preview->font().pointSizeF(), QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
 #ifdef Q_OS_WIN
         if (QFontDatabase::hasFamily("Cascadia Mono")) {
@@ -3228,7 +3261,7 @@ exit 1
         QVERIFY(!preview->isVisible());
 
         bool stop = false;
-        const auto canceled = scanDirectory(root.filePath("tree/branch"), [&] { return stop; }, false,
+        const auto canceled = scanDirectory(root.filePath("tree/branch"), [&] { return stop; }, ScanLinks::Skip,
                                             [&](const DirectoryStats &stats) { stop = stats.files > 0; });
         QVERIFY(stop);
         QVERIFY(canceled.files > 0 && canceled.files < 32);

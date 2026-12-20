@@ -20,7 +20,7 @@ QString resolvedPath(const QFileInfo &item)
 
 }
 
-DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled, bool followExternal,
+DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled, ScanLinks links,
                              const std::function<void(const DirectoryStats &)> &progress,
                              const std::function<void(const QString &)> &unreadable)
 {
@@ -30,10 +30,11 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         if (unreadable)
             unreadable(folder.absoluteFilePath());
     };
+    const bool followExternal = links == ScanLinks::FollowExternal;
     const QFileInfo selected(path);
     const bool linkedRoot = selected.isJunction() || selected.isSymLink();
     if (linkedRoot && !followExternal) {
-        stats.externalLinks = true;
+        stats.externalLinks = links == ScanLinks::DetectExternal;
         return stats;
     }
     const QString root = resolvedPath(selected);
@@ -59,9 +60,12 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
     while (!pending.isEmpty() && !canceled()) {
         const QFileInfo item = pending.takeLast();
         const bool link = item.isJunction() || item.isSymLink();
+        if (link && links == ScanLinks::Skip)
+            continue;
         const QString target = resolvedPath(item);
         if (target.isEmpty()) {
-            recordFailure(item);
+            if (!link || followExternal)
+                recordFailure(item);
             continue;
         }
         if (link) {

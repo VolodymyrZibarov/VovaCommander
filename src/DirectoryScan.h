@@ -13,7 +13,9 @@ struct DirectoryStats
     bool externalLinks = false;
 };
 
+enum class ScanLinks { Skip, DetectExternal, FollowExternal };
+
 DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled,
-                             bool followExternal = false,
+                             ScanLinks links = ScanLinks::Skip,
                              const std::function<void(const DirectoryStats &)> &progress = {},
                              const std::function<void(const QString &)> &unreadable = {});
