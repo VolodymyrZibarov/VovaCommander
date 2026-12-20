@@ -48,6 +48,10 @@ Copies, cross-volume moves and F5 extractions write directly to their final path
 
 Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `report (2).txt`, using the next available number. In a different folder, a matching filename opens the standard overwrite dialog with options to rename the incoming or existing file.
 
+On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
+
+After **Skip all** in a move overwrite or read-only prompt, a scrollable list shows the full source paths of skipped files, including those in merged folders. These skips are separate from failures.
+
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.

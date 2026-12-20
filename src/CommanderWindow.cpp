@@ -147,36 +147,41 @@ void openFailureReport(QWidget *parent, const QStringList &failures)
     delete file;
 }
 
-}
-
-void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures)
+void showReport(QWidget *parent, const QString &title, const QString &heading, const QStringList &items,
+                bool previewOnly)
 {
-    if (failures.isEmpty())
-        return;
-
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
     auto *layout = new QVBoxLayout(&dialog);
-    const QString heading = failures.size() == 1 ? QStringLiteral("1 item was not %1.").arg(verb)
-        : QStringLiteral("%1 items were not %2.").arg(failures.size()).arg(verb);
     layout->addWidget(new QLabel(heading));
     auto *preview = new QPlainTextEdit;
     preview->setReadOnly(true);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
-    QStringList lines = failures.mid(0, 10);
-    if (failures.size() > 10)
+    QStringList lines = previewOnly ? items.mid(0, 10) : items;
+    if (previewOnly && items.size() > 10)
         lines.append(QStringLiteral("..."));
     preview->setPlainText(lines.join(u'\n'));
     layout->addWidget(preview);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok);
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    if (failures.size() > 10) {
+    if (previewOnly && items.size() > 10) {
         auto *show = buttons->addButton(QStringLiteral("Show all"), QDialogButtonBox::ActionRole);
-        QObject::connect(show, &QPushButton::clicked, &dialog, [&] { openFailureReport(&dialog, failures); });
+        QObject::connect(show, &QPushButton::clicked, &dialog, [&] { openFailureReport(&dialog, items); });
     }
-    dialog.resize(760, 110 + int(lines.size()) * preview->fontMetrics().lineSpacing());
+    dialog.resize(760, 110 + qMin(14, int(lines.size())) * preview->fontMetrics().lineSpacing());
     dialog.exec();
+}
+
+}
+
+void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures)
+{
+    if (failures.isEmpty())
+        return;
+    const QString heading = failures.size() == 1 ? QStringLiteral("1 item was not %1.").arg(verb)
+        : QStringLiteral("%1 items were not %2.").arg(failures.size()).arg(verb);
+    showReport(parent, title, heading, failures, true);
 }
 
 CommanderWindow::CommanderWindow()
@@ -849,6 +854,13 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                     ? QStringLiteral("Open a different destination folder in the opposite pane.")
                     : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
                 return;
+            }
+            if (!result.skippedFiles.isEmpty()) {
+                const auto count = result.skippedFiles.size();
+                showReport(this, QStringLiteral("Skipped files"),
+                           count == 1 ? QStringLiteral("1 file was skipped during the move.")
+                                      : QStringLiteral("%1 files were skipped during the move.").arg(count),
+                           result.skippedFiles, false);
             }
             reportFailures(this, title, move ? QStringLiteral("moved") : QStringLiteral("copied"), result.failures);
         }, [this, done] {

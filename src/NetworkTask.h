@@ -25,6 +25,12 @@ struct RenameAttempt
     QString error;
 };
 
+#ifdef Q_OS_WIN
+bool isReadOnlyFile(const QString &path);
+// Restore on failure or at movedTo after a successful source rename.
+QString withReadOnlyCleared(const QString &path, const std::function<bool()> &retry, const QString &movedTo = {});
+#endif
+
 RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace = false);
 QString transferFile(const QString &source, const QString &destination,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);

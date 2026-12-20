@@ -217,6 +217,31 @@ void FileConflicts::fail(const QString &path, const QString &reason, const Cance
     aborted_ = action == FileConflictAction::Abort;
 }
 
+bool FileConflicts::moveReadOnly(const QString &path, bool destination, const CancellationCheck &canceled)
+{
+    if (aborted_ || canceled())
+        return false;
+    if (moveReadOnly_.has_value())
+        return *moveReadOnly_;
+    bool all = false;
+    const auto action = ask(owner_, canceled, [path, destination](ConflictDialog *dialog) {
+        dialog->setWindowTitle(QStringLiteral("Move read-only file"));
+        dialog->addPath(destination ? QStringLiteral("The destination file is read-only: ")
+                                    : QStringLiteral("The source file is read-only: "), path);
+        dialog->addPath(destination ? QStringLiteral("Allow the move to replace this file?")
+                                    : QStringLiteral("Allow the move and keep the file read-only at its destination?"), {});
+        auto *move = dialog->addChoice(QStringLiteral("Move"), Qt::Key_M, FileConflictAction::Move, 0, 0);
+        dialog->addChoice(QStringLiteral("Move all"), Qt::Key_L, FileConflictAction::Move, 0, 1, true);
+        dialog->addChoice(QStringLiteral("Skip"), Qt::Key_S, FileConflictAction::Skip, 1, 0);
+        dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_E, FileConflictAction::Skip, 1, 1, true);
+        return move;
+    }, &all);
+    aborted_ = action == FileConflictAction::Abort;
+    if (all)
+        moveReadOnly_ = action == FileConflictAction::Move;
+    return action == FileConflictAction::Move;
+}
+
 bool FileConflicts::followLinks(const QString &path, const CancellationCheck &canceled)
 {
     if (!followLinks_) {

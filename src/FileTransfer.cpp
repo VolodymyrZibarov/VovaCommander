@@ -44,6 +44,7 @@ struct TransferContext
     const CancellationCheck &canceled;
     bool batch = false;
     bool skipped = false;
+    QStringList skippedFiles;
     ZipReader *reader = nullptr;
     QString archivePath;
 };
@@ -215,19 +216,71 @@ QString collectZipEntries(const QList<const ZipMember *> &members, const ZipSour
 }
 
 QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, TransferContext &context,
-                     const std::function<void(qint64)> &progress)
+                     bool &skipped, const std::function<void(qint64)> &progress)
 {
     const auto &canceled = context.canceled;
     if (canceled())
         return {};
     const QString &source = entry.source;
+#ifdef Q_OS_WIN
+    bool approved = false;
+    const auto allowReadOnly = [&](bool destination) {
+        if (!approved)
+            approved = context.conflicts.moveReadOnly(destination ? target.path : source, destination, canceled);
+        skipped = !approved && !canceled();
+        return approved && !canceled();
+    };
+#else
+    Q_UNUSED(skipped);
+#endif
     if (move) {
-        const RenameAttempt direct = placeByRename(source, target);
+        auto direct = placeByRename(source, target);
+#ifdef Q_OS_WIN
+        if (direct.status != RenameStatus::Renamed && !canceled()) {
+            const bool replace = target.action == FileConflictAction::Overwrite && isReadOnlyFile(target.path);
+            if (replace || isReadOnlyFile(source)) {
+                // For a cross-volume move ask before writing anything. A skip
+                // must leave both the source and any existing destination intact.
+                if (!allowReadOnly(replace))
+                    return {};
+                if (direct.status == RenameStatus::Failed) {
+                    const auto error = withReadOnlyCleared(replace ? target.path : source, [&] {
+                        direct = placeByRename(source, target);
+                        return direct.status == RenameStatus::Renamed;
+                    }, replace ? QString() : target.path);
+                    if (!error.isEmpty())
+                        return error;
+                }
+            }
+        }
+#endif
         if (direct.status == RenameStatus::Renamed)
             return {};
         if (direct.status == RenameStatus::Failed)
             return direct.error;
     }
+
+    const auto removeFile = [&](const QString &path, bool destination) -> QString {
+        QFile file(path);
+        if (file.remove())
+            return {};
+#ifdef Q_OS_WIN
+        if (move && isReadOnlyFile(path)) {
+            if (!allowReadOnly(destination))
+                return {};
+            bool removed = false;
+            const auto error = withReadOnlyCleared(path, [&] {
+                removed = file.remove();
+                return removed;
+            });
+            if (!error.isEmpty() || removed)
+                return error;
+        }
+#else
+        Q_UNUSED(destination);
+#endif
+        return file.errorString();
+    };
 
     if (canceled())
         return {};
@@ -246,9 +299,9 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, Tr
             if (renamed.status != RenameStatus::Renamed)
                 return QStringLiteral("Cannot rename the existing file. %1").arg(renamed.error);
         } else {
-            QFile previous(target.path);
-            if (!previous.remove())
-                return previous.errorString();
+            const QString error = removeFile(target.path, true);
+            if (!error.isEmpty() || skipped || canceled())
+                return error;
         }
     }
     QString error;
@@ -265,9 +318,9 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, Tr
     if (!error.isEmpty() || canceled())
         return error;
     if (move) {
-        QFile original(source);
-        if (!original.remove())
-            return QStringLiteral("Copied, but could not remove the source. %1").arg(original.errorString());
+        const QString reason = removeFile(source, false);
+        if (!reason.isEmpty())
+            return QStringLiteral("Copied, but could not remove the source. %1").arg(reason);
     }
     return {};
 }
@@ -286,12 +339,17 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
     const FileTarget target = context.conflicts.resolve(source, destination, context.batch, context.canceled);
     if (!target.error.isEmpty() || target.action == FileConflictAction::Abort)
         return target.error;
-    if (target.action == FileConflictAction::Skip) {
+    const auto skipEntry = [&] {
         context.skipped = true;
+        if (move)
+            context.skippedFiles.append(QDir::toNativeSeparators(source));
         context.progress.update([&](Progress &state) {
             --state.totalFiles;
             state.totalBytes -= entry.size;
         });
+    };
+    if (target.action == FileConflictAction::Skip) {
+        skipEntry();
         return {};
     }
 
@@ -302,13 +360,18 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
         state.fileBytes = 0;
         state.fileFinished = false;
     });
-    const QString error = copyToTarget(entry, target, move, context, [&](qint64 bytes) {
+    bool skipped = false;
+    const QString error = copyToTarget(entry, target, move, context, skipped, [&](qint64 bytes) {
         context.progress.update([&](Progress &state) {
             state.fileBytes = qBound<qint64>(0, bytes, entry.size);
             state.transferredBytes += qMax<qint64>(0, bytes - lastReported);
             lastReported = qMax(lastReported, bytes);
         });
     });
+    if (skipped) {
+        skipEntry();
+        return {};
+    }
     const bool completed = error.isEmpty() && !context.canceled();
     context.progress.update([&](Progress &state) {
         if (completed) {
@@ -504,6 +567,8 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         else if (!plan.incomplete && !context.skipped && !stop() && conflicts.failures().size() == failuresBefore)
             progress.completeItem(plan.originalPath);
     }
+    if (conflicts.skippingAll())
+        result.skippedFiles = std::move(context.skippedFiles);
     result.failures = conflicts.failures();
     return result;
 }

@@ -18,6 +18,7 @@ struct FileTransferResult
 {
     bool validDestination = true;
     QStringList failures;
+    QStringList skippedFiles;
 };
 
 void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures);

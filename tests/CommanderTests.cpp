@@ -109,7 +109,8 @@ class CommanderTests : public QObject
                 if (button->window() != dialog || !button->isVisible() || !button->isEnabled()
                     || !button->text().startsWith(answers.first() + " ("))
                     continue;
-                const QString name = dialog->windowTitle().startsWith("Follow") ? "links" : "operation-error";
+                const QString name = dialog->windowTitle() == "Move read-only file" ? "read-only-move"
+                    : dialog->windowTitle().startsWith("Follow") ? "links" : "operation-error";
                 capture(dialog, name);
                 dialog->resize(430, 210);
                 capture(dialog, name + "-small");
@@ -2155,6 +2156,172 @@ exit 1
         QVERIFY(result.failures.isEmpty());
         QVERIFY(!QFileInfo(root.filePath("external")).isSymLink());
         QCOMPARE(QFileInfo(root.filePath("tree/data/file")).size(), 5);
+    }
+#endif
+
+    void moveSkipAllReport()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("tree/inner"));
+        QVERIFY(root.mkpath("out/tree/inner"));
+        QStringList skipped;
+        for (int i = 0; i < 12; ++i) {
+            const auto name = QString("tree/inner/file-%1").arg(i);
+            QVERIFY(QFile(root.filePath(name)).open(QIODevice::WriteOnly));
+            QVERIFY(QFile(root.filePath("out/" + name)).open(QIODevice::WriteOnly));
+            skipped.append(QDir::toNativeSeparators(root.filePath(name)));
+        }
+        QVERIFY(QFile(root.filePath("tree/unique")).open(QIODevice::WriteOnly));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        QTimer timer, poll;
+        QStringList answers{"Skip all"};
+        answerOperation(timer, answers);
+        QStringList report;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Skipped files")
+                return;
+            if (auto *list = dialog->findChild<QPlainTextEdit *>())
+                report = list->toPlainText().split('\n');
+            capture(dialog, "move-skipped");
+            dialog->resize(540, 220);
+            capture(dialog, "move-skipped-small");
+            dialog->accept();
+        });
+        poll.start(15);
+        panel->filesDropped({QFileInfo(root.filePath("tree"))}, root.filePath("out"), true);
+        QTRY_VERIFY(!report.isEmpty());
+        report.sort();
+        skipped.sort();
+        QCOMPARE(report, skipped);
+        QVERIFY(root.exists("out/tree/unique"));
+        QVERIFY(!root.exists("tree/unique"));
+        for (const auto &path : skipped)
+            QVERIFY(QFileInfo::exists(path));
+    }
+
+#ifdef Q_OS_WIN
+    void readOnlyMoveLocked()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("out"));
+        const auto path = root.filePath("locked.txt");
+        QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+        const auto name = path.toStdWString();
+        QVERIFY(SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN));
+        const auto reset = qScopeGuard([&] { SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_NORMAL); });
+        const HANDLE lock = CreateFileW(name.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                        nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        const auto close = qScopeGuard([&] { CloseHandle(lock); });
+        QWidget owner;
+        QTimer timer;
+        QStringList answers{"Move", "Skip"};
+        answerOperation(timer, answers);
+        FileTransferResult result;
+        bool done = false;
+        startFileTransfer(&owner, {QFileInfo(path)}, root.path(), root.filePath("out"), {}, TransferMode::Move,
+                          [&](const auto &r) { result = r; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(result.failures.size(), 1);
+        QVERIFY(!root.exists("out/locked.txt"));
+        QVERIFY(isReadOnlyFile(path));
+        QVERIFY(GetFileAttributesW(name.c_str()) & FILE_ATTRIBUTE_HIDDEN);
+    }
+
+    void readOnlyMoves_data()
+    {
+        QTest::addColumn<bool>("crossVolume");
+        QTest::addColumn<bool>("skipAll");
+        QTest::newRow("replace") << false << false;
+        QTest::newRow("skip-destinations") << false << true;
+        QTest::newRow("cross-volume") << true << false;
+        QTest::newRow("skip-sources") << true << true;
+    }
+
+    void readOnlyMoves()
+    {
+        QFETCH(bool, crossVolume);
+        QFETCH(bool, skipAll);
+        QTemporaryDir source;
+        QVERIFY(source.isValid());
+        QTemporaryDir dest((crossVolume ? QDir::currentPath() : source.path()) + "/move-XXXXXX");
+        QVERIFY(dest.isValid());
+        if (crossVolume && source.path().left(2).compare(dest.path().left(2), Qt::CaseInsensitive) == 0)
+            QSKIP("Run the build and Windows temp directory on different drives.");
+        QList<QFileInfo> items;
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto &item : items) {
+                for (const auto &path : {item.absoluteFilePath(), dest.filePath(item.fileName())})
+                    if (isReadOnlyFile(path))
+                        SetFileAttributesW(path.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+            }
+        });
+        for (int i = 0; i < 5; ++i) {
+            const auto name = QString("file-%1.txt").arg(i);
+            QFile file(source.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("incoming");
+            file.close();
+            items.append(QFileInfo(file));
+            if (i == 4)
+                continue;
+            if (!crossVolume) {
+                QFile old(dest.filePath(name));
+                QVERIFY(old.open(QIODevice::WriteOnly));
+                old.write("old");
+            }
+            const auto path = crossVolume ? file.fileName() : dest.filePath(name);
+            QVERIFY(SetFileAttributesW(path.toStdWString().c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE));
+        }
+        QWidget owner;
+        QStringList answers = skipAll ? QStringList{"Skip all"} : QStringList{"Skip", "Move", "Move all"};
+        if (!crossVolume)
+            answers.prepend("Overwrite all");
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (dialog && dialog->windowTitle() == "Move failed")
+                dialog->reject();
+        });
+        answerOperation(timer, answers);
+        bool done = false;
+        FileTransferResult result;
+        startFileTransfer(&owner, items, source.path(), dest.path(), {}, TransferMode::Move,
+                          [&](const auto &r) { result = r; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY2(result.failures.isEmpty(), qPrintable(result.failures.join(u'\n')));
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(result.skippedFiles.size(), skipAll ? 4 : 0);
+        for (int i = 0; i < items.size(); ++i) {
+            const auto &item = items.at(i);
+            const bool skipped = i == 0 || (skipAll && i < 4);
+            QCOMPARE(QFileInfo::exists(item.filePath()), skipped);
+            QFile output(dest.filePath(item.fileName()));
+            if (skipped && crossVolume) {
+                QVERIFY(!output.exists());
+                QVERIFY(isReadOnlyFile(item.filePath()));
+            } else {
+                QVERIFY(output.open(QIODevice::ReadOnly));
+                QCOMPARE(output.readAll(), skipped ? "old" : "incoming");
+                QCOMPARE(isReadOnlyFile(output.fileName()), i < 4 && (skipped || crossVolume));
+            }
+        }
     }
 #endif
 

@@ -38,6 +38,10 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 
 Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `report (2).txt`, using the next available number. In a different folder, a matching filename opens the standard overwrite dialog with options to rename the incoming or existing file.
 
+On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
+
+After **Skip all** in a move overwrite or read-only prompt, a scrollable list shows the full source paths of skipped files, including those in merged folders. These skips are separate from failures.
+
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
@@ -308,3 +312,5 @@ Clipboard cut (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 45 Qt 
 Live Quick View totals (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 46 logged tests, the isolated live-count test, CTest on retry and portable startup and shutdown. The first CTest run failed without identifying a case. Inspected running and final totals at default size and the smaller final view under build/live-counts. Verified cancellation during enumeration and switching to a file preview. Linux and slow remote folders were not tested.
 
 Preview fonts (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release built successfully. Verified Segoe UI Regular for controls, Segoe UI Semibold for file rows and Cascadia Mono at weight 500 for Quick View and Compare. The fixed text stayed at 9 pt on this machine. Inspected Qt captures at both window sizes, including Ukrainian text, in build/preview-fonts. The logged suite passed 44 cases including the affected views. Both clipboard cases failed with OpenClipboard errors, reproduced in isolation while the desktop was unavailable. After unlocking the desktop, both clipboardTransfer cases passed in isolation, all 46 logged tests passed and CTest exited with code zero. The portable app opened as Vova Commander v0.4.2 with only Windows system directories on PATH and closed normally with exit code zero. Linux remains unverified.
+
+Read-only moves (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 52 tests, CTest and portable startup and shutdown. Tests covered read-only replacements, C: to D: moves, all four decisions, restoring a locked file after failure, and a 12-path Skip all summary during a folder merge. Inspected build/move-checks captures. The first overwrite retry held the destination open and the test timed out. Closing the handle before retry fixed it. A subsequent creationNames failure passed in isolation and on rerun. Linux and remote read-only moves remain unverified.

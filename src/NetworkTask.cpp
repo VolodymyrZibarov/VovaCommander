@@ -4,9 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProgressDialog>
-#ifndef Q_OS_WIN
 #include <QScopeGuard>
-#endif
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include "UserSettings.h"
@@ -175,6 +173,57 @@ void showNetworkProgress(QWidget *owner, QFutureWatcherBase *watcher, const QStr
     QObject::connect(watcher, &QFutureWatcherBase::finished, dialog, finish);
     QObject::connect(watcher, &QObject::destroyed, dialog, &QProgressDialog::deleteLater);
 }
+
+#ifdef Q_OS_WIN
+bool isReadOnlyFile(const QString &path)
+{
+    const auto attributes = GetFileAttributesW(windowsLongPath(path).toStdWString().c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY)
+        && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+QString withReadOnlyCleared(const QString &path, const std::function<bool()> &retry, const QString &movedTo)
+{
+    BY_HANDLE_FILE_INFORMATION original{};
+    const auto change = [&](const QString &name, bool restore) -> QString {
+        const auto failure = [&](DWORD code) {
+            return QStringLiteral("Cannot change the read-only attribute of %1. %2")
+                .arg(QDir::toNativeSeparators(name), QString::fromLocal8Bit(std::system_category().message(code)));
+        };
+        const HANDLE file = CreateFileW(windowsLongPath(name).toStdWString().c_str(),
+            FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return failure(GetLastError());
+        const auto close = qScopeGuard([file] { CloseHandle(file); });
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(file, &info))
+            return failure(GetLastError());
+        if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+            || (!restore && !(info.dwFileAttributes & FILE_ATTRIBUTE_READONLY))
+            || (restore && (original.dwVolumeSerialNumber != info.dwVolumeSerialNumber
+                || original.nFileIndexHigh != info.nFileIndexHigh || original.nFileIndexLow != info.nFileIndexLow)))
+            return QStringLiteral("The file changed during the read-only move.");
+        if (!restore)
+            original = info;
+        FILE_BASIC_INFO change{};
+        change.FileAttributes = info.dwFileAttributes & ~(FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_READONLY);
+        if (restore)
+            change.FileAttributes |= FILE_ATTRIBUTE_READONLY;
+        if (!change.FileAttributes)
+            change.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+        if (!SetFileInformationByHandle(file, FileBasicInfo, &change, sizeof(change)))
+            return failure(GetLastError());
+        return {};
+    };
+    // Even a shared open handle can prevent Windows from replacing a file.
+    if (const auto error = change(path, false); !error.isEmpty())
+        return error;
+    if (!retry())
+        return change(path, true);
+    return movedTo.isEmpty() ? QString() : change(movedTo, true);
+}
+#endif
 
 RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace)
 {
