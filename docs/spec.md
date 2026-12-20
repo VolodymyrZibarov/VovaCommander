@@ -127,7 +127,7 @@ The final dialog counts encountered failures, excluding intentional conflict ski
 
 **File** contains Exit. **Commands** contains Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
-Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders it counts subfolders and files recursively in the background. Moving the cursor cancels the previous preview. Folder scans include hidden entries and skip linked targets.
+Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders, Ctrl+Q displays recursive subfolder, file and byte totals from the first counted entry and refreshes them about every 100 ms as more entries are counted. The final totals replace the running counts and the counting message disappears. Moving the cursor cancels the previous preview and ignores late updates. Folder scans include hidden entries and skip linked targets.
 
 ### Run a command
 
@@ -302,3 +302,5 @@ Clipboard paste (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 43 tests
 Command completion (2026-12-20). The user verified that a lone dot opens the active folder in Explorer and dot-prefixed executables still run. MSVC x64 Qt 6.10.3 Release passed all 44 logged tests, CTest on retry and portable startup and shutdown. Confirmed Tab filtering by token and prefix, executable extensions, quoted paths, cursor placement, first selection, Tab insertion and Enter submission. Inspected build/tab-completion captures. Two CTest runs with captures failed without identifying a case. The pane layout, creation names, command insertion and completion cases passed in isolation, followed by the full logged suite and CTest without captures. Linux remains unverified.
 
 Clipboard cut (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 45 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Verified native CF_HDROP availability and a Preferred DropEffect DWORD of 2, same-folder no-op, conflict skip with source retained, retry and successful move with clipboard cleanup. Inspected build/cut-files/delete-help.png. Pasting in Explorer and Linux desktop behavior were not exercised.
+
+Live Quick View totals (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 46 logged tests, the isolated live-count test, CTest on retry and portable startup and shutdown. The first CTest run failed without identifying a case. Inspected running and final totals at default size and the smaller final view under build/live-counts. Verified cancellation during enumeration and switching to a file preview. Linux and slow remote folders were not tested.

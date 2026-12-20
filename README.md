@@ -16,6 +16,10 @@ F5 extracts selected files and folders directly on the destination drive. Press 
 
 Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5. Browsing never extracts files into temporary storage. ZIP panes are read-only. Creating, renaming, deleting, moving and pasting into them are disabled. Unsafe paths are skipped. Encrypted or unsupported compression methods may prevent extraction.
 
+### Quick View
+
+Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while Quick View scans a folder. The counting message disappears when the scan finishes. Moving the cursor cancels the previous preview.
+
 ### Search results
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.

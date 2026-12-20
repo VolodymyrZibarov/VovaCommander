@@ -1,9 +1,10 @@
 #include "DirectoryScan.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QSet>
-#include <QStringList>
+#include <QList>
 #include <filesystem>
 
 namespace {
@@ -19,7 +20,8 @@ QString resolvedPath(const QFileInfo &item)
 
 }
 
-DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled, bool followExternal)
+DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled, bool followExternal,
+                             const std::function<void(const DirectoryStats &)> &progress)
 {
     DirectoryStats stats;
     const QFileInfo selected(path);
@@ -33,16 +35,24 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         stats.incomplete = true;
         return stats;
     }
-    QStringList pending{root};
+    QElapsedTimer lastUpdate;
+    const auto report = [&] {
+        if (progress && (!lastUpdate.isValid() || lastUpdate.elapsed() >= 100)) {
+            progress(stats);
+            lastUpdate.start();
+        }
+    };
+    const auto countFile = [&](const QFileInfo &file) {
+        ++stats.files;
+        stats.bytes += file.size();
+        report();
+    };
+
+    QList<QFileInfo> pending{QFileInfo(root)};
     QSet<QString> visited;
     while (!pending.isEmpty() && !canceled()) {
-        const QFileInfo item(pending.takeLast());
+        const QFileInfo item = pending.takeLast();
         const bool link = item.isJunction() || item.isSymLink();
-        if (!link && !followExternal && item.isFile()) {
-            ++stats.files;
-            stats.bytes += item.size();
-            continue;
-        }
         const QString target = resolvedPath(item);
         if (target.isEmpty()) {
             stats.incomplete = true;
@@ -67,16 +77,23 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         visited.insert(key);
         const QFileInfo resolved(target);
         if (resolved.isFile()) {
-            ++stats.files;
-            stats.bytes += resolved.size();
+            countFile(resolved);
             continue;
         }
-        if (target != root)
+        if (target != root) {
             ++stats.folders;
+            report();
+        }
         std::error_code error;
         std::filesystem::directory_iterator child(resolved.filesystemAbsoluteFilePath(), error), end;
-        for (; !error && child != end && !canceled(); child.increment(error))
-            pending.append(QFileInfo(child->path()).absoluteFilePath());
+        for (; !error && child != end && !canceled(); child.increment(error)) {
+            // Count ordinary files during enumeration, even in a single huge folder.
+            const QFileInfo entry(child->path());
+            if (!followExternal && !entry.isJunction() && !entry.isSymLink() && entry.isFile())
+                countFile(entry);
+            else
+                pending.append(entry);
+        }
         stats.incomplete |= bool(error);
     }
     return stats;

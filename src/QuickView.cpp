@@ -19,6 +19,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <limits>
 
 namespace {
 
@@ -66,17 +67,29 @@ QString filePreview(const QString &path)
     return text;
 }
 
-QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
+QString folderSummary(const DirectoryStats &stats, bool counting)
 {
-    const QString path = item.isJunction() ? item.junctionTarget() : item.absoluteFilePath();
-    const DirectoryStats stats = scanDirectory(path, [&promise] { return promise.isCanceled(); });
     const QLocale locale;
     QString result = QStringLiteral("Subfolders: %1\nFiles: %2\nTotal size: %3")
                          .arg(locale.toString(stats.folders), locale.toString(stats.files),
                               formatByteCount(stats.bytes));
+    if (counting)
+        result.append(QStringLiteral("\n\nCounting folder contents…"));
     if (stats.incomplete)
         result.append(QStringLiteral("\nSome folders could not be read."));
     return result;
+}
+
+QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
+{
+    const QString path = item.isJunction() ? item.junctionTarget() : item.absoluteFilePath();
+    promise.setProgressRange(0, std::numeric_limits<int>::max());
+    int update = 0;
+    const auto stats = scanDirectory(path, [&promise] { return promise.isCanceled(); }, false,
+                                     [&](const DirectoryStats &partial) {
+        promise.setProgressValueAndText(++update, folderSummary(partial, true));
+    });
+    return folderSummary(stats, false);
 }
 
 }
@@ -127,7 +140,7 @@ void QuickView::showItem(const QFileInfo &item)
         return;
     }
 
-    content_->setPlainText(folder ? QStringLiteral("Counting folder contents…") : QStringLiteral("Reading file…"));
+    content_->setPlainText(folder ? folderSummary({}, true) : QStringLiteral("Reading file…"));
     auto *watcher = new QFutureWatcher<QString>(this);
     pending_ = watcher;
     if (isNetworkPath(path)) {
@@ -139,6 +152,10 @@ void QuickView::showItem(const QFileInfo &item)
             }
         });
     }
+    connect(watcher, &QFutureWatcherBase::progressTextChanged, this, [this, watcher](const QString &text) {
+        if (watcher == pending_ && !watcher->isCanceled() && !text.isEmpty())
+            content_->setPlainText(text);
+    });
     connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
         if (watcher != pending_)
             return;

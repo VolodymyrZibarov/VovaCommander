@@ -2327,6 +2327,68 @@ exit 1
         QCOMPARE(stats.bytes, 5);
     }
 
+    void quickViewLiveCounts()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("tree/branch/empty"));
+        for (int i = 0; i < 32; ++i) {
+            QFile file(root.filePath(QString("tree/branch/%1.txt").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(QByteArray(100, 'a')), 100);
+        }
+        QFile next(root.filePath("next.txt"));
+        QVERIFY(next.open(QIODevice::WriteOnly));
+        next.write("next preview");
+        next.close();
+
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        panel->focusCreatedFolder(root.path(), "tree");
+        QTRY_COMPARE(panel->currentItem().fileName(), "tree");
+        auto *preview = window.findChild<QPlainTextEdit *>();
+        QVERIFY(preview);
+        QString partial;
+        connect(preview, &QPlainTextEdit::textChanged, &window, [&] {
+            const auto text = preview->toPlainText();
+            if (text.contains("Counting folder contents") && !text.startsWith("Subfolders: 0")
+                && partial.isEmpty()) {
+                partial = text;
+                capture(&window, "quick-view-counting");
+            }
+        });
+        QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
+        QTRY_COMPARE(preview->toPlainText(), "Subfolders: 2\nFiles: 32\nTotal size: 3 200");
+        QVERIFY2(partial.contains("Files: ") && partial.contains("Total size: "), qPrintable(partial));
+        capture(&window, "quick-view-final");
+        window.resize(880, 540);
+        capture(&window, "quick-view-small");
+        QTest::keyClick(view, Qt::Key_Down);
+        QTRY_COMPARE(preview->toPlainText(), "next preview");
+        QTest::keyClick(view, Qt::Key_Up);
+        QTest::keyClick(view, Qt::Key_Down);
+        QTRY_COMPARE(preview->toPlainText(), "next preview");
+        QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
+        QVERIFY(!preview->isVisible());
+
+        bool stop = false;
+        const auto canceled = scanDirectory(root.filePath("tree/branch"), [&] { return stop; }, false,
+                                            [&](const DirectoryStats &stats) { stop = stats.files > 0; });
+        QVERIFY(stop);
+        QVERIFY(canceled.files > 0 && canceled.files < 32);
+        QCOMPARE(canceled.bytes, canceled.files * 100);
+    }
+
     void queueOrderAndPause()
     {
         QTemporaryDir temp;

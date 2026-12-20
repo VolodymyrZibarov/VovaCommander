@@ -14,4 +14,5 @@ struct DirectoryStats
 };
 
 DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled,
-                             bool followExternal = false);
+                             bool followExternal = false,
+                             const std::function<void(const DirectoryStats &)> &progress = {});
