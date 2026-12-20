@@ -695,6 +695,77 @@ exit 1
         QCOMPARE(runs.size(), 2);
     }
 
+    void commandPopupFocus()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("Alpha"));
+        QVERIFY(root.mkdir("Alpine"));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        auto *line = window.findChild<CommandLine *>();
+        auto *input = line->findChild<QLineEdit *>();
+        auto *popup = line->findChild<QCompleter *>()->popup();
+        // Seed history without executing a shell command or changing directories.
+        disconnect(line, &CommandLine::runRequested, &window, nullptr);
+        for (const auto &text : {"cd Alpha", "cd Alpine"}) {
+            line->typeText(text);
+            QTest::keyClick(input, Qt::Key_Return);
+            input->clear();
+        }
+        QSignalSpy runs(line, &CommandLine::runRequested);
+        QSignalSpy returns(line, &CommandLine::returnToPanelRequested);
+        QTest::keyClicks(input, "abc");
+        for (int i = 0; i < 3; ++i)
+            QTest::keyClick(input, Qt::Key_Backspace);
+        QVERIFY(input->text().isEmpty());
+        QTest::keyClick(input, Qt::Key_Down, Qt::ControlModifier);
+        QTRY_VERIFY(popup->isVisible());
+        QTest::keyClick(popup, Qt::Key_Down);
+        QCOMPARE(popup->currentIndex().row(), 1);
+        QVERIFY(returns.isEmpty());
+        capture(popup, "empty-history");
+        QTest::keyClick(popup->windowHandle(), Qt::Key_Escape);
+        QTRY_VERIFY(!popup->isVisible());
+        QTRY_VERIFY(input->hasFocus());
+        QVERIFY(returns.isEmpty());
+        QVERIFY(input->text().isEmpty());
+        capture(&window, "history-dismissed");
+        QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
+        QTRY_VERIFY(view->hasFocus());
+        QCOMPARE(returns.size(), 1);
+        const auto cursor = view->currentIndex();
+        for (auto key : {Qt::Key_Up, Qt::Key_Down}) {
+            input->setFocus();
+            QTRY_VERIFY(input->hasFocus());
+            QTest::keyClick(input, key);
+            QTRY_VERIFY(view->hasFocus());
+            QCOMPARE(view->currentIndex(), cursor);
+        }
+        QCOMPARE(returns.size(), 3);
+        line->typeText("cd Al");
+        QTest::keyClick(input, Qt::Key_Tab);
+        QTRY_VERIFY(popup->isVisible());
+        QTest::keyClick(popup->windowHandle(), Qt::Key_Escape);
+        QTRY_VERIFY(!popup->isVisible());
+        QTRY_VERIFY(input->hasFocus());
+        QCOMPARE(input->text(), "cd Al");
+        window.resize(880, 540);
+        capture(&window, "completion-dismissed-small");
+        QTest::keyClick(input, Qt::Key_Down);
+        QVERIFY(input->hasFocus());
+        QCOMPARE(returns.size(), 3);
+        QVERIFY(runs.isEmpty());
+    }
+
     void insertCommandName()
     {
         QTemporaryDir temp;

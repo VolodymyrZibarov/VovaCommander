@@ -129,6 +129,25 @@ bool CommandLine::eventFilter(QObject *object, QEvent *event)
     if ((object == input_ || object == popup)
         && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
         auto *key = static_cast<QKeyEvent *>(event);
+        // Claim Escape before the command line's return-to-pane shortcut can fire.
+        const bool plain = !(key->modifiers() & ~Qt::KeypadModifier);
+        const bool dismiss = popup->isVisible() && key->key() == Qt::Key_Escape;
+        const bool leaveEmpty = !popup->isVisible() && input_->text().isEmpty()
+            && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down);
+        if (plain && (dismiss || leaveEmpty)) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress) {
+                if (pathRequest_)
+                    pathRequest_->cancel();
+                if (dismiss) {
+                    popup->hide();
+                    input_->setFocus();
+                } else {
+                    emit returnToPanelRequested();
+                }
+            }
+            return true;
+        }
         const bool submit = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
         if (submit && (key->modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
             key->accept();
@@ -140,8 +159,7 @@ bool CommandLine::eventFilter(QObject *object, QEvent *event)
         }
         const bool insert = key->key() == Qt::Key_Tab;
         const QModelIndex current = popup->currentIndex();
-        if (popup->isVisible() && (submit || insert) && current.isValid()
-            && (key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier)) {
+        if (popup->isVisible() && (submit || insert) && current.isValid() && plain) {
             key->accept();
             if (event->type() == QEvent::KeyPress) {
                 const QString command = current.data(Qt::DisplayRole).toString();
