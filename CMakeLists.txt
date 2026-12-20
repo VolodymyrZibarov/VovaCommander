@@ -26,6 +26,7 @@ target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS MIN
 
 set(commander_sources
     src/AppColors.h
+    src/AppFonts.h
     src/CommandLine.cpp
     src/CommandLine.h
     src/CommanderWindow.cpp

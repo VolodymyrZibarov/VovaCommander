@@ -18,6 +18,8 @@ Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5
 
 ### Quick View
 
+On Windows, Quick View and Compare use Cascadia Mono Medium at the system fixed-font size. If unavailable, they use Consolas or the system fixed font. Controls and file lists keep the Windows UI font, with semibold file and folder rows.
+
 Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while Quick View scans a folder. The counting message disappears when the scan finishes. Moving the cursor cancels the previous preview.
 
 ### Search results

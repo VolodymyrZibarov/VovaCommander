@@ -1,4 +1,5 @@
 #include "QuickView.h"
+#include "AppFonts.h"
 
 #include "DirectoryScan.h"
 #include "FileSize.h"
@@ -7,7 +8,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QLocale>
@@ -101,7 +101,7 @@ QuickView::QuickView(QWidget *parent)
     path_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     content_->setAccessibleName(QStringLiteral("Quick View content"));
     content_->setReadOnly(true);
-    content_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    content_->setFont(AppFonts::preview());
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(2, 2, 2, 2);
     layout->setSpacing(2);

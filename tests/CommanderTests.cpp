@@ -3,6 +3,8 @@
 #include <qt_windows.h>
 #endif
 #include "CommandLine.h"
+#include "AppFonts.h"
+#include <QFontInfo>
 #include "FileCompare.h"
 #include "FilePrograms.h"
 #include <QTableView>
@@ -1588,6 +1590,8 @@ exit 1
             const auto close = qScopeGuard([&] { dialog->reject(); });
             auto *table = dialog->findChild<QTableView *>();
             QVERIFY(table);
+            QCOMPARE(table->font().family(), AppFonts::preview().family());
+            QCOMPARE(table->font().pointSizeF(), QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
             auto *model = table->model();
             QCOMPARE(model->columnCount(), 5);
             QCOMPARE(model->rowCount(), 61);
@@ -2340,7 +2344,10 @@ exit 1
         }
         QFile next(root.filePath("next.txt"));
         QVERIFY(next.open(QIODevice::WriteOnly));
-        next.write("next preview");
+        const auto sample = QStringLiteral("2024-10-11  Замінив плівку на екрані.\n"
+                                           "2024-10-12  Перевірка з’єднання завершена.\n"
+                                           "2024-10-13  Flight_01     12 345 678 bytes");
+        next.write(sample.toUtf8());
         next.close();
 
         userSettings().setValue("panes/left", root.path());
@@ -2374,10 +2381,20 @@ exit 1
         window.resize(880, 540);
         capture(&window, "quick-view-small");
         QTest::keyClick(view, Qt::Key_Down);
-        QTRY_COMPARE(preview->toPlainText(), "next preview");
+        QTRY_COMPARE(preview->toPlainText(), sample);
+        QCOMPARE(preview->font().pointSizeF(), QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
+#ifdef Q_OS_WIN
+        if (QFontDatabase::hasFamily("Cascadia Mono")) {
+            QCOMPARE(QFontInfo(preview->font()).family(), "Cascadia Mono");
+            QCOMPARE(preview->font().variableAxisValue("wght"), 500.0f);
+        }
+#endif
+        capture(&window, "quick-view-text-small");
+        window.resize(1100, 640);
+        capture(&window, "quick-view-text");
         QTest::keyClick(view, Qt::Key_Up);
         QTest::keyClick(view, Qt::Key_Down);
-        QTRY_COMPARE(preview->toPlainText(), "next preview");
+        QTRY_COMPARE(preview->toPlainText(), sample);
         QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
         QVERIFY(!preview->isVisible());
 

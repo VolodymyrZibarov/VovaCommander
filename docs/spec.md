@@ -127,6 +127,8 @@ The final dialog counts encountered failures, excluding intentional conflict ski
 
 **File** contains Exit. **Commands** contains Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
+Controls and headers use the desktop UI font. File rows use the same family and size at weight 600. Quick View and Compare share the system fixed-font size. On Windows they prefer Cascadia Mono at weight 500, then Consolas, then the system fixed font. Other platforms retain the system fixed font.
+
 Quick View reads up to 64 KiB of a file and shows `<binary content>` for binary data. For folders, Ctrl+Q displays recursive subfolder, file and byte totals from the first counted entry and refreshes them about every 100 ms as more entries are counted. The final totals replace the running counts and the counting message disappears. Moving the cursor cancels the previous preview and ignores late updates. Folder scans include hidden entries and skip linked targets.
 
 ### Run a command
@@ -304,3 +306,5 @@ Command completion (2026-12-20). The user verified that a lone dot opens the act
 Clipboard cut (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 45 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Verified native CF_HDROP availability and a Preferred DropEffect DWORD of 2, same-folder no-op, conflict skip with source retained, retry and successful move with clipboard cleanup. Inspected build/cut-files/delete-help.png. Pasting in Explorer and Linux desktop behavior were not exercised.
 
 Live Quick View totals (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 46 logged tests, the isolated live-count test, CTest on retry and portable startup and shutdown. The first CTest run failed without identifying a case. Inspected running and final totals at default size and the smaller final view under build/live-counts. Verified cancellation during enumeration and switching to a file preview. Linux and slow remote folders were not tested.
+
+Preview fonts (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release built successfully. Verified Segoe UI Regular for controls, Segoe UI Semibold for file rows and Cascadia Mono at weight 500 for Quick View and Compare. The fixed text stayed at 9 pt on this machine. Inspected Qt captures at both window sizes, including Ukrainian text, in build/preview-fonts. The logged suite passed 44 cases including the affected views. Both clipboard cases failed with OpenClipboard errors, reproduced in isolation while the desktop was unavailable. Repeat clipboardTransfer, the full logged suite, CTest and portable startup on an unlocked desktop. Linux remains unverified.

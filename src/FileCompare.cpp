@@ -1,11 +1,11 @@
 #include "FileCompare.h"
+#include "AppFonts.h"
 #include "NetworkTask.h"
 
 #include <QAbstractTableModel>
 #include <QApplication>
 #include <QDialog>
 #include <QFile>
-#include <QFontDatabase>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
@@ -271,7 +271,7 @@ void showComparison(QWidget *owner, const QFileInfoList &files, const Comparison
     layout->addWidget(table);
     auto *model = new CompareModel(table, files, result);
     table->setModel(model);
-    table->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    table->setFont(AppFonts::preview());
     table->setWordWrap(false);
     table->setShowGrid(false);
     table->setSelectionMode(QAbstractItemView::NoSelection);
@@ -280,6 +280,7 @@ void showComparison(QWidget *owner, const QFileInfoList &files, const Comparison
     table->verticalHeader()->setMinimumSectionSize(1);
     table->verticalHeader()->setDefaultSectionSize(table->fontMetrics().height() + 6);
     auto *header = table->horizontalHeader();
+    header->setFont(dialog.font());
     header->setMinimumSectionSize(110);
     const auto &changes = result.changes;
     const auto update = [&] {

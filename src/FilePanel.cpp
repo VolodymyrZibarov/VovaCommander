@@ -1,5 +1,6 @@
 #include "FilePanel.h"
 #include "AppColors.h"
+#include "AppFonts.h"
 #include "PaneIntegration.h"
 
 #include "DirectoryScan.h"
@@ -802,9 +803,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     pathStack_->addWidget(pathEdit_);
     view_->setAccessibleName(name);
     const QFont headerFont = view_->header()->font();
-    QFont listFont = view_->font();
-    listFont.setWeight(QFont::DemiBold);
-    view_->setFont(listFont);
+    view_->setFont(AppFonts::fileList(view_->font()));
     view_->header()->setFont(headerFont);
     selectionSummary_->setAccessibleName(QStringLiteral("%1 selection total").arg(name));
     selectionSummary_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
