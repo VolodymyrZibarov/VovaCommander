@@ -2,14 +2,6 @@
 
 ## Work we can implement on Linux
 
-### Copy, move and ZIP extraction
-
-- [x] Require explicit F5 extraction from ZIP archives. Never unpack entries into temporary storage. Keep archive browsing available. When users try to launch, edit, copy with Ctrl+C or paste with Ctrl+V in a ZIP, show a popup saying “Launching, editing and clipboard operations are unavailable inside ZIP archives. Press F5 to extract files.”
-- [x] Write copies, cross-volume moves and F5 ZIP extractions directly to their final paths. Remove per-file and whole-folder staging in `FileTransfer.cpp` and the extra temporary file in the Linux copy path in `NetworkTask.cpp`.
-  - After confirming an overwrite and checking that the destination is safe to remove, delete the existing file before copying. Cancellation or failure will not restore the old file.
-  - On cancellation or failure, remove only the unfinished file created by this transfer. Keep completed files. For copy-based moves, delete each source only after its destination file has been written and closed successfully.
-- [x] Move a folder on the same filesystem with one rename when its destination does not exist. Attempt this before scanning the tree. Keep per-entry handling for folder merges and cross-volume moves.
-
 ### Network shares
 
 - [ ] Show the `..` parent entry when browsing shared folders on the network. Implement and test parent navigation when a real network share is available.
@@ -34,6 +26,5 @@
 
 ### Windows desktop acceptance
 
-- [x] On Windows x64 build Release with MSVC and Qt 6.10.3, run CTest and use install/VovaCommander.exe with disposable fixtures.
 - [ ] Check `.` opens the active folder in Explorer from either pane, including a mapped drive. Verify that launch failure leaves the command editable and that dot-prefixed commands still run.
 - [ ] Exchange clipboard files with Explorer both ways and drag files to Explorer and an editor. Check cancellation and source retention.
