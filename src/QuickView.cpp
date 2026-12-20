@@ -67,7 +67,7 @@ QString filePreview(const QString &path)
     return text;
 }
 
-QString folderSummary(const DirectoryStats &stats, bool counting)
+QString folderSummary(const DirectoryStats &stats, bool counting, const QStringList &unreadable = {})
 {
     const QLocale locale;
     QString result = QStringLiteral("Subfolders: %1\nFiles: %2\nTotal size: %3")
@@ -75,8 +75,10 @@ QString folderSummary(const DirectoryStats &stats, bool counting)
                               formatByteCount(stats.bytes));
     if (counting)
         result.append(QStringLiteral("\n\nCounting folder contents…"));
-    if (stats.incomplete)
-        result.append(QStringLiteral("\nSome folders could not be read."));
+    if (!unreadable.isEmpty()) {
+        result.append(QStringLiteral("\n\nUnreadable folders (%1)\n").arg(unreadable.size()));
+        result.append(unreadable.join(u'\n'));
+    }
     return result;
 }
 
@@ -85,11 +87,14 @@ QString folderPreview(const QFileInfo &item, QPromise<QString> &promise)
     const QString path = item.isJunction() ? item.junctionTarget() : item.absoluteFilePath();
     promise.setProgressRange(0, std::numeric_limits<int>::max());
     int update = 0;
+    QStringList unreadable;
     const auto stats = scanDirectory(path, [&promise] { return promise.isCanceled(); }, false,
                                      [&](const DirectoryStats &partial) {
-        promise.setProgressValueAndText(++update, folderSummary(partial, true));
+        promise.setProgressValueAndText(++update, folderSummary(partial, true, unreadable));
+    }, [&](const QString &folder) {
+        unreadable.append(QDir::toNativeSeparators(folder));
     });
-    return folderSummary(stats, false);
+    return folderSummary(stats, false, unreadable);
 }
 
 }

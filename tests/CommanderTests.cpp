@@ -137,6 +137,56 @@ private slots:
     }
 
 #ifdef Q_OS_WIN
+    void quickViewUnreadableFolders()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("tree/Restricted"));
+        QVERIFY(root.mkpath("tree/branch/Restricted"));
+        QVERIFY(QFile(root.filePath("tree/visible.txt")).open(QIODevice::WriteOnly));
+        QProcess who;
+        who.start(QStringLiteral("whoami.exe"), QStringList{});
+        QVERIFY(who.waitForFinished());
+        QCOMPARE(who.exitCode(), 0);
+        const auto account = QString::fromLocal8Bit(who.readAllStandardOutput()).trimmed();
+        QVERIFY(!account.isEmpty());
+        const QStringList paths{QDir::toNativeSeparators(root.filePath("tree/Restricted")),
+                                QDir::toNativeSeparators(root.filePath("tree/branch/Restricted"))};
+        const auto restore = qScopeGuard([&] {
+            for (const auto &path : paths)
+                QProcess::execute("icacls.exe", {path, "/remove:d", account});
+        });
+        for (const auto &path : paths)
+            QCOMPARE(QProcess::execute("icacls.exe", {path, "/deny", account + ":(RD)"}), 0);
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        panel->focusCreatedFolder(root.path(), "tree");
+        QTRY_COMPARE(panel->currentItem().fileName(), "tree");
+        auto *preview = window.findChild<QPlainTextEdit *>();
+        QVERIFY(preview);
+        QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(preview->toPlainText().contains("Unreadable folders (2)"));
+        QTRY_VERIFY(!preview->toPlainText().contains("Counting folder contents"));
+        const auto lines = preview->toPlainText().split('\n');
+        QVERIFY(lines.contains("Files: 1"));
+        for (const auto &path : paths)
+            QCOMPARE(lines.count(path), 1);
+        capture(&window, "unreadable-folders");
+        window.resize(880, 540);
+        capture(&window, "unreadable-folders-small");
+    }
+
     void unreadableDirectory()
     {
         QTemporaryDir temp;

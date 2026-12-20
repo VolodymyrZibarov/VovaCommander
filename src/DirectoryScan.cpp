@@ -21,9 +21,15 @@ QString resolvedPath(const QFileInfo &item)
 }
 
 DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &canceled, bool followExternal,
-                             const std::function<void(const DirectoryStats &)> &progress)
+                             const std::function<void(const DirectoryStats &)> &progress,
+                             const std::function<void(const QString &)> &unreadable)
 {
     DirectoryStats stats;
+    const auto recordFailure = [&](const QFileInfo &folder) {
+        stats.incomplete = true;
+        if (unreadable)
+            unreadable(folder.absoluteFilePath());
+    };
     const QFileInfo selected(path);
     const bool linkedRoot = selected.isJunction() || selected.isSymLink();
     if (linkedRoot && !followExternal) {
@@ -32,7 +38,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
     }
     const QString root = resolvedPath(selected);
     if (root.isEmpty()) {
-        stats.incomplete = true;
+        recordFailure(selected);
         return stats;
     }
     QElapsedTimer lastUpdate;
@@ -55,7 +61,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         const bool link = item.isJunction() || item.isSymLink();
         const QString target = resolvedPath(item);
         if (target.isEmpty()) {
-            stats.incomplete = true;
+            recordFailure(item);
             continue;
         }
         if (link) {
@@ -94,7 +100,8 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
             else
                 pending.append(entry);
         }
-        stats.incomplete |= bool(error);
+        if (error)
+            recordFailure(resolved);
     }
     return stats;
 }
