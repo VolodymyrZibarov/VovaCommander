@@ -202,7 +202,10 @@ void FileConflicts::fail(const QString &path, const QString &reason, const Cance
 {
     if (aborted_ || canceled())
         return;
-    failures_.append(QStringLiteral("%1 — %2").arg(QDir::toNativeSeparators(path), reason));
+    QString label = reason.trimmed();
+    if (label.endsWith(u'.'))
+        label.chop(1);
+    failures_.append(QStringLiteral("%1: %2").arg(label, QDir::toNativeSeparators(path)));
     if (skipErrors_)
         return;
     const auto action = ask(owner_, canceled, [title = failureTitle_, path, reason](ConflictDialog *dialog) {

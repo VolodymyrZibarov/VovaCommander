@@ -40,7 +40,7 @@ Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `r
 
 On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
 
-After **Skip all** in a move overwrite or read-only prompt, a scrollable list shows the full source paths of skipped files, including those in merged folders. These skips are separate from failures.
+After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices.
 
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
@@ -125,7 +125,7 @@ On Linux the first symbolic link prompts once per copy. Copy as links (default) 
 
 Copy, move and deletion errors show the path and reason. Skip continues, Skip all suppresses further error prompts for that operation, and Abort stops the operation. Error decisions are independent of name conflicts. Skipping a failed directory skips its subtree. Permanent deletion keeps parents of skipped children. Trash skips the entire containing selection item if planning was incomplete.
 
-The final dialog counts encountered failures, excluding intentional conflict skips and items never attempted after Abort. It lists the first ten paths and reasons. More than ten adds an ellipsis and Show all, which writes the full UTF-8 report to a temporary .txt file and opens it with the configured editor. Reports are removed on application exit. The next queued job waits for the summary to close.
+The final dialog counts skipped and failed items, including conflicts inside merged folders. It excludes items never attempted after Abort. The entire list is selectable in the dialog. Successful operations show no summary. Reports are removed on application exit. The next queued job waits for the summary to close.
 
 **Options → Settings** saves the program choices per user. The editor receives the selected file’s absolute path as one argument. On Windows, automatic selection checks for `Notepad++/notepad++.exe` under Program Files and Program Files (x86), then searches `PATH` for `notepad++.exe`. If detection or launch fails, it uses the Windows default app for `.txt` files regardless of the file extension. An explicit editor takes priority and reports launch failures without switching apps. On Linux, automatic selection prefers Sublime Text (`subl` on PATH) and falls back to the file’s default application. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
@@ -316,3 +316,5 @@ Preview fonts (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release built successfull
 Read-only moves (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 52 tests, CTest and portable startup and shutdown. Tests covered read-only replacements, C: to D: moves, all four decisions, restoring a locked file after failure, and a 12-path Skip all summary during a folder merge. Inspected build/move-checks captures. The first overwrite retry held the destination open and the test timed out. Closing the handle before retry fixed it. A subsequent creationNames failure passed in isolation and on rerun. Linux and remote read-only moves remain unverified.
 
 Windows attributes (2026-12-20). MSVC x64 Qt 6.10.3 Release passed all 53 logged tests and CTest. Verified fixed positions, mixed edits, cancellation, preserved marks and unchanged folder contents. Inspected the dialog and both window sizes in build/attr-checks. At the smaller width the date may truncate. An initial insertCommandName focus failure passed in isolation and on rerun. The portable app opened as Vova Commander v0.4.2 on a system-only PATH and closed with exit code zero. Remote attribute editing and Linux were not tested.
+
+Complete skip reports (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed 55 logged tests, CTest and portable startup and shutdown. Verified single skips, independent read-only and overwrite choices, a 14-entry move report, a 13-entry copy report and 12 missing paths for both trash and permanent deletion. Inspected default and resized captures in build/skip-checks. Linux and failures from the live recycle bin service were not tested.

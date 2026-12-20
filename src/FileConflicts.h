@@ -24,7 +24,6 @@ public:
     const QStringList &failures() const { return failures_; }
     FileTarget resolve(const QString &source, const QString &destination, bool batch, const CancellationCheck &canceled);
     bool moveReadOnly(const QString &path, bool destination, const CancellationCheck &canceled);
-    bool skippingAll() const { return remembered_ == FileConflictAction::Skip || moveReadOnly_ == false; }
     bool aborted() const { return aborted_; }
 
 private:

@@ -216,7 +216,7 @@ QString collectZipEntries(const QList<const ZipMember *> &members, const ZipSour
 }
 
 QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, TransferContext &context,
-                     bool &skipped, const std::function<void(qint64)> &progress)
+                     QString &skipReason, const std::function<void(qint64)> &progress)
 {
     const auto &canceled = context.canceled;
     if (canceled())
@@ -227,11 +227,12 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, Tr
     const auto allowReadOnly = [&](bool destination) {
         if (!approved)
             approved = context.conflicts.moveReadOnly(destination ? target.path : source, destination, canceled);
-        skipped = !approved && !canceled();
+        if (!approved && !canceled())
+            skipReason = destination ? QStringLiteral("Read-only destination") : QStringLiteral("Read-only source");
         return approved && !canceled();
     };
 #else
-    Q_UNUSED(skipped);
+    Q_UNUSED(skipReason);
 #endif
     if (move) {
         auto direct = placeByRename(source, target);
@@ -300,7 +301,7 @@ QString copyToTarget(const Entry &entry, const FileTarget &target, bool move, Tr
                 return QStringLiteral("Cannot rename the existing file. %1").arg(renamed.error);
         } else {
             const QString error = removeFile(target.path, true);
-            if (!error.isEmpty() || skipped || canceled())
+            if (!error.isEmpty() || !skipReason.isEmpty() || canceled())
                 return error;
         }
     }
@@ -339,17 +340,16 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
     const FileTarget target = context.conflicts.resolve(source, destination, context.batch, context.canceled);
     if (!target.error.isEmpty() || target.action == FileConflictAction::Abort)
         return target.error;
-    const auto skipEntry = [&] {
+    const auto skipEntry = [&](const QString &reason) {
         context.skipped = true;
-        if (move)
-            context.skippedFiles.append(QDir::toNativeSeparators(source));
+        context.skippedFiles.append(QStringLiteral("%1: %2").arg(reason, QDir::toNativeSeparators(source)));
         context.progress.update([&](Progress &state) {
             --state.totalFiles;
             state.totalBytes -= entry.size;
         });
     };
     if (target.action == FileConflictAction::Skip) {
-        skipEntry();
+        skipEntry(QStringLiteral("Destination not overwritten"));
         return {};
     }
 
@@ -360,16 +360,16 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
         state.fileBytes = 0;
         state.fileFinished = false;
     });
-    bool skipped = false;
-    const QString error = copyToTarget(entry, target, move, context, skipped, [&](qint64 bytes) {
+    QString skipReason;
+    const QString error = copyToTarget(entry, target, move, context, skipReason, [&](qint64 bytes) {
         context.progress.update([&](Progress &state) {
             state.fileBytes = qBound<qint64>(0, bytes, entry.size);
             state.transferredBytes += qMax<qint64>(0, bytes - lastReported);
             lastReported = qMax(lastReported, bytes);
         });
     });
-    if (skipped) {
-        skipEntry();
+    if (!skipReason.isEmpty()) {
+        skipEntry(skipReason);
         return {};
     }
     const bool completed = error.isEmpty() && !context.canceled();
@@ -489,7 +489,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     if (archive) {
         reader = std::make_unique<ZipReader>(archive->path, stop);
         if (const auto error = reader->open(); !error.isEmpty())
-            return {true, {archive->path + ": " + error}};
+            return {true, {error + ": " + QDir::toNativeSeparators(archive->path)}};
         context.reader = reader.get();
         context.archivePath = archive->path;
         for (const auto &item : items)
@@ -567,8 +567,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         else if (!plan.incomplete && !context.skipped && !stop() && conflicts.failures().size() == failuresBefore)
             progress.completeItem(plan.originalPath);
     }
-    if (conflicts.skippingAll())
-        result.skippedFiles = std::move(context.skippedFiles);
+    result.skippedFiles = std::move(context.skippedFiles);
     result.failures = conflicts.failures();
     return result;
 }

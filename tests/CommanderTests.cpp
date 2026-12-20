@@ -36,7 +36,6 @@
 #include <QProgressBar>
 #include <QProcess>
 #include <QPlainTextEdit>
-#include <QTemporaryFile>
 #include <filesystem>
 #include <QMenuBar>
 #include <QDir>
@@ -104,6 +103,11 @@ class CommanderTests : public QObject
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             if (!dialog || answers.isEmpty())
                 return;
+            if (dialog->windowTitle() == "Skipped files" && answers.first() == "Summary") {
+                answers.removeFirst();
+                dialog->accept();
+                return;
+            }
             for (auto *button : dialog->findChildren<QPushButton *>()) {
                 // A closed prompt can still be a child of the progress dialog
                 // until Qt processes its deferred deletion.
@@ -1046,7 +1050,7 @@ exit 1
         QCOMPARE(rows(view), before + 1);
         capture(&window, queued ? "queued-marks" : move ? "move-marks" : "copy-marks");
         QTimer timer;
-        QStringList answers{"Skip"};
+        QStringList answers{"Skip", "Summary"};
         answerOperation(timer, answers);
         QTRY_VERIFY(answers.isEmpty());
         QTRY_COMPARE(rows(dest), before + 1);
@@ -1136,7 +1140,7 @@ exit 1
             auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
             QVERIFY(target && target != view);
             QTimer timer;
-            QStringList answers{"Skip", "Overwrite"};
+            QStringList answers{"Skip", "Summary", "Overwrite"};
             answerOperation(timer, answers);
             QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
             QTRY_COMPARE(answers.size(), 1);
@@ -2160,8 +2164,16 @@ exit 1
     }
 #endif
 
-    void moveSkipAllReport()
+    void skipReport_data()
     {
+        QTest::addColumn<bool>("move");
+        QTest::newRow("move") << true;
+        QTest::newRow("copy") << false;
+    }
+
+    void skipReport()
+    {
+        QFETCH(bool, move);
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         QDir root(temp.path());
@@ -2187,7 +2199,35 @@ exit 1
         QVERIFY(panel);
         QTRY_COMPARE(panel->directory(), root.path());
         QTimer timer, poll;
-        QStringList answers{"Skip all"};
+        QList<QFileInfo> items;
+        QStringList answers;
+        QStringList expected;
+#ifdef Q_OS_WIN
+        const auto locked = root.filePath("out/protected.txt");
+        const auto cleanup = qScopeGuard([&] {
+            if (move)
+                SetFileAttributesW(locked.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+        });
+        if (move) {
+            const auto incoming = root.filePath("protected.txt");
+            QVERIFY(QFile(incoming).open(QIODevice::WriteOnly));
+            QVERIFY(QFile(locked).open(QIODevice::WriteOnly));
+            QVERIFY(SetFileAttributesW(locked.toStdWString().c_str(), FILE_ATTRIBUTE_READONLY));
+            items.append(QFileInfo(incoming));
+            answers << "Overwrite" << "Skip all";
+            expected << "Read-only destination: " + QDir::toNativeSeparators(incoming);
+        }
+#endif
+        items.append(QFileInfo(root.filePath("tree")));
+        answers << "Skip all";
+        for (const auto &path : skipped)
+            expected << "Destination not overwritten: " + path;
+        const auto blocked = root.filePath("blocked");
+        QVERIFY(QFile(blocked).open(QIODevice::WriteOnly));
+        QVERIFY(root.mkdir("out/blocked"));
+        items.append(QFileInfo(blocked));
+        answers << "Skip";
+        expected << "The destination name belongs to a folder: " + QDir::toNativeSeparators(blocked);
         answerOperation(timer, answers);
         QStringList report;
         connect(&poll, &QTimer::timeout, &poll, [&] {
@@ -2196,19 +2236,20 @@ exit 1
                 return;
             if (auto *list = dialog->findChild<QPlainTextEdit *>())
                 report = list->toPlainText().split('\n');
-            capture(dialog, "move-skipped");
+            capture(dialog, move ? "move-skipped" : "copy-skipped");
             dialog->resize(540, 220);
-            capture(dialog, "move-skipped-small");
+            capture(dialog, move ? "move-skipped-small" : "copy-skipped-small");
             dialog->accept();
         });
         poll.start(15);
-        panel->filesDropped({QFileInfo(root.filePath("tree"))}, root.filePath("out"), true);
+        panel->filesDropped(items, root.filePath("out"), move);
         QTRY_VERIFY(!report.isEmpty());
+        QVERIFY(answers.isEmpty());
         report.sort();
-        skipped.sort();
-        QCOMPARE(report, skipped);
+        expected.sort();
+        QCOMPARE(report, expected);
         QVERIFY(root.exists("out/tree/unique"));
-        QVERIFY(!root.exists("tree/unique"));
+        QCOMPARE(root.exists("tree/unique"), !move);
         for (const auto &path : skipped)
             QVERIFY(QFileInfo::exists(path));
     }
@@ -2407,7 +2448,10 @@ exit 1
         QTRY_VERIFY(done);
         QVERIFY2(result.failures.isEmpty(), qPrintable(result.failures.join(u'\n')));
         QVERIFY(answers.isEmpty());
-        QCOMPARE(result.skippedFiles.size(), skipAll ? 4 : 0);
+        QCOMPARE(result.skippedFiles.size(), skipAll ? 4 : 1);
+        for (int i = 0; i < result.skippedFiles.size(); ++i)
+            QCOMPARE(result.skippedFiles.at(i), (crossVolume ? QStringLiteral("Read-only source: ")
+                : QStringLiteral("Read-only destination: ")) + QDir::toNativeSeparators(items.at(i).absoluteFilePath()));
         for (int i = 0; i < items.size(); ++i) {
             const auto &item = items.at(i);
             const bool skipped = i == 0 || (skipAll && i < 4);
@@ -2470,12 +2514,34 @@ exit 1
         }
     }
 
+    void failureSummary_data()
+    {
+        QTest::addColumn<bool>("permanent");
+        QTest::newRow("trash") << false;
+        QTest::newRow("permanent") << true;
+    }
+
     void failureSummary()
     {
-        QStringList failures;
+        QFETCH(bool, permanent);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QList<QFileInfo> missing;
         for (int i = 1; i <= 12; ++i)
-            failures.append(QString("folder/item-%1 — Permission denied").arg(i));
+            missing.append(QFileInfo(temp.filePath(QString("item-%1").arg(i))));
         QWidget owner;
+        QStringList failures;
+        QStringList answers{"Skip all"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        bool done = false;
+        startFileRemoval(&owner, missing, permanent, [&](const auto &errors) { failures = errors; },
+                         [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(failures.size(), missing.size());
+        for (int i = 0; i < failures.size(); ++i)
+            QVERIFY(failures.at(i).endsWith(": " + QDir::toNativeSeparators(missing.at(i).absoluteFilePath())));
         bool checked = false;
         QTimer::singleShot(0, &owner, [&] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -2483,32 +2549,15 @@ exit 1
             const auto close = qScopeGuard([dialog] { dialog->accept(); });
             auto *preview = dialog->findChild<QPlainTextEdit *>();
             QVERIFY(preview);
-            QCOMPARE(preview->toPlainText(), failures.mid(0, 10).join('\n') + "\n...");
+            QCOMPARE(preview->toPlainText(), failures.join('\n'));
             capture(dialog, "failure-summary");
             dialog->resize(520, 240);
             capture(dialog, "failure-summary-small");
-            for (auto *button : dialog->findChildren<QPushButton *>()) {
-                if (button->text() != "Show all")
-                    continue;
-#ifdef Q_OS_LINUX
-                const auto editor = userSettings().value("programs/editor");
-                userSettings().setValue("programs/editor", "/bin/true");
-                button->click();
-                userSettings().setValue("programs/editor", editor);
-                for (auto *report : qApp->findChildren<QTemporaryFile *>()) {
-                    if (!report->fileName().endsWith(".txt"))
-                        continue;
-                    QFile file(report->fileName());
-                    QVERIFY(file.open(QIODevice::ReadOnly));
-                    QCOMPARE(QString::fromUtf8(file.readAll()), failures.join('\n') + "\n");
-                    checked = true;
-                }
-#else
-                checked = true;
-#endif
-            }
+            for (auto *button : dialog->findChildren<QPushButton *>())
+                QVERIFY(button->text() != "Show all");
+            checked = true;
         });
-        reportFailures(&owner, "Copy items", "copied", failures);
+        reportFailures(&owner, "Delete items", "deleted", failures);
         QVERIFY(checked);
     }
 

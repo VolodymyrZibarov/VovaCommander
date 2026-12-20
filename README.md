@@ -40,7 +40,7 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 
 On Linux, symbolic links have an orange curved-arrow icon and show the link’s own size followed by the target size in parentheses, for example `34 (23 234 234)`. Library symlinks display only their own size. Directory targets show `<DIR>` until measured and unavailable targets show `?`. The first symbolic link in a copy prompts for the whole operation. **Copy as links** preserves the original link text, including relative and broken links. **Follow links** copies the target files and folders under the link names, even outside the selected tree. **Abort** stops the copy. Moves and deletions act on links themselves.
 
-If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. The summary shows the failure count and the first ten paths and reasons. For longer lists, **Show all** opens a temporary text report in the configured editor. Save a copy before exiting VovaCommander if you need to keep it.
+If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. You can select and copy text directly from the complete report.
 
 Copies, cross-volume moves and F5 extractions write directly to their final paths. **Overwrite removes the old destination file before writing.** Cancellation or failure removes the unfinished file and keeps completed files and folders. It cannot restore the overwritten file.
 
@@ -56,7 +56,7 @@ Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `r
 
 On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
 
-After **Skip all** in a move overwrite or read-only prompt, a scrollable list shows the full source paths of skipped files, including those in merged folders. These skips are separate from failures.
+After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices.
 
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 

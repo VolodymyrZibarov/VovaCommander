@@ -17,7 +17,6 @@
 #include "QuickView.h"
 #include "Terminal.h"
 #include "UserSettings.h"
-#include <QTemporaryFile>
 #include <QPlainTextEdit>
 #include <QLabel>
 
@@ -123,33 +122,7 @@ QString driveRoot(const QString &path)
 #endif
 }
 
-void openFailureReport(QWidget *parent, const QStringList &failures)
-{
-    // Keep the file available to a detached editor until application exit.
-    auto *file = new QTemporaryFile(QDir::temp().filePath(QStringLiteral("VovaCommander-XXXXXX.txt")), qApp);
-    if (file->open()) {
-        bool complete = true;
-        for (const QString &failure : failures) {
-            const QByteArray line = failure.toUtf8() + '\n';
-            if (file->write(line) != line.size()) {
-                complete = false;
-                break;
-            }
-        }
-        if (complete && file->flush()) {
-            const QString path = file->fileName();
-            file->close();
-            if (!FilePrograms::openEditor(QFileInfo(path)))
-                QMessageBox::warning(parent, QStringLiteral("Show all"), QStringLiteral("Cannot open the report in the editor. Saved at %1").arg(path));
-            return;
-        }
-    }
-    QMessageBox::warning(parent, QStringLiteral("Show all"), file->errorString());
-    delete file;
-}
-
-void showReport(QWidget *parent, const QString &title, const QString &heading, const QStringList &items,
-                bool previewOnly)
+void showReport(QWidget *parent, const QString &title, const QString &heading, const QStringList &items)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(title);
@@ -158,19 +131,12 @@ void showReport(QWidget *parent, const QString &title, const QString &heading, c
     auto *preview = new QPlainTextEdit;
     preview->setReadOnly(true);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
-    QStringList lines = previewOnly ? items.mid(0, 10) : items;
-    if (previewOnly && items.size() > 10)
-        lines.append(QStringLiteral("..."));
-    preview->setPlainText(lines.join(u'\n'));
+    preview->setPlainText(items.join(u'\n'));
     layout->addWidget(preview);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok);
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    if (previewOnly && items.size() > 10) {
-        auto *show = buttons->addButton(QStringLiteral("Show all"), QDialogButtonBox::ActionRole);
-        QObject::connect(show, &QPushButton::clicked, &dialog, [&] { openFailureReport(&dialog, items); });
-    }
-    dialog.resize(760, 110 + qMin(14, int(lines.size())) * preview->fontMetrics().lineSpacing());
+    dialog.resize(760, 110 + qMin(14, int(items.size())) * preview->fontMetrics().lineSpacing());
     dialog.exec();
 }
 
@@ -182,7 +148,7 @@ void reportFailures(QWidget *parent, const QString &title, const QString &verb, 
         return;
     const QString heading = failures.size() == 1 ? QStringLiteral("1 item was not %1.").arg(verb)
         : QStringLiteral("%1 items were not %2.").arg(failures.size()).arg(verb);
-    showReport(parent, title, heading, failures, true);
+    showReport(parent, title, heading, failures);
 }
 
 CommanderWindow::CommanderWindow()
@@ -870,14 +836,9 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                     : QStringLiteral("Choose an existing destination folder and a different name for a local copy."));
                 return;
             }
-            if (!result.skippedFiles.isEmpty()) {
-                const auto count = result.skippedFiles.size();
-                showReport(this, QStringLiteral("Skipped files"),
-                           count == 1 ? QStringLiteral("1 file was skipped during the move.")
-                                      : QStringLiteral("%1 files were skipped during the move.").arg(count),
-                           result.skippedFiles, false);
-            }
-            reportFailures(this, title, move ? QStringLiteral("moved") : QStringLiteral("copied"), result.failures);
+            reportFailures(this, result.skippedFiles.isEmpty() ? title : QStringLiteral("Skipped files"),
+                           move ? QStringLiteral("moved") : QStringLiteral("copied"),
+                           result.skippedFiles + result.failures);
         }, [this, done] {
             updateActions();
             refreshNetworkPanels();
