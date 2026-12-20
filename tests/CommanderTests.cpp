@@ -29,6 +29,8 @@
 #include <QUrl>
 #include <QDialog>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QProgressDialog>
 #include <QInputDialog>
 #include <QImage>
 #include <QLabel>
@@ -164,6 +166,89 @@ private slots:
         QCOMPARE(stats.folders, 0);
         QCOMPARE(stats.files, 0);
         QVERIFY(root.rmdir("tree/link"));
+    }
+
+    void spaceFolderLinks()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("tree"));
+        QVERIFY(root.mkdir("outside"));
+        QFile file(root.filePath("outside/data"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("12345"), 5);
+        file.close();
+        QCOMPARE(QProcess::execute("cmd.exe", {"/d", "/c", "mklink", "/J",
+                                               QDir::toNativeSeparators(root.filePath("tree/link")),
+                                               QDir::toNativeSeparators(root.filePath("outside"))}), 0);
+        const auto cleanup = qScopeGuard([&] {
+            root.rmdir("tree/link");
+            userSettings().remove(folderSizeLinksKey);
+        });
+        userSettings().remove(folderSizeLinksKey);
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        panel->focusCreatedFolder(root.path(), "tree");
+        QTRY_COMPARE(panel->currentItem().fileName(), "tree");
+        int prompts = 0;
+        bool include = true;
+        bool remember = false;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            ++prompts;
+            const auto close = qScopeGuard([&] { box->button(include ? QMessageBox::Yes : QMessageBox::No)->click(); });
+            QVERIFY(box->checkBox());
+            QVERIFY(!box->checkBox()->isChecked());
+            QCOMPARE(box->defaultButton(), box->button(QMessageBox::No));
+            box->checkBox()->setChecked(remember);
+            capture(box, "folder-links");
+        });
+        poll.start(15);
+        const auto measure = [&](const QString &expected, int count) {
+            QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+            QApplication::sendEvent(view, &space);
+            QVERIFY(!panel->findChild<QProgressDialog *>());
+            QTRY_COMPARE(view->currentIndex().siblingAtColumn(2).data().toString(), expected);
+            QCOMPARE(prompts, count);
+            QTest::keyClick(view, Qt::Key_Space);
+            QVERIFY(panel->markedItems().isEmpty());
+        };
+        measure("5", 1);
+        remember = true;
+        measure("5", 2);
+        QCOMPARE(userSettings().value(folderSizeLinksKey).toString(), "include");
+        measure("5", 2);
+        QTimer::singleShot(50, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog] { dialog->accept(); });
+            auto *links = dialog->findChild<QComboBox *>();
+            QVERIFY(links);
+            QCOMPARE(links->currentData().toString(), "include");
+            capture(dialog, "folder-settings");
+            links->setCurrentIndex(0);
+            dialog->resize(740, 270);
+            capture(dialog, "folder-settings-large");
+        });
+        FilePrograms::configure(&window);
+        QCOMPARE(userSettings().value(folderSizeLinksKey).toString(), "ask");
+        include = false;
+        measure("0", 3);
+        QCOMPARE(userSettings().value(folderSizeLinksKey).toString(), "exclude");
+        measure("0", 3);
     }
 
     void quickViewUnreadableFolders()

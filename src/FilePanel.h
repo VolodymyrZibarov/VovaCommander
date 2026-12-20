@@ -16,6 +16,7 @@ struct ZipSource;
 class QFileSystemModel;
 class QAbstractItemModel;
 struct DirectoryStats;
+enum class ScanLinks;
 struct DirectorySnapshot;
 template <typename T> class QFutureWatcher;
 class DriveBar;
@@ -85,7 +86,7 @@ private:
     bool handleSelectionKey(const QKeyEvent *key);
     void queueFolderSize(const QFileInfo &folder);
     void startFolderSize();
-    void scanRunningFolder(bool followExternal);
+    void scanRunningFolder(ScanLinks links);
     void selectByMask(int key);
     struct Totals {
         int files = 0;
@@ -149,7 +150,7 @@ private:
     QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
     QQueue<QString> pendingFolders_;
     QString runningFolder_;
-    bool followingLinks_ = false;
+    bool detectingLinks_ = false;
     bool runningFolderValid_ = false;
     QString directory_;
     QStringList history_;

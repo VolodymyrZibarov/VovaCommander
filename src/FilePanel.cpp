@@ -73,6 +73,22 @@ struct DirectorySnapshot
 
 namespace {
 
+bool includeExternalSizes(QWidget *parent, const QString &folder)
+{
+    QMessageBox box(QMessageBox::Question, QStringLiteral("Folder size"),
+                    QStringLiteral("%1 links to items outside the folder. Include their sizes?")
+                        .arg(QDir::toNativeSeparators(folder)),
+                    QMessageBox::Yes | QMessageBox::No, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setDefaultButton(QMessageBox::No);
+    auto *remember = new QCheckBox(QStringLiteral("Don't ask again"));
+    box.setCheckBox(remember);
+    const bool include = box.exec() == QMessageBox::Yes;
+    if (remember->isChecked() && box.clickedButton())
+        userSettings().setValue(folderSizeLinksKey, include ? QStringLiteral("include") : QStringLiteral("exclude"));
+    return include;
+}
+
 constexpr int VirtualFolderRole = Qt::UserRole + 51;
 constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
@@ -945,15 +961,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
         if (runningFolderValid_) {
             if (!folderSizeWatcher_->isCanceled() && folderSizeWatcher_->future().resultCount() != 0) {
                 const auto stats = folderSizeWatcher_->result();
-                if (stats.externalLinks && !followingLinks_) {
-                    const auto answer = QMessageBox::question(this, QStringLiteral("Folder size"),
-                        QStringLiteral("%1 links to items outside the folder. Include their sizes?").arg(
-                            QDir::toNativeSeparators(runningFolder_)),
-                        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-                    if (runningFolderValid_ && answer == QMessageBox::Yes) {
-                        scanRunningFolder(true);
-                        return;
-                    }
+                if (stats.externalLinks && detectingLinks_ && includeExternalSizes(this, runningFolder_)
+                    && runningFolderValid_) {
+                    scanRunningFolder(ScanLinks::FollowExternal);
+                    return;
                 }
                 if (runningFolderValid_) {
                     filteredModel_->setFolderSize(runningFolder_, stats);
@@ -1167,17 +1178,18 @@ void FilePanel::startFolderSize()
 
     runningFolder_ = pendingFolders_.dequeue();
     runningFolderValid_ = true;
-    scanRunningFolder(false);
+    const QString policy = userSettings().value(folderSizeLinksKey).toString();
+    scanRunningFolder(policy == QStringLiteral("include") ? ScanLinks::FollowExternal
+                      : policy == QStringLiteral("exclude") ? ScanLinks::Skip
+                                                            : ScanLinks::DetectExternal);
 }
 
-void FilePanel::scanRunningFolder(bool followExternal)
+void FilePanel::scanRunningFolder(ScanLinks links)
 {
-    followingLinks_ = followExternal;
-    showNetworkProgress(this, folderSizeWatcher_, QStringLiteral("Counting folder size…"));
-    folderSizeWatcher_->setFuture(QtConcurrent::run([folder = runningFolder_, followExternal](QPromise<DirectoryStats> &promise) {
+    detectingLinks_ = links == ScanLinks::DetectExternal;
+    folderSizeWatcher_->setFuture(QtConcurrent::run([folder = runningFolder_, links](QPromise<DirectoryStats> &promise) {
         if (promise.isCanceled())
             return;
-        const auto links = followExternal ? ScanLinks::FollowExternal : ScanLinks::DetectExternal;
         const DirectoryStats stats = scanDirectory(folder, [&promise] { return promise.isCanceled(); }, links);
         if (!promise.isCanceled())
             promise.addResult(stats);

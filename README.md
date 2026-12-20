@@ -109,7 +109,7 @@ Shift+F5 and Shift+F6 use the single marked file or folder. With no marks they u
 
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
-Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees. A same-volume move to a new folder name renames the whole folder without scanning its contents.
+Space on a folder toggles its selection. Selecting starts a background size scan without a progress dialog. The Size column shows `?` until the count finishes. Press Space again to cancel. If a link leads outside the folder, choose Yes or No to include or exclude its target size. Check **Don't ask again** to remember that choice for both panes. Change it under **Options > Settings > External links in folder sizes (Space)**. Choose **Ask each time** to restore the prompt. Folder transfers reject overlapping trees. A same-volume move to a new folder name renames the whole folder without scanning its contents.
 
 | Key | Command |
 | --- | --- |

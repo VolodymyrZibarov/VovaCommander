@@ -3,6 +3,7 @@
 
 #include <QDesktopServices>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -102,6 +103,13 @@ void FilePrograms::configure(QWidget *parent)
                                       QStringLiteral("Detect the terminal automatically"));
     auto *readWarnings = new QCheckBox(QStringLiteral("Show folder read warnings"), &dialog);
     readWarnings->setChecked(settings.value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool());
+    auto *links = new QComboBox(&dialog);
+    links->addItem(QStringLiteral("Ask each time"), QStringLiteral("ask"));
+    links->addItem(QStringLiteral("Include target sizes"), QStringLiteral("include"));
+    links->addItem(QStringLiteral("Exclude target sizes"), QStringLiteral("exclude"));
+    const int policy = links->findData(settings.value(folderSizeLinksKey));
+    links->setCurrentIndex(policy < 0 ? 0 : policy);
+    form->addRow(QStringLiteral("External links in folder sizes (Space)"), links);
     form->addRow(readWarnings);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
@@ -115,9 +123,10 @@ void FilePrograms::configure(QWidget *parent)
     settings.setValue(QStringLiteral("programs/editor"), QDir::fromNativeSeparators(editor->text().trimmed()));
     settings.setValue(QStringLiteral("programs/terminal"), QDir::fromNativeSeparators(terminal->text().trimmed()));
     settings.setValue(QStringLiteral("navigation/showFolderReadWarnings"), readWarnings->isChecked());
+    settings.setValue(folderSizeLinksKey, links->currentData());
     settings.sync();
     if (settings.status() != QSettings::NoError)
-        QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save the file programs."));
+        QMessageBox::warning(parent, QStringLiteral("Options"), QStringLiteral("Could not save settings."));
 }
 
 QString FilePrograms::automaticEditor()
