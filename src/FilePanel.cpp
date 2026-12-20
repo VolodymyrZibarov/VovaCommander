@@ -63,14 +63,16 @@ struct DirectorySnapshot
     QList<QFileInfo> items;
     bool network = false;
     QString error;
+    QStringList networkNames;
 };
 
 namespace {
 
-constexpr int ArchiveFolderRole = Qt::UserRole + 51;
+constexpr int VirtualFolderRole = Qt::UserRole + 51;
 constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr int ReadFailureRole = Qt::UserRole + 53;
+constexpr int NetworkTargetRole = Qt::UserRole + 56;
 constexpr int ExecutableRole = Qt::UserRole + 54;
 #ifdef Q_OS_LINUX
 constexpr int SymbolicLinkRole = Qt::UserRole + 55;
@@ -436,13 +438,17 @@ private:
 
 bool hasParent(const QString &path)
 {
+#ifdef Q_OS_WIN
     if (path.startsWith(QStringLiteral("//")))
-        return path.mid(2).split(u'/', Qt::SkipEmptyParts).size() > 2;
+        return path.size() > 2;
+#endif
     return !QDir(path).isRoot();
 }
 
 QString parentPath(const QString &path)
 {
+    if (isNetworkContainer(path))
+        return QStringLiteral("//");
     QString parent = path.left(path.lastIndexOf(u'/'));
     if (parent.isEmpty() || parent.endsWith(u':'))
         parent += u'/';
@@ -460,6 +466,11 @@ QString linkTarget(const QFileInfo &item)
 
 DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &canceled)
 {
+    if (isNetworkContainer(path)) {
+        DirectorySnapshot listing{path, {}, true};
+        listing.networkNames = networkChildren(path, canceled, listing.error);
+        return listing;
+    }
     const QFileInfo entry(path);
     const QFileInfo folder(linkTarget(entry));
     const QString canonical = entry.isJunction() || entry.isSymLink() ? folder.canonicalFilePath() : QString();
@@ -540,9 +551,9 @@ public:
         }
         if (index.isValid() && role == ExecutableRole) {
             const auto nameIndex = index.siblingAtColumn(0);
-            const auto archivedFolder = nameIndex.data(ArchiveFolderRole);
+            const auto virtualFolder = nameIndex.data(VirtualFolderRole);
 #ifdef Q_OS_WIN
-            if (archivedFolder.isValid() ? archivedFolder.toBool() : !fileInfo(index).isFile())
+            if (virtualFolder.isValid() ? virtualFolder.toBool() : !fileInfo(index).isFile())
                 return false;
             static const QSet<QString> executableExtensions = {
                 QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("bat"), QStringLiteral("cmd"),
@@ -553,7 +564,7 @@ public:
             const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
             return executableExtensions.contains(fileExtension(name).toString().toLower());
 #elif defined(Q_OS_LINUX)
-            if (archivedFolder.isValid())
+            if (virtualFolder.isValid())
                 return false;
             const QFileInfo item = fileInfo(index);
             return item.isFile() && item.permissions().testAnyFlags(QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
@@ -563,17 +574,17 @@ public:
         }
 #ifdef Q_OS_LINUX
         if (index.isValid() && role == SymbolicLinkRole)
-            return !index.siblingAtColumn(0).data(ArchiveFolderRole).isValid() && fileInfo(index).isSymLink();
+            return !index.siblingAtColumn(0).data(VirtualFolderRole).isValid() && fileInfo(index).isSymLink();
 #endif
         if (role != Qt::DisplayRole || !index.isValid())
             return QSortFilterProxyModel::data(index, role);
 
         const QModelIndex nameIndex = index.siblingAtColumn(0);
         const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
-        const QVariant archivedFolder = nameIndex.data(ArchiveFolderRole);
+        const QVariant virtualFolder = nameIndex.data(VirtualFolderRole);
         const QFileInfo item = fileInfo(index);
         const bool folder = name == QStringLiteral("..")
-            || (archivedFolder.isValid() ? archivedFolder.toBool() : item.isDir() || item.isJunction());
+            || (virtualFolder.isValid() ? virtualFolder.toBool() : item.isDir() || item.isJunction());
         const QStringView extension = folder ? QStringView() : fileExtension(name);
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Name)) {
             if (folder)
@@ -583,7 +594,7 @@ public:
         }
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
             return extension.toString();
-        if (archivedFolder.isValid()) {
+        if (virtualFolder.isValid()) {
             if (index.column() == static_cast<int>(FilePanel::SortColumn::Size) && folder)
                 return QStringLiteral("<DIR>");
             return QSortFilterProxyModel::data(index, role);
@@ -620,6 +631,7 @@ public:
     {
         auto result = QSortFilterProxyModel::flags(index);
         if (index.siblingAtColumn(0).data(ReadFailureRole).isValid()
+            || index.siblingAtColumn(0).data(NetworkTargetRole).isValid()
             || index.data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
             result &= ~(Qt::ItemIsSelectable | Qt::ItemIsEditable);
         else if (index.isValid() && index.column() == static_cast<int>(FilePanel::SortColumn::Name))
@@ -691,9 +703,9 @@ protected:
 
         const QFileInfo leftInfo = sourceFileInfo(leftNameIndex);
         const QFileInfo rightInfo = sourceFileInfo(rightNameIndex);
-        const bool archived = leftNameIndex.data(ArchiveFolderRole).isValid();
-        const bool leftIsFolder = archived ? leftNameIndex.data(ArchiveFolderRole).toBool() : leftInfo.isDir() || leftInfo.isJunction();
-        const bool rightIsFolder = archived ? rightNameIndex.data(ArchiveFolderRole).toBool() : rightInfo.isDir() || rightInfo.isJunction();
+        const bool virtualRows = leftNameIndex.data(VirtualFolderRole).isValid();
+        const bool leftIsFolder = virtualRows ? leftNameIndex.data(VirtualFolderRole).toBool() : leftInfo.isDir() || leftInfo.isJunction();
+        const bool rightIsFolder = virtualRows ? rightNameIndex.data(VirtualFolderRole).toBool() : rightInfo.isDir() || rightInfo.isJunction();
         if (leftIsFolder != rightIsFolder)
             return ascending ? leftIsFolder : rightIsFolder;
         if (leftIsFolder) {
@@ -703,7 +715,7 @@ protected:
 
         switch (static_cast<FilePanel::SortColumn>(left.column())) {
         case FilePanel::SortColumn::Size:
-            if (archived) {
+            if (virtualRows) {
                 const auto a = leftNameIndex.data(ArchiveSizeRole).toLongLong();
                 const auto b = rightNameIndex.data(ArchiveSizeRole).toLongLong();
                 if (a != b)
@@ -732,7 +744,7 @@ protected:
             break;
         }
         case FilePanel::SortColumn::Modified:
-            if (!archived && leftInfo.lastModified() != rightInfo.lastModified())
+            if (!virtualRows && leftInfo.lastModified() != rightInfo.lastModified())
                 return leftInfo.lastModified() < rightInfo.lastModified();
             break;
         case FilePanel::SortColumn::Name:
@@ -1093,7 +1105,7 @@ void FilePanel::selectByMask(int key)
         const auto index = filteredModel_->index(i, 0, view_->rootIndex());
         if (!(index.flags() & Qt::ItemIsSelectable))
             continue;
-        if (invert && (inArchive() ? index.data(ArchiveFolderRole).toBool()
+        if (invert && (inArchive() ? index.data(VirtualFolderRole).toBool()
                                    : !filteredModel_->fileInfo(index).isFile()))
             continue;
         if (pattern.match(index.data(QFileSystemModel::FileNameRole).toString()).hasMatch())
@@ -1166,9 +1178,13 @@ void FilePanel::selectSearchMatch(int direction)
 
 void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
 {
+    if (index.data(NetworkTargetRole).isValid()) {
+        ++totals.folders;
+        return;
+    }
     if (!(index.flags() & Qt::ItemIsSelectable))
         return;
-    const auto archived = index.data(ArchiveFolderRole);
+    const auto archived = index.data(VirtualFolderRole);
     if (archived.isValid()) {
         if (archived.toBool())
             ++totals.folders;
@@ -1282,8 +1298,16 @@ QString FilePanel::directory() const
     return directory_;
 }
 
+bool FilePanel::networkContainer() const
+{
+    return isNetworkContainer(directory_);
+}
+
 QString FilePanel::directoryAtCursor() const
 {
+    const auto target = view_->currentIndex().siblingAtColumn(0).data(NetworkTargetRole);
+    if (target.isValid())
+        return target.toString();
     if (inArchive())
         return directory_;
     if (view_->currentIndex().data(QFileSystemModel::FileNameRole).toString() == QStringLiteral("..")
@@ -1360,8 +1384,22 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
         return false;
     }
 
-    const QString absolutePath = QDir::isAbsolutePath(enteredPath)
+    QString absolutePath = QDir::isAbsolutePath(enteredPath)
         ? enteredPath : QDir(directory_.isEmpty() ? QDir::homePath() : directory_).absoluteFilePath(enteredPath);
+#ifdef Q_OS_WIN
+    if (enteredPath == u".." && directory_.startsWith(QStringLiteral("//")))
+        absolutePath = parentPath(directory_);
+    else if (enteredPath.startsWith(QStringLiteral("//")))
+        absolutePath = enteredPath;
+    else if (networkContainer() && !QDir::isAbsolutePath(enteredPath))
+        absolutePath = directory_ + (directory_ == u"//" ? QString() : QStringLiteral("/")) + enteredPath;
+    if (absolutePath.startsWith(QStringLiteral("//"))) {
+        while (absolutePath.startsWith(QStringLiteral("///")))
+            absolutePath.remove(0, 1);
+        while (absolutePath.size() > 2 && absolutePath.endsWith(u'/'))
+            absolutePath.chop(1);
+    }
+#endif
     if (!loadingDirectory_ && localModel_ && historyDestination == newVisit
         && cursorName == QStringLiteral("..") && QDir::cleanPath(absolutePath) == directory_) {
         return true;
@@ -1430,6 +1468,17 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
         auto *entry = new QStandardItem(style()->standardIcon(QStyle::SP_MessageBoxWarning), QStringLiteral("<read failed>"));
         entry->setData(listing.error, ReadFailureRole);
         entry->setToolTip(QStringLiteral("%1\nPress Enter or Ctrl+R to retry.").arg(listing.error));
+        networkModel_->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
+    }
+    if (listing.error.isEmpty())
+        rememberNetworkServer(listing.path);
+    const bool computers = listing.path == u"//";
+    for (const auto &name : listing.networkNames) {
+        const auto icon = computers ? style()->standardIcon(QStyle::SP_ComputerIcon) : folderIcon;
+        auto *entry = new QStandardItem(icon, name);
+        entry->setData(name, QFileSystemModel::FileNameRole);
+        entry->setData(true, VirtualFolderRole);
+        entry->setData(computers ? listing.path + name : listing.path + u'/' + name, NetworkTargetRole);
         networkModel_->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
     }
     for (const QFileInfo &item : listing.items) {
@@ -1554,7 +1603,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     revealPath_.clear();
 
-    const QString nativePath = QDir::toNativeSeparators(directory_);
+    const QString nativePath = directory_ == u"//" ? QStringLiteral("Network") : QDir::toNativeSeparators(directory_);
     pathLabel_->setText(nativePath);
     pathLabel_->setToolTip(QStringLiteral("Click to edit or copy the path\n%1").arg(nativePath));
     pathEdit_->setText(nativePath);
@@ -1635,7 +1684,7 @@ void FilePanel::refresh()
 
 void FilePanel::refreshNetworkDirectory()
 {
-    if (!temporaryView() && !loadingDirectory_ && isNetworkPath(directory_)) {
+    if (fileSystemView() && !loadingDirectory_ && isNetworkPath(directory_)) {
         const QFileInfo item = currentItem();
         openDirectory(directory_, item.fileName().isEmpty() ? QStringLiteral("..") : item.fileName());
     }
@@ -1677,7 +1726,8 @@ void FilePanel::restoreCursor(const QString &name)
     if (!name.isEmpty() && name != QStringLiteral("..")) {
         for (int row = 0; row < filteredModel_->rowCount(root); ++row) {
             const QModelIndex item = filteredModel_->index(row, 0, root);
-            if (item.data(QFileSystemModel::FileNameRole).toString() == name) {
+            const auto sensitivity = networkContainer() ? Qt::CaseInsensitive : Qt::CaseSensitive;
+            if (item.data(QFileSystemModel::FileNameRole).toString().compare(name, sensitivity) == 0) {
                 destination = item;
                 break;
             }
@@ -1776,7 +1826,7 @@ void FilePanel::showArchiveFolder(const QString &cursor)
     const auto add = [&](const ZipBrowser::Entry &entry) {
         auto *row = new QStandardItem(entry.folder ? folderIcon : fileIcon, entry.name);
         row->setData(entry.name, QFileSystemModel::FileNameRole);
-        row->setData(entry.folder, ArchiveFolderRole);
+        row->setData(entry.folder, VirtualFolderRole);
         row->setData(entry.size, ArchiveSizeRole);
         if (entry.name != u"..") {
             row->setData(path + entry.name, QFileSystemModel::FilePathRole);
@@ -1819,6 +1869,11 @@ void FilePanel::revealFile(const QFileInfo &file)
 
 void FilePanel::openItem(const QModelIndex &index)
 {
+    const auto target = index.siblingAtColumn(0).data(NetworkTargetRole);
+    if (target.isValid()) {
+        openDirectory(target.toString());
+        return;
+    }
     if (index.siblingAtColumn(0).data(ReadFailureRole).isValid()) {
         refresh();
         return;
@@ -1828,7 +1883,7 @@ void FilePanel::openItem(const QModelIndex &index)
         const QString name = row.data(QFileSystemModel::FileNameRole).toString();
         if (name == u"..") {
             goUp();
-        } else if (row.data(ArchiveFolderRole).toBool()) {
+        } else if (row.data(VirtualFolderRole).toBool()) {
             archive_->enter(name);
             showArchiveFolder();
         } else {

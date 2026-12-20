@@ -722,6 +722,150 @@ exit 1
 #endif
     }
 
+#ifdef Q_OS_WIN
+    void loopbackShares()
+    {
+        const QString pc = "//127.0.0.1";
+        QString error;
+        const auto shares = networkChildren(pc, [] { return false; }, error);
+        if (shares.isEmpty())
+            QSKIP("No visible disk shares on the loopback server.");
+        QString share;
+        for (const auto &name : shares) {
+            if (QFileInfo(pc + '/' + name).isDir()) {
+                share = name;
+                if (name.compare("shared", Qt::CaseInsensitive) == 0)
+                    break;
+            }
+        }
+        if (share.isEmpty())
+            QSKIP("No accessible loopback shares.");
+        const QString path = pc + '/' + share;
+        QTemporaryDir other;
+        QVERIFY(other.isValid());
+        userSettings().setValue("panes/left", path);
+        userSettings().setValue("panes/right", other.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        auto panes = window.findChildren<FilePanel *>();
+        panes.removeOne(panel);
+        QCOMPARE(panes.size(), 1);
+        QTRY_COMPARE(panel->directory(), path);
+        QTRY_COMPARE(panes.first()->directory(), other.path());
+        QLabel *space = nullptr;
+        for (auto *label : panel->findChildren<QLabel *>())
+            if (label->accessibleName() == "Available and total space")
+                space = label;
+        QVERIFY(space);
+        QTRY_VERIFY(space->text().contains(" free / "));
+        const auto cursor = [&] { return view->currentIndex().data(QFileSystemModel::FileNameRole).toString(); };
+        QCOMPARE(cursor(), "..");
+        QCOMPARE(panel->directoryAtCursor(), pc);
+        QTRY_VERIFY(space->width() >= space->sizeHint().width());
+        capture(&window, "share-root");
+        window.resize(880, 540);
+        QTRY_VERIFY(space->width() >= space->sizeHint().width());
+        capture(&window, "share-root-small");
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), pc);
+        QCOMPARE(cursor(), share);
+        QVERIFY(panel->selectedItems().isEmpty());
+        QVERIFY(space->text().isEmpty());
+        QCOMPARE(view->model()->rowCount(view->rootIndex()), shares.size() + 1);
+        QTRY_VERIFY(panel->findChild<QLabel *>("paneTotals")->text().contains(QString("Folders 0/%1").arg(shares.size())));
+        capture(&window, "pc-shares");
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QTRY_COMPARE(panel->directory(), "//");
+        QCOMPARE(cursor(), "127.0.0.1");
+        QCOMPARE(panel->directoryAtCursor(), pc);
+        QTRY_VERIFY(panel->findChild<QLabel *>("paneTotals")->text().contains(
+            QString("Folders 0/%1").arg(view->model()->rowCount(view->rootIndex()))));
+        capture(&window, "network-pcs");
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), pc);
+        QCOMPARE(cursor(), "..");
+        QTest::keyClick(view, Qt::Key_Down);
+        QTRY_VERIFY(cursor() != "..");
+        for (int i = 0; i < shares.size() && cursor() != share; ++i)
+            QTest::keyClick(view, Qt::Key_Down);
+        QCOMPARE(cursor(), share);
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE(panel->directory(), path);
+        QTRY_VERIFY(space->text().contains(" free / "));
+        QCOMPARE(panes.first()->directory(), other.path());
+        for (const auto &name : shares) {
+            const auto second = pc + '/' + name;
+            if (name == share || !QFileInfo(second).isDir())
+                continue;
+            QVERIFY(panes.first()->openDirectory(second));
+            QTRY_COMPARE(panes.first()->directory(), second);
+            bool checked = false;
+            for (auto *label : panes.first()->findChildren<QLabel *>()) {
+                if (label->accessibleName() == "Available and total space") {
+                    QTRY_VERIFY(label->text().contains(" free / "));
+                    checked = true;
+                }
+            }
+            QVERIFY(checked);
+            QCOMPARE(panel->directory(), path);
+            QVERIFY(space->text().contains(" free / "));
+            break;
+        }
+    }
+
+    void loopbackFileOperations()
+    {
+        QString error;
+        const auto names = networkChildren("//127.0.0.1", [] { return false; }, error);
+        if (!names.contains("shared", Qt::CaseInsensitive))
+            QSKIP("No loopback share named shared.");
+        QTemporaryDir temp("//127.0.0.1/shared/VovaCommander-XXXXXX");
+        if (!temp.isValid())
+            QSKIP("Cannot create a disposable folder in the loopback share.");
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("out"));
+        QFile file(root.filePath("sample.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        QCOMPARE(file.write("contents"), 8);
+        file.close();
+        QVERIFY(root.rename("sample.txt", "renamed.txt"));
+        QWidget owner;
+        FileOperations::TransferProgress progress;
+        FileConflicts conflicts(&owner, "Loopback");
+        const auto cancel = [] { return false; };
+        QTimer timer;
+        QStringList answers{"Abort"};
+        answerOperation(timer, answers);
+        for (bool move : {false, true}) {
+            const auto name = move ? "moved.txt" : "copied.txt";
+            auto job = QtConcurrent::run([&] {
+                return FileOperations::runTransfer({QFileInfo(root.filePath("renamed.txt"))}, root.path(),
+                    root.filePath("out"), name, move, progress, conflicts, cancel);
+            });
+            QTRY_VERIFY(job.isFinished());
+            QVERIFY(job.result().validDestination);
+            QVERIFY2(job.result().failures.isEmpty(), qPrintable(job.result().failures.join('\n')));
+            QCOMPARE(root.exists("renamed.txt"), !move);
+            QFile output(root.filePath(QString("out/") + name));
+            QVERIFY(output.open(QIODevice::ReadOnly));
+            QCOMPARE(output.readAll(), "contents");
+        }
+        auto removal = QtConcurrent::run([&] {
+            return FileOperations::runRemoval({QFileInfo(root.filePath("out"))}, true, progress, conflicts, cancel);
+        });
+        QTRY_VERIFY(removal.isFinished());
+        QVERIFY(removal.result().isEmpty());
+        QVERIFY(!root.exists("out"));
+        QVERIFY(temp.remove());
+    }
+#endif
+
     void transferMarks_data()
     {
         QTest::addColumn<bool>("move");

@@ -4,13 +4,10 @@
 
 ### Network shares
 
-- [ ] Show the `..` parent entry when browsing shared folders on the network. Implement and test parent navigation when a real network share is available.
 - [ ] When a pane first opens a shared folder successfully, add a server button alongside the drives in both panes. For example, opening `\\uranus.fp.local\share\folder` adds `\\uranus.fp.local`. Reuse one button across shares on the same server. Clicking it should show the server's shares in that pane and leave the other pane unchanged.
 - [ ] Discover connected shares at startup and update the drive bar as connections change. Merge discovered servers with first-visit buttons. Keep first-visit shortcuts working even when the OS cannot list a connection.
   - On Linux, check `/proc/self/mountinfo` for network mounts and investigate GIO volume monitoring for desktop mounts and unmounts.
-- [ ] Show the free space available to the current user on each pane's open share in the existing path row. Include total capacity when reported. Query the specific share, since shares on one server can have different limits.
-  - Refresh in the background. Clear stale values when switching shares or losing a connection. Distinguish unavailable space information from zero bytes free.
-  - Verify Linux network mounts, including two panes browsing different shares on the same server.
+- [ ] Verify Linux network mount parent navigation and per-share free space, including two panes browsing different shares on the same server.
 
 ## Linux and shared desktop checks
 

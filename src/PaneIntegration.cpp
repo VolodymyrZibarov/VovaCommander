@@ -139,15 +139,30 @@ private:
     void updateSpace()
     {
         const QString path = panel_->directory();
-        if (path.isEmpty())
+        if (path.isEmpty() || panel_->networkContainer())
             return;
         query_ = startTask<QString>(panel_, {}, [path](const auto &) {
-            const QStorageInfo storage(path);
-            if (!storage.isReady() || storage.bytesAvailable() < 0 || storage.bytesTotal() <= 0)
-                return QString();
             const auto size = [](qint64 bytes) {
                 return QLocale(QLocale::English).formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
             };
+#ifdef Q_OS_WIN
+            if (isNetworkPath(path)) {
+                // UNC share roots require the trailing backslash. The first
+                // value respects the caller's quota, unlike total free bytes.
+                const auto root = path.startsWith(QStringLiteral("//"))
+                    ? path.section(u'/', 0, 3) + u'/' : path.left(3);
+                const auto native = QDir::toNativeSeparators(root).toStdWString();
+                ULARGE_INTEGER available{}, total{};
+                if (!GetDiskFreeSpaceExW(native.c_str(), &available, &total, nullptr))
+                    return QStringLiteral("Space unavailable");
+                if (!total.QuadPart)
+                    return QStringLiteral("%1 free").arg(size(available.QuadPart));
+                return QStringLiteral("%1 free / %2").arg(size(available.QuadPart), size(total.QuadPart));
+            }
+#endif
+            const QStorageInfo storage(path);
+            if (!storage.isReady() || storage.bytesAvailable() < 0 || storage.bytesTotal() <= 0)
+                return QString();
             return QStringLiteral("%1 free / %2").arg(size(storage.bytesAvailable()), size(storage.bytesTotal()));
         }, [this, path](const QString &text) {
             if (path == panel_->directory())
@@ -186,13 +201,13 @@ private:
             auto *data = new QMimeData;
             data->setUrls(urls);
             drag->setMimeData(data);
-            drag->exec(panel_->temporaryView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
+            drag->exec(!panel_->fileSystemView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
             panel_->refreshNetworkDirectory();
             return true;
         } else if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove
                    || event->type() == QEvent::Drop) {
             auto *drop = static_cast<QDropEvent *>(event);
-            if (panel_->temporaryView() || !drop->mimeData()->hasUrls() || panel_->directory().isEmpty())
+            if (!panel_->fileSystemView() || !drop->mimeData()->hasUrls() || panel_->directory().isEmpty())
                 return false;
             const bool move = drop->source() && qobject_cast<QTreeView *>(drop->source()) && drop->modifiers().testFlag(Qt::ShiftModifier);
             const auto action = move ? Qt::MoveAction : Qt::CopyAction;
@@ -214,7 +229,7 @@ private:
             return true;
 #ifdef Q_OS_WIN
         } else if (event->type() == QEvent::ContextMenu) {
-            if (panel_->temporaryView())
+            if (!panel_->fileSystemView())
                 return true;
             auto *context = static_cast<QContextMenuEvent *>(event);
             const auto index = view_->indexAt(context->pos()).siblingAtColumn(0);

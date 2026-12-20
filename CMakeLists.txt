@@ -114,7 +114,7 @@ if(WIN32)
     set_source_files_properties(assets/vovacommander.rc PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/vovacommander.ico")
     target_sources(VovaCommander PRIVATE assets/vovacommander.rc)
-    target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr)
+    target_link_libraries(VovaCommander PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr netapi32)
 
     # Deploy the compiler runtime DLLs beside the executable for app-local use.
     file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" msvc_redist_dir)
@@ -201,7 +201,7 @@ if(VOVACOMMANDER_TESTS)
     target_precompile_headers(CommanderTests PRIVATE src/Pch.h)
     if(WIN32)
         target_compile_options(CommanderTests PRIVATE /utf-8)
-        target_link_libraries(CommanderTests PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr)
+        target_link_libraries(CommanderTests PRIVATE ole32 shell32 shlwapi comctl32 uuid mpr netapi32)
     endif()
     add_test(NAME CommanderTests COMMAND CommanderTests)
     set_tests_properties(CommanderTests PROPERTIES TIMEOUT 60)

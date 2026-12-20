@@ -337,7 +337,7 @@ CommanderWindow::CommanderWindow()
     });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_R), this, [this] { activePanel_->refresh(); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] {
-        if (!activePanel_->inArchive())
+        if (!activePanel_->inArchive() && !activePanel_->networkContainer())
             findFiles(activePanel_);
     });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
@@ -350,6 +350,7 @@ CommanderWindow::CommanderWindow()
         const QString key = panel == leftPanel_ ? QStringLiteral("panes/left") : QStringLiteral("panes/right");
         connect(panel, &FilePanel::directoryChanged, this, [this, panel, key](const QString &directory) {
             userSettings().setValue(key, directory);
+            updateActions();
             if (panel == activePanel_)
                 commandLine_->setDirectory(directory);
         });
@@ -509,7 +510,7 @@ void CommanderWindow::updateActions()
     const QList<QFileInfo> items = activePanel_->selectedItems();
     const qsizetype count = items.size();
     const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
-    const bool writable = !activePanel_->temporaryView();
+    const bool writable = activePanel_->fileSystemView();
     multiRenameAction_->setEnabled(writable && count > 0);
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
@@ -544,7 +545,7 @@ void CommanderWindow::createAndEditFile()
 {
     if (activePanel_->inArchive())
         return activePanel_->showArchiveNotice();
-    if (activePanel_->temporaryView())
+    if (!activePanel_->fileSystemView())
         return;
     const QDir directory(activePanel_->directory());
     bool accepted = false;
@@ -651,7 +652,7 @@ void CommanderWindow::transferFiles(bool move)
         return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
-    if (otherPanel->temporaryView() || (move && activePanel_->temporaryView())) {
+    if (!otherPanel->fileSystemView() || (move && !activePanel_->fileSystemView())) {
         QMessageBox::warning(this, QStringLiteral("Transfer"), QStringLiteral("Choose a regular destination folder first."));
         return;
     }
@@ -744,7 +745,7 @@ void CommanderWindow::clipboardFiles(bool paste)
         }
         return;
     }
-    if (activePanel_->temporaryView() || activePanel_->directory().isEmpty() || !clipboard->mimeData())
+    if (!activePanel_->fileSystemView() || activePanel_->directory().isEmpty() || !clipboard->mimeData())
         return;
     QList<QFileInfo> items;
     for (const auto &url : clipboardUrls(clipboard->mimeData())) {
@@ -826,7 +827,7 @@ void CommanderWindow::renameItem(FilePanel *panel, const QFileInfo &item, const 
 void CommanderWindow::createFolder()
 {
     FilePanel *const panel = activePanel_;
-    if (panel->directory().isEmpty())
+    if (!panel->fileSystemView() || panel->directory().isEmpty())
         return;
     const QDir directory(panel->directory());
     bool accepted = false;
@@ -853,7 +854,7 @@ void CommanderWindow::createFolder()
 
 void CommanderWindow::deleteItems(bool permanently)
 {
-    if (activePanel_->temporaryView())
+    if (!activePanel_->fileSystemView())
         return;
     const QList<QFileInfo> items = activePanel_->selectedItems();
     if (items.isEmpty())

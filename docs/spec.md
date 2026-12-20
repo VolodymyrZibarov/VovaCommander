@@ -138,6 +138,10 @@ F9 opens an interactive terminal in the active folder. Windows uses Git Bash whe
 
 ### Network operations
 
+On Windows, open `..` or press Backspace at a UNC share root to list that PC's visible disk shares. Go up again to **Network** for PCs remembered from successful visits and connections reported by Windows. Enter opens a PC or share. Ctrl+R refreshes the list. You can also enter `\\server` directly. Hidden shares ending in `$` remain accessible by full path.
+
+Each pane queries available space for your account and total capacity on its own share in the background. The path row clears when leaving a share and shows **Space unavailable** if the query fails.
+
 Browsing Windows network shares and mapped network drives, previews, folder size counts, path completion, file commands, and launching programs from network folders run in the background. If an operation takes at least one second, a progress dialog offers Cancel. Cancel stops further work when the current system call returns. Network copies and moves also check for cancellation during the transfer. External programs and the Windows shell manage any work they start after launch.
 
 ### Verification
@@ -283,3 +287,5 @@ Direct transfers (2026-12-19). Windows x64 MSVC Release with Qt 6.10.3 passed 34
 Version 0.4.2 (2026-12-19) passed all 34 Qt tests and CTest on Windows x64 with MSVC, Qt 6.10.3 Release, scale factor 0.8 and a 25 ms key delay. With only Windows system directories on PATH, the portable app opened as Vova Commander v0.4.2 and closed normally with exit code zero.
 
 Transfer marks and folder deletion (2026-12-20). Windows x64 MSVC Release with Qt 6.10.3 passed all 38 Qt tests and CTest with the release settings. The first hidden test launch timed out waiting for focus in unreadableDirectory. It passed in isolation and on the full visible rerun. Inspected QWidget captures in build/transfer-marks for foreground copy and move, F2 queued copy and cancellation of the second permanent deletion prompt. A conflict held each transfer open while the tests checked marks and listing contents. The portable app opened as Vova Commander v0.4.2 and exited normally with a system-only PATH. Switching an active progress dialog to the queue, the second trash prompt and Linux desktop behavior were not separately exercised.
+
+Windows network navigation (2026-12-20). MSVC x64 Qt 6.10.3 Release passed all 40 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Loopback SMB tests navigated from a share root to its PC and Network and back, checked independent capacities on two shares, and created, renamed, copied, moved and removed temporary files under the local shared folder. Inspected build/network-navigation captures at 1100 × 640 and 880 × 540. Remote server browsing, disconnects and mapped drive capacity remain unverified.

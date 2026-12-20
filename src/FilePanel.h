@@ -59,6 +59,8 @@ public:
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
     void showArchiveNotice();
+    bool networkContainer() const;
+    bool fileSystemView() const { return !temporaryView() && !networkContainer(); }
     bool inArchive() const { return bool(archive_); }
     bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;

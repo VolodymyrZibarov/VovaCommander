@@ -9,7 +9,9 @@
 #endif
 #include <QTimer>
 #ifdef Q_OS_WIN
+#include "UserSettings.h"
 #include <qt_windows.h>
+#include <lm.h>
 #elif defined(Q_OS_LINUX)
 #include <cerrno>
 #include <fcntl.h>
@@ -53,6 +55,95 @@ bool isNetworkPath(const QString &path)
     Q_UNUSED(path);
 #endif
     return false;
+}
+
+bool isNetworkContainer(const QString &path)
+{
+#ifdef Q_OS_WIN
+    return path.startsWith(QStringLiteral("//")) && path.indexOf(u'/', 2) < 0;
+#else
+    Q_UNUSED(path);
+    return false;
+#endif
+}
+
+#ifdef Q_OS_WIN
+namespace {
+const auto serversKey = QStringLiteral("network/servers");
+
+QString serverName(const QString &path)
+{
+    if (!path.startsWith(QStringLiteral("//")))
+        return {};
+    const auto name = path.section(u'/', 2, 2);
+    return name == u"?" || name == u"." || name == u".." ? QString() : name;
+}
+}
+#endif
+
+void rememberNetworkServer(const QString &path)
+{
+#ifdef Q_OS_WIN
+    const auto server = serverName(path);
+    if (server.isEmpty())
+        return;
+    auto settings = userSettings();
+    auto servers = settings.value(serversKey).toStringList();
+    if (!servers.contains(server, Qt::CaseInsensitive)) {
+        servers.append(server);
+        settings.setValue(serversKey, servers);
+    }
+#else
+    Q_UNUSED(path);
+#endif
+}
+
+QStringList networkChildren(const QString &path, const CancellationCheck &canceled, QString &error)
+{
+    QStringList names;
+#ifdef Q_OS_WIN
+    const bool computers = path == u"//";
+    if (computers)
+        names = userSettings().value(serversKey).toStringList();
+    QString server = QDir::toNativeSeparators(path);
+    DWORD resume = 0;
+    NET_API_STATUS status;
+    do {
+        if (canceled())
+            return {};
+        LPBYTE data = nullptr;
+        DWORD count = 0, total = 0;
+        // Only query the local connection list or the explicitly opened PC.
+        status = computers
+            ? NetUseEnum(nullptr, 0, &data, MAX_PREFERRED_LENGTH, &count, &total, &resume)
+            : NetShareEnum(reinterpret_cast<LPWSTR>(server.data()), 1, &data, MAX_PREFERRED_LENGTH,
+                           &count, &total, &resume);
+        if (status == NERR_Success || status == ERROR_MORE_DATA) {
+            for (DWORD i = 0; i < count && !canceled(); ++i) {
+                if (computers) {
+                    const auto &use = reinterpret_cast<USE_INFO_0 *>(data)[i];
+                    const auto name = serverName(QDir::fromNativeSeparators(QString::fromWCharArray(use.ui0_remote)));
+                    if (!name.isEmpty() && !names.contains(name, Qt::CaseInsensitive))
+                        names.append(name);
+                } else {
+                    const auto &share = reinterpret_cast<SHARE_INFO_1 *>(data)[i];
+                    const auto name = QString::fromWCharArray(share.shi1_netname);
+                    if ((share.shi1_type & STYPE_MASK) == STYPE_DISKTREE && !name.endsWith(u'$'))
+                        names.append(name);
+                }
+            }
+        } else if (!computers) {
+            error = QString::fromLocal8Bit(std::system_category().message(status));
+        }
+        if (data)
+            NetApiBufferFree(data);
+    } while (status == ERROR_MORE_DATA);
+#else
+    Q_UNUSED(path);
+    Q_UNUSED(canceled);
+    Q_UNUSED(error);
+#endif
+    return names;
 }
 
 QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message)

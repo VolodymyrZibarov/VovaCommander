@@ -14,6 +14,10 @@ class QProgressDialog;
 bool isNetworkPath(const QString &path);
 using CancellationCheck = std::function<bool()>;
 
+bool isNetworkContainer(const QString &path);
+void rememberNetworkServer(const QString &path);
+QStringList networkChildren(const QString &path, const CancellationCheck &canceled, QString &error);
+
 enum class RenameStatus { Renamed, CopyRequired, Failed };
 struct RenameAttempt
 {
