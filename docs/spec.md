@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.4.2
+## Windows v0.5.0
 
 ### Distribution
 
@@ -344,3 +344,5 @@ Quick View links (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 71 test
 Tab-only name completion (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed 71 logged cases and portable startup and shutdown. Verified editing and Backspace on explicit paths, single and multiple suggestions, filtering, click handling, Tab insertion and Enter submission. Inspected build/tab-only captures. The first duplicateFile(file) focus failure passed in isolation and on rerun. Two CTest runs failed without naming a case. CTest passed with Qt text logging enabled for diagnosis. Linux untested.
 
 Space folder sizes (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 72 logged cases and CTest. Verified no progress dialog was created, a temporary junction counted five or zero bytes according to the remembered answer, and Settings restored the prompt. Inspected the question and default and enlarged Settings captures under build/folder-links. An initial insertCommandName focus failure passed in isolation and on rerun. Portable startup and normal shutdown passed with a system-only PATH, as did the folder link and command completion cases against a copy of the portable package. Linux and slow network folders were not tested.
+
+Version 0.5.0 (2026-12-20) passed all 72 logged Qt tests and CTest on Windows x64 with MSVC and Qt 6.10.3 Release. The portable app opened as Vova Commander v0.5.0 with only Windows system directories on PATH and closed normally with exit code zero. Linux was not tested for this release.
