@@ -45,20 +45,21 @@ jobs:
           ref: refs/tags/${{ steps.version.outputs.tag }}
           path: source
           persist-credentials: false
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-        with:
-          arch: x64
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.10.3'
           arch: win64_msvc2022_64
-      - name: Configure the tagged source
+      - name: Configure and build with Visual Studio 2022 x64
         working-directory: source
         run: |
+          # Keep both CMake commands in the same Developer PowerShell session.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio 2022 with the MSVC x64 tools is required.' }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" -DVOVACOMMANDER_TESTS=ON 2>&1 | Tee-Object configure.log
-      - name: Build the portable application
-        working-directory: source
-        run: cmake --build build --parallel 4 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --parallel 4 2>&1 | Tee-Object build.log
       - name: Run Qt tests
         working-directory: source
         env:
