@@ -60,7 +60,7 @@ private:
 };
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,
-                               const QString &targetName, bool move,
+                               const QString &targetName, TransferMode mode,
                                TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled,
                                const ZipSource *archive = nullptr);
 

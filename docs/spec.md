@@ -36,6 +36,8 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 
 ### Transfer selection and deletion
 
+Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `report (2).txt`, using the next available number. In a different folder, a matching filename opens the standard overwrite dialog with options to rename the incoming or existing file.
+
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
@@ -292,3 +294,5 @@ Transfer marks and folder deletion (2026-12-20). Windows x64 MSVC Release with Q
 Windows network navigation (2026-12-20). MSVC x64 Qt 6.10.3 Release passed all 40 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Loopback SMB tests navigated from a share root to its PC and Network and back, checked independent capacities on two shares, and created, renamed, copied, moved and removed temporary files under the local shared folder. Inspected build/network-navigation captures at 1100 × 640 and 880 × 540. Remote server browsing, disconnects and mapped drive capacity remain unverified.
 
 Shift+F5 and folder confirmation (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed all 42 tests, CTest and portable startup and shutdown. Checked duplicate-file contents with an unrelated mark, Yes as default and Escape cancellation for trash and permanent deletion. Inspected build/duplicate-delete captures. The first run lost focus in creationNames and stalled in the queued copy test. Both passed in isolation. The queue test now clicks the visible F2 Queue button to avoid depending on shortcut focus.
+
+Clipboard paste (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 43 tests, CTest and portable startup and shutdown with a system-only PATH. Two same-folder pastes produced numbered siblings. A paste into another folder offered the standard conflict dialog and Rename incoming file preserved both originals. Inspected build/paste-checks/paste-conflict.png. The first run of unreadableDirectory timed out returning to the parent after retry. It passed in isolation and on both full reruns. External clipboard applications and Linux were not tested.

@@ -846,7 +846,7 @@ exit 1
             const auto name = move ? "moved.txt" : "copied.txt";
             auto job = QtConcurrent::run([&] {
                 return FileOperations::runTransfer({QFileInfo(root.filePath("renamed.txt"))}, root.path(),
-                    root.filePath("out"), name, move, progress, conflicts, cancel);
+                    root.filePath("out"), name, move ? TransferMode::Move : TransferMode::Copy, progress, conflicts, cancel);
             });
             QTRY_VERIFY(job.isFinished());
             QVERIFY(job.result().validDestination);
@@ -948,6 +948,69 @@ exit 1
         QTRY_COMPARE(rows(view), before + (move ? 0 : 1));
         QCOMPARE(source->markedItems().size(), 1);
         QCOMPARE(source->markedItems().first().fileName(), pending);
+    }
+
+    void pasteCopies()
+    {
+        QTemporaryDir source, destination;
+        QVERIFY(source.isValid() && destination.isValid());
+        const auto read = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QFile original(source.filePath("report.txt"));
+        QVERIFY(original.open(QIODevice::WriteOnly));
+        original.write("original");
+        original.close();
+        QFile existing(destination.filePath("report.txt"));
+        QVERIFY(existing.open(QIODevice::WriteOnly));
+        existing.write("existing");
+        existing.close();
+        userSettings().setValue("panes/left", source.path());
+        userSettings().setValue("panes/right", destination.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), source.path());
+        panel->focusCreatedFolder(source.path(), "report.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "report.txt");
+
+        auto *clipboard = QApplication::clipboard();
+        auto *saved = new QMimeData;
+        if (const auto *previous = clipboard->mimeData()) {
+            for (const auto &format : previous->formats())
+                saved->setData(format, previous->data(format));
+        }
+        const auto restore = qScopeGuard([&] {
+            if (clipboard->mimeData() && clipboard->mimeData()->urls() == QList<QUrl>{QUrl::fromLocalFile(original.fileName())})
+                clipboard->setMimeData(saved);
+            else
+                delete saved;
+        });
+        QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(clipboard->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(original.fileName())});
+        for (int i : {2, 3}) {
+            QTest::keyClick(view, Qt::Key_V, Qt::ControlModifier);
+            QTRY_COMPARE(read(source.filePath(QString("report (%1).txt").arg(i))), "original");
+            QVERIFY(!QApplication::activeModalWidget());
+        }
+        QTest::keyClick(view, Qt::Key_Tab);
+        auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(target && target != view);
+        QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *dialog = QApplication::activeModalWidget();
+        QCOMPARE(dialog->windowTitle(), "Destination file already exists");
+        capture(dialog, "paste-conflict");
+        QTest::keyClick(dialog->windowHandle(), Qt::Key_R);
+        QTRY_COMPARE(read(destination.filePath("report (2).txt")), "original");
+        QCOMPARE(read(existing.fileName()), "existing");
+        QCOMPARE(read(original.fileName()), "original");
     }
 
     void duplicateFile()
@@ -1893,7 +1956,7 @@ exit 1
         bool done = false;
         auto copy = [&](const QString &name) {
             done = false;
-            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), name, false,
+            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), name, TransferMode::Copy,
                               [&](const auto &r) { result = r; }, [&] { done = true; });
         };
         copy("preserved");
@@ -1923,7 +1986,7 @@ exit 1
         QVERIFY(link(root.filePath("tree/data").toUtf8().constData(), "out/external"));
         done = false;
         startFileTransfer(&owner, {QFileInfo(root.filePath("out/external"))}, root.filePath("out"), root.path(),
-                          {}, true, [&](const auto &r) { result = r; }, [&] { done = true; });
+                          {}, TransferMode::Move, [&](const auto &r) { result = r; }, [&] { done = true; });
         QTRY_VERIFY(done);
         QVERIFY(result.failures.isEmpty());
         QVERIFY(QFileInfo(root.filePath("external")).isSymLink());
@@ -1958,7 +2021,7 @@ exit 1
         for (bool move : {false, true}) {
             done = false;
             answers = {"Skip"};
-            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), {}, move,
+            startFileTransfer(&owner, {QFileInfo(root.filePath("tree"))}, root.path(), root.filePath("out"), {}, move ? TransferMode::Move : TransferMode::Copy,
                               [&](const auto &r) { failures = r.failures; }, [&] { done = true; });
             QTRY_VERIFY(done);
             QCOMPARE(failures.size(), 1);
@@ -2060,7 +2123,7 @@ exit 1
         answerOperation(timer, answers);
         bool done = false;
         FileTransferResult result;
-        startFileTransfer(&owner, {QFileInfo(input)}, root.path(), root.filePath("out"), {}, false,
+        startFileTransfer(&owner, {QFileInfo(input)}, root.path(), root.filePath("out"), {}, TransferMode::Copy,
                           [&](const auto &r) { result = r; }, [&] { done = true; });
         QTRY_VERIFY(done);
         QVERIFY(answers.isEmpty());
@@ -2090,14 +2153,14 @@ exit 1
         QStringList answers{"Skip"};
         QTimer timer;
         answerOperation(timer, answers);
-        startFileTransfer(&owner, items, source, root.path(), "source", false, report, [] {});
+        startFileTransfer(&owner, items, source, root.path(), "source", TransferMode::Copy, report, [] {});
         QTRY_VERIFY(done);
         QVERIFY(!result.failures.isEmpty());
         QVERIFY(!root.exists("source/tree/data"));
         FileOperations::TransferProgress progress;
         FileConflicts conflicts(&owner, "Move");
         auto moved = QtConcurrent::run([&] {
-            return FileOperations::runTransfer(items, source, root.filePath("destination"), {}, true,
+            return FileOperations::runTransfer(items, source, root.filePath("destination"), {}, TransferMode::Move,
                                                progress, conflicts, [] { return false; });
         });
         QTRY_VERIFY(moved.isFinished());
@@ -2133,7 +2196,7 @@ exit 1
                 }
                 order.append(name);
                 startFileTransfer(&owner, {QFileInfo(file)}, root.path(), root.filePath("out"),
-                                  name, false, [](const auto &r) { QVERIFY(r.failures.isEmpty()); }, done, state);
+                                  name, TransferMode::Copy, [](const auto &r) { QVERIFY(r.failures.isEmpty()); }, done, state);
             });
         }
         QTest::qWait(180);
@@ -2335,7 +2398,7 @@ exit 1
         FileOperations::TransferProgress progress;
         const auto copy = [&](bool cancel) {
             return QtConcurrent::run([&, cancel] {
-                return FileOperations::runTransfer(items, root.path(), root.filePath("out"), {}, false,
+                return FileOperations::runTransfer(items, root.path(), root.filePath("out"), {}, TransferMode::Copy,
                     progress, conflicts, [&] { return cancel && progress.snapshot().transferredBytes > 0; }, &archive);
             });
         };
@@ -2381,7 +2444,7 @@ exit 1
         auto state = std::make_shared<OperationState>();
         state->paused = true;
         bool done = false;
-        startFileTransfer(&owner, items, root.path(), root.filePath("progress"), {}, false,
+        startFileTransfer(&owner, items, root.path(), root.filePath("progress"), {}, TransferMode::Copy,
                           [](const auto &r) { QVERIFY(r.failures.isEmpty()); }, [&] { done = true; },
                           state, std::make_shared<ZipSource>(archive));
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -2440,7 +2503,7 @@ exit 1
         FileOperations::TransferProgress progress;
         const auto archive = browser->source();
         auto result = QtConcurrent::run([&] {
-            return FileOperations::runTransfer(files, root.path(), root.path(), {}, false, progress,
+            return FileOperations::runTransfer(files, root.path(), root.path(), {}, TransferMode::Copy, progress,
                                                conflicts, [] { return false; }, &archive);
         });
         QTRY_VERIFY(result.isFinished());

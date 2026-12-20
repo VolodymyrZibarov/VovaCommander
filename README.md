@@ -40,6 +40,8 @@ Copies, cross-volume moves and F5 extractions write directly to their final path
 
 ### Transfer selection and deletion
 
+Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `report (2).txt`, using the next available number. In a different folder, a matching filename opens the standard overwrite dialog with options to rename the incoming or existing file.
+
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.

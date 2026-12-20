@@ -399,17 +399,19 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
 } // namespace
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,
-                               const QString &targetName, bool move,
+                               const QString &targetName, TransferMode mode,
                                TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled,
                                const ZipSource *archive)
 {
+    const bool move = mode == TransferMode::Move;
+    const bool paste = mode == TransferMode::Paste;
     FileTransferResult result;
     if (archive && move)
         return {false, {}};
     const bool mixedSources = std::any_of(items.cbegin(), items.cend(), [&](const QFileInfo &item) {
         return item.absolutePath() != source;
     });
-    const QString targetPath = resolveDestination(source, destination, !move && (archive || mixedSources || !targetName.isEmpty()));
+    const QString targetPath = resolveDestination(source, destination, !move && (paste || archive || mixedSources || !targetName.isEmpty()));
     result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;
@@ -449,6 +451,10 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         plan.source = item.absoluteFilePath();
         plan.originalPath = plan.source;
         plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
+        // Decide per item in the worker, including mixed clipboard selections
+        // and pastes queued behind a previous copy into this folder.
+        if (paste && item.absoluteDir() == target)
+            plan.destinationName = QFileInfo(availableFileName(target.filePath(plan.name))).fileName();
         const QFileInfo output(target.filePath(plan.destinationName));
         // Rename an intact tree before visiting any of its children.
         if (move && isRegularDirectory(item) && !hasFileSystemEntry(output.filePath())

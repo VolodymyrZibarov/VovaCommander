@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <memory>
 
+enum class TransferMode;
 struct ZipSource;
 
 class FilePanel;
@@ -33,11 +34,10 @@ private:
     void updateQuickView();
     void toggleQuickView();
     void updateActions();
-    enum class TransferMode { Copy, Move, Duplicate };
     void transferFiles(TransferMode mode);
     void clipboardFiles(bool paste);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
-                       const QString &destination, const QString &targetName, bool move, bool queued = false,
+                       const QString &destination, const QString &targetName, TransferMode mode, bool queued = false,
                        std::shared_ptr<const ZipSource> archive = {});
     void renameItem(FilePanel *panel, const QFileInfo &item, const QString &name);
     void editSelectedFile();

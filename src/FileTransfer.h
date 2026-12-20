@@ -7,6 +7,8 @@
 #include <functional>
 #include <memory>
 
+enum class TransferMode { Copy, Move, Duplicate, Paste };
+
 struct OperationState;
 struct ZipSource;
 
@@ -21,7 +23,7 @@ struct FileTransferResult
 void reportFailures(QWidget *parent, const QString &title, const QString &verb, const QStringList &failures);
 
 void startFileTransfer(QWidget *owner, const QList<QFileInfo> &items, const QString &source,
-                       const QString &destination, const QString &targetName, bool move,
+                       const QString &destination, const QString &targetName, TransferMode mode,
                        std::function<void(const FileTransferResult &)> report,
                        std::function<void()> finished, std::shared_ptr<OperationState> state = {},
                        std::shared_ptr<const ZipSource> archive = {});

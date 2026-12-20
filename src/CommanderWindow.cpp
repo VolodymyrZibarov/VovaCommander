@@ -193,7 +193,7 @@ CommanderWindow::CommanderWindow()
         });
         connect(panel, &FilePanel::filesDropped, this, [this](const QList<QFileInfo> &items, const QString &folder, bool move) {
             if (!items.isEmpty())
-                beginTransfer(items, items.first().absolutePath(), folder, {}, move);
+                beginTransfer(items, items.first().absolutePath(), folder, {}, move ? TransferMode::Move : TransferMode::Copy);
         });
         connect(panel, &FilePanel::clipboardRequested, this, &CommanderWindow::clipboardFiles);
         connect(panel, &FilePanel::renameRequested, this, [this, panel](const QFileInfo &item, const QString &name) {
@@ -734,7 +734,7 @@ void CommanderWindow::transferFiles(TransferMode mode)
         }
     }
 
-    beginTransfer(items, source, destination.absolutePath(), targetName, move, queued, panel->archiveSource());
+    beginTransfer(items, source, destination.absolutePath(), targetName, mode, queued, panel->archiveSource());
 }
 
 void CommanderWindow::clipboardFiles(bool paste)
@@ -771,13 +771,14 @@ void CommanderWindow::clipboardFiles(bool paste)
             items.append(QFileInfo(url.toLocalFile()));
     }
     if (!items.isEmpty())
-        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, false);
+        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, TransferMode::Paste);
 }
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
-                                    const QString &destination, const QString &targetName, bool move, bool queued,
+                                    const QString &destination, const QString &targetName, TransferMode mode, bool queued,
                                     std::shared_ptr<const ZipSource> archive)
 {
+    const bool move = mode == TransferMode::Move;
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     FilePanel *sourcePanel = activePanel_;
     if (!archive && !sourcePanel->temporaryView() && sourcePanel->directory() != source)
@@ -794,7 +795,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
         state->itemsCompleted = [sourcePanel](const QSet<QString> &paths) {
             sourcePanel->unmarkTransferred(paths);
         };
-        startFileTransfer(this, items, source, destination, targetName, move,
+        startFileTransfer(this, items, source, destination, targetName, mode,
                           [this, title, move](const FileTransferResult &result) {
             if (!result.validDestination) {
                 QMessageBox::warning(this, title, move
