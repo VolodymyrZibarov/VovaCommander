@@ -35,7 +35,7 @@ private:
     void submitCommand();
     void saveHistory() const;
     void showHistory();
-    void completePath(const QString &text);
+    void completePath(bool onTab);
     void showCompletions(const QStringList &choices);
 
     QLineEdit *input_;
@@ -43,6 +43,8 @@ private:
     QCompleter *completer_;
     QStringListModel *suggestions_;
     QTimer *saveTimer_;
+    bool showingHistory_ = false;
+    int completionTail_ = 0;
     QString directory_;
     QStringList history_;
     QPointer<QFutureWatcher<QStringList>> pathRequest_;

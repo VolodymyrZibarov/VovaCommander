@@ -5,6 +5,7 @@
 #include "DirectoryScan.h"
 #include "DriveBar.h"
 #include "FilePrograms.h"
+#include "FileNames.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
 #include "UserSettings.h"
@@ -552,25 +553,14 @@ public:
         if (index.isValid() && role == ExecutableRole) {
             const auto nameIndex = index.siblingAtColumn(0);
             const auto virtualFolder = nameIndex.data(VirtualFolderRole);
+            if (virtualFolder.isValid()) {
 #ifdef Q_OS_WIN
-            if (virtualFolder.isValid() ? virtualFolder.toBool() : !fileInfo(index).isFile())
-                return false;
-            static const QSet<QString> executableExtensions = {
-                QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("bat"), QStringLiteral("cmd"),
-                QStringLiteral("scr"), QStringLiteral("ps1"), QStringLiteral("vbs"), QStringLiteral("vbe"),
-                QStringLiteral("js"), QStringLiteral("jse"), QStringLiteral("wsf"), QStringLiteral("wsh"),
-                QStringLiteral("msc")
-            };
-            const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
-            return executableExtensions.contains(fileExtension(name).toString().toLower());
-#elif defined(Q_OS_LINUX)
-            if (virtualFolder.isValid())
-                return false;
-            const QFileInfo item = fileInfo(index);
-            return item.isFile() && item.permissions().testAnyFlags(QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+                return !virtualFolder.toBool() && executableName(nameIndex.data(QFileSystemModel::FileNameRole).toString());
 #else
-            return false;
+                return false;
 #endif
+            }
+            return executableFile(fileInfo(index));
         }
 #ifdef Q_OS_LINUX
         if (index.isValid() && role == SymbolicLinkRole)

@@ -563,6 +563,98 @@ exit 1
     }
 #endif
 
+    void commandCompletion()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        for (const auto name : {"Apps", "Apple tools", "Other", "App.exe"})
+            QVERIFY(root.mkdir(name));
+        for (const auto name : {"AppOne.exe", "AppTwo.CMD", "AppNotes.txt", "report data.txt", "Apps/nested.txt"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.close();
+#ifdef Q_OS_LINUX
+            if (!file.fileName().endsWith(".txt"))
+                QVERIFY(file.setPermissions(file.permissions() | QFile::ExeOwner));
+#endif
+        }
+        CommandLine line;
+        line.resize(640, line.sizeHint().height());
+        line.setDirectory(temp.path());
+        line.show();
+        auto *input = line.findChild<QLineEdit *>();
+        input->setFocus();
+        QVERIFY(QTest::qWaitForWindowActive(&line));
+        auto *popup = line.findChild<QCompleter *>()->popup();
+        QSignalSpy runs(&line, &CommandLine::runRequested);
+        const auto tab = [&](const QString &text) {
+            input->setText(text);
+            QTest::keyClick(input, Qt::Key_Tab);
+        };
+#ifdef Q_OS_WIN
+        tab("appo");
+        QCOMPARE(input->text(), "AppOne.exe");
+#else
+        tab("appo");
+        QCOMPARE(input->text(), "appo");
+        tab("AppO");
+        QCOMPARE(input->text(), "./AppOne.exe");
+#endif
+        tab("App");
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->model()->rowCount(), 2);
+        QCOMPARE(popup->currentIndex().row(), 0);
+        QVERIFY(popup->selectionModel()->isSelected(popup->currentIndex()));
+        capture(popup, "tab-programs");
+        QTest::keyClick(popup, Qt::Key_Down);
+        QCOMPARE(popup->currentIndex().row(), 1);
+        QTest::keyClick(popup, Qt::Key_Tab);
+        QVERIFY(input->text().endsWith("AppTwo.CMD"));
+        QVERIFY(input->hasFocus());
+        QVERIFY(runs.isEmpty());
+        tab("tool App");
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->model()->rowCount(), 6);
+        capture(popup, "tab-arguments");
+        QTest::keyClick(popup, Qt::Key_Tab);
+        tab("\"my program\"  --file rep");
+        QCOMPARE(input->text(), "\"my program\"  --file \"report data.txt\"");
+        input->setText("tool rep --flag");
+        input->setCursorPosition(8);
+        QTest::keyClick(input, Qt::Key_Tab);
+        QCOMPARE(input->text(), "tool \"report data.txt\" --flag");
+        QCOMPARE(input->cursorPosition(), 22);
+        tab("tool Apps/nes");
+        QCOMPARE(input->text(), QDir::toNativeSeparators("tool Apps/nested.txt"));
+        tab("tool absent");
+        QCOMPARE(input->text(), "tool absent");
+        QVERIFY(input->hasFocus());
+        input->clear();
+        QTest::keyClicks(input, "cd ");
+        QVERIFY(!popup->isVisible());
+        QTest::keyClick(input, Qt::Key_Tab);
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->model()->rowCount(), 4);
+        QCOMPARE(popup->currentIndex().row(), 0);
+        QTest::keyClicks(popup, "Ap");
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->model()->rowCount(), 3);
+        QCOMPARE(popup->currentIndex().row(), 0);
+        QTest::keyClick(popup, Qt::Key_Tab);
+        tab("cd Appl");
+        QCOMPARE(input->text(), "cd \"Apple tools\"");
+        tab("cd App");
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(popup->model()->rowCount(), 3);
+        QCOMPARE(popup->currentIndex().row(), 0);
+        capture(popup, "tab-directories");
+        const auto command = popup->currentIndex().data().toString();
+        QTest::keyClick(popup, Qt::Key_Return);
+        QCOMPARE(runs.size(), 1);
+        QCOMPARE(runs.first().first().toString(), command);
+    }
+
     void historySelection()
     {
         CommandLine line;
@@ -672,6 +764,12 @@ exit 1
         QCOMPARE(line->directoryCommandPath("cd.."), QString(".."));
         prefix = "cd";
 #endif
+        input->setFocus();
+        input->setText("cd tar");
+        QTest::keyClick(input, Qt::Key_Tab);
+        QCOMPARE(input->text(), "cd target");
+        QVERIFY(input->hasFocus());
+        input->clear();
         const QString typed = prefix + QDir::toNativeSeparators(root.filePath("targ"));
         const QString target = QDir::toNativeSeparators(root.filePath("target"));
         const QString completed = prefix + (target.contains(u' ') ? u'"' + target + u'"' : target);

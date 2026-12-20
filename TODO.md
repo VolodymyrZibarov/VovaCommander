@@ -23,5 +23,5 @@
 
 ### Windows desktop acceptance
 
-- [ ] Check `.` opens the active folder in Explorer from either pane, including a mapped drive. Verify that launch failure leaves the command editable and that dot-prefixed commands still run.
+- [ ] Verify that a failed Explorer launch leaves the command editable.
 - [ ] Exchange clipboard files with Explorer both ways and drag files to Explorer and an editor. Check cancellation and source retention.

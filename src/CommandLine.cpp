@@ -1,6 +1,7 @@
 #include "CommandLine.h"
 
 #include "NetworkTask.h"
+#include "FileNames.h"
 
 #include <QAbstractItemView>
 #include <QCompleter>
@@ -102,7 +103,7 @@ CommandLine::CommandLine(QWidget *parent)
     connect(input_, &QLineEdit::textChanged, this, [this](const QString &text) {
         run_->setEnabled(!text.trimmed().isEmpty());
     });
-    connect(input_, &QLineEdit::textEdited, this, &CommandLine::completePath);
+    connect(input_, &QLineEdit::textEdited, this, [this] { completePath(false); });
     connect(input_, &QLineEdit::returnPressed, this, &CommandLine::submitCommand);
     connect(run_, &QPushButton::clicked, this, &CommandLine::submitCommand);
 
@@ -148,10 +149,17 @@ bool CommandLine::eventFilter(QObject *object, QEvent *event)
                 if (pathRequest_)
                     pathRequest_->cancel();
                 input_->setText(command);
+                input_->setCursorPosition(command.size() - completionTail_);
                 input_->setFocus();
                 if (submit)
                     submitCommand();
             }
+            return true;
+        }
+        if (insert && key->modifiers() == Qt::NoModifier) {
+            key->accept();
+            if (event->type() == QEvent::KeyPress)
+                completePath(true);
             return true;
         }
     }
@@ -176,8 +184,11 @@ void CommandLine::submitCommand()
 
 void CommandLine::setDirectory(const QString &directory)
 {
-    if (directory_ != directory && pathRequest_)
-        pathRequest_->cancel();
+    if (directory_ != directory) {
+        completer_->popup()->hide();
+        if (pathRequest_)
+            pathRequest_->cancel();
+    }
     directory_ = directory;
 }
 
@@ -218,67 +229,127 @@ void CommandLine::showHistory()
         if (matches.size() == suggestionLimit)
             break;
     }
+    showingHistory_ = true;
+    completionTail_ = 0;
     showCompletions(matches);
-    if (!matches.isEmpty()) {
-        auto *popup = completer_->popup();
-        popup->setCurrentIndex(popup->model()->index(0, 0));
-    }
 }
 
-void CommandLine::completePath(const QString &text)
+void CommandLine::completePath(bool onTab)
 {
     if (pathRequest_)
         pathRequest_->cancel();
-    completer_->popup()->hide();
-
-    const auto match = matchCdCommand(text);
-    if (!match.hasMatch() || input_->cursorPosition() != text.size())
+    auto *popup = completer_->popup();
+    const bool filtering = popup->isVisible() && !showingHistory_;
+    showingHistory_ = false;
+    popup->hide();
+    if (directory_.isEmpty() || isNetworkContainer(directory_))
         return;
 
-    QString typedPath = match.captured(2);
-    const bool quoted = typedPath.startsWith(u'"');
+    const QString text = input_->text();
+    const int cursor = input_->cursorPosition();
+    const QString before = text.left(cursor);
+    const auto cd = matchCdCommand(before);
+    const bool foldersOnly = cd.hasMatch();
+    int start = 0;
+    int end = cursor;
+    if (foldersOnly) {
+        start = cd.capturedStart(2);
+        end = text.size();
+    } else {
+        // Split only on whitespace outside quotes, preserving other arguments.
+        bool inside = false;
+        for (int i = 0; i < text.size(); ++i) {
+            if (text[i] == u'"')
+                inside = !inside;
+            if (!inside && text[i].isSpace()) {
+                if (i < cursor)
+                    start = i + 1;
+                else
+                    break;
+            }
+            if (i >= cursor)
+                end = i + 1;
+        }
+    }
+    const QString prefix = text.left(start);
+    const QString tail = text.mid(end);
+    const bool executablesOnly = !foldersOnly && prefix.trimmed().isEmpty();
+    QString typed = before.mid(start);
+    const bool quoted = typed.startsWith(u'"');
     if (quoted)
-        typedPath.remove(0, 1);
-    if (typedPath.endsWith(u'"'))
+        typed.remove(0, 1);
+    if (typed.endsWith(u'"')) {
+        if (!onTab)
+            return;
+        typed.chop(1);
+    }
+    const QString path = QDir::fromNativeSeparators(typed);
+    const auto separator = path.lastIndexOf(u'/');
+    // Keep inline completion for explicit cd paths. Tab starts a plain name lookup.
+    if (!onTab && !filtering && (!foldersOnly || separator < 0 || cursor != text.size()))
         return;
-
-    const QString path = QDir::fromNativeSeparators(typedPath);
-    const qsizetype separator = path.lastIndexOf(u'/');
     const QString parentPrefix = path.left(separator + 1);
     const QString leaf = path.mid(separator + 1);
-    const QString parent = QDir(directory_).absoluteFilePath(resolveCdPath(parentPrefix, directory_));
-    const QString prefix = match.captured(1);
-    const auto listFolders = [parent, parentPrefix, leaf, prefix, quoted](const auto &canceled) {
+    const QString parent = parentPrefix.isEmpty() ? directory_
+        : QDir(directory_).absoluteFilePath(resolveCdPath(parentPrefix, directory_));
+#ifdef Q_OS_WIN
+    constexpr auto sensitivity = Qt::CaseInsensitive;
+#else
+    constexpr auto sensitivity = Qt::CaseSensitive;
+#endif
+    const auto list = [=](const auto &canceled) {
         QStringList results;
-        for (const auto &entry : QDirListing(parent, QDirListing::IteratorFlag::DirsOnly
-                                           | QDirListing::IteratorFlag::IncludeHidden
-                                           | QDirListing::IteratorFlag::ResolveSymlinks)) {
+        using Flag = QDirListing::IteratorFlag;
+        auto flags = Flag::IncludeHidden | Flag::ResolveSymlinks;
+        if (foldersOnly)
+            flags |= Flag::DirsOnly;
+        for (const auto &entry : QDirListing(parent, flags)) {
             if (canceled())
                 break;
-            if (!entry.fileName().startsWith(leaf, Qt::CaseInsensitive))
+            if (!entry.fileName().startsWith(leaf, sensitivity))
                 continue;
-            const QString name = QDir::toNativeSeparators(parentPrefix + entry.fileName());
-            results.append(prefix + (quoted || name.contains(u' ') ? u'"' + name + u'"' : name));
+            if (executablesOnly && !executableFile(entry.fileInfo()))
+                continue;
+            QString name = QDir::toNativeSeparators(parentPrefix + entry.fileName());
+#ifdef Q_OS_LINUX
+            if (executablesOnly && parentPrefix.isEmpty())
+                name.prepend(QStringLiteral("./"));
+#endif
+            static const QRegularExpression special(QStringLiteral(R"re([\s&|<>^();$'"\x60*?!])re"));
+            if (quoted || name.contains(special)) {
+#ifdef Q_OS_LINUX
+                if (!foldersOnly) {
+                    name.replace(u'\\', QStringLiteral("\\\\"));
+                    name.replace(u'"', QStringLiteral("\\\""));
+                    name.replace(u'$', QStringLiteral("\\$"));
+                    name.replace(u'\x60', QStringLiteral("\\\x60"));
+                }
+#endif
+                name = u'"' + name + u'"';
+            }
+            results.append(prefix + name + tail);
         }
-        results.sort(Qt::CaseInsensitive);
+        results.sort(sensitivity);
         return results;
     };
-    const auto display = [this, text](const QStringList &matches) {
-        if (input_->text() != text || !input_->hasFocus())
+    const auto display = [this, text, cursor, tail, onTab](const QStringList &matches) {
+        if (input_->text() != text || input_->cursorPosition() != cursor || !input_->hasFocus())
             return;
+        completionTail_ = tail.size();
         if (matches.size() == 1) {
             const QString &match = matches.constFirst();
             input_->setText(match);
-            if (match.startsWith(text, Qt::CaseInsensitive))
+            input_->setCursorPosition(match.size() - completionTail_);
+            if (!onTab && tail.isEmpty() && match.startsWith(text, sensitivity))
                 input_->setSelection(text.size(), match.size() - text.size());
         } else {
             showCompletions(matches);
         }
     };
     if (isNetworkPath(parent))
-        pathRequest_ = startTask<QStringList>(this, QStringLiteral("Looking up folders…"), listFolders, display);
+        pathRequest_ = startTask<QStringList>(this, QStringLiteral("Looking up names…"), list, display);
     else
-        display(listFolders([] { return false; }));
+        display(list([] { return false; }));
 }
 
 void CommandLine::showCompletions(const QStringList &choices)
@@ -289,6 +360,8 @@ void CommandLine::showCompletions(const QStringList &choices)
     } else {
         completer_->setCompletionPrefix({});
         completer_->complete();
+        auto *popup = completer_->popup();
+        popup->setCurrentIndex(popup->model()->index(0, 0));
     }
 }
 

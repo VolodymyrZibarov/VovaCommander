@@ -1,6 +1,31 @@
 #pragma once
 
+#include <QFileInfo>
 #include <QRegularExpression>
+#include <QSet>
+
+#ifdef Q_OS_WIN
+inline bool executableName(const QString &name)
+{
+    static const QSet<QString> extensions = {
+        QStringLiteral("exe"), QStringLiteral("com"), QStringLiteral("bat"), QStringLiteral("cmd"),
+        QStringLiteral("scr"), QStringLiteral("ps1"), QStringLiteral("vbs"), QStringLiteral("vbe"),
+        QStringLiteral("js"), QStringLiteral("jse"), QStringLiteral("wsf"), QStringLiteral("wsh"),
+        QStringLiteral("msc")
+    };
+    const auto dot = name.lastIndexOf(u'.');
+    return dot > 0 && extensions.contains(name.mid(dot + 1).toLower());
+}
+#endif
+
+inline bool executableFile(const QFileInfo &item)
+{
+#ifdef Q_OS_WIN
+    return executableName(item.fileName()) && item.isFile();
+#else
+    return item.isFile() && item.permissions().testAnyFlags(QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+#endif
+}
 
 inline bool validName(const QString &name)
 {
