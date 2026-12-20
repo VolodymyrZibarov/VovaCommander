@@ -52,7 +52,9 @@ Choose **F2 Queue** in a copy, move or delete confirmation to run in the backgro
 
 ### Desktop integration
 
-On Linux, Ctrl+C offers both a standard URI list and GNOME’s copied-files format. Ctrl+V accepts either format and always copies local items.
+In a file pane, Ctrl+X puts the selected files and folders on the clipboard for moving. The originals stay in place until you paste into another folder. A same-folder cut and paste does nothing. Vova Commander keeps skipped items available to retry and leaves newer clipboard content alone. Ctrl+C still copies.
+
+Windows uses the Shell file list and Preferred DropEffect for moves. Linux publishes file URLs, GNOME copied-files data and the KDE cut flag. Vova Commander treats a Linux clipboard without the cut flag as a copy.
 
 Each pane highlights its current drive button with the application icon’s orange background (`#C5590B`) and white text.
 
@@ -92,7 +94,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | Num + / Num - | Select / deselect files and folders by wildcard, such as *.txt |
 | Num * | Invert file selection |
 | Alt+F7 | Search subfolders by filename fragment or wildcard, optional case-sensitive UTF-8 text, byte range and modification dates |
-| Ctrl+C / Ctrl+V | Copy file and folder references / paste copies into the active folder |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy, cut or paste files and folders in the active pane |
 | F1 | Show keyboard shortcuts |
 | Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |
 | F4 | Open the selected file in the editor |

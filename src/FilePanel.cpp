@@ -1021,9 +1021,11 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
 
 bool FilePanel::handleSelectionKey(const QKeyEvent *key)
 {
-    if (key->matches(QKeySequence::Copy) || key->matches(QKeySequence::Paste)) {
-        emit clipboardRequested(key->matches(QKeySequence::Paste));
-        return true;
+    for (const auto action : {QKeySequence::Copy, QKeySequence::Cut, QKeySequence::Paste}) {
+        if (key->matches(action)) {
+            emit clipboardRequested(action);
+            return true;
+        }
     }
     if (key->modifiers() == Qt::KeypadModifier
         && (key->key() == Qt::Key_Plus || key->key() == Qt::Key_Minus || key->key() == Qt::Key_Asterisk)) {

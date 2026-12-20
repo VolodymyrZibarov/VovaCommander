@@ -1,4 +1,7 @@
 #include "CommanderWindow.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include "CommandLine.h"
 #include "FileCompare.h"
 #include "FilePrograms.h"
@@ -1048,8 +1051,16 @@ exit 1
         QCOMPARE(source->markedItems().first().fileName(), pending);
     }
 
-    void pasteCopies()
+    void clipboardTransfer_data()
     {
+        QTest::addColumn<bool>("cut");
+        QTest::newRow("copy") << false;
+        QTest::newRow("cut") << true;
+    }
+
+    void clipboardTransfer()
+    {
+        QFETCH(bool, cut);
         QTemporaryDir source, destination;
         QVERIFY(source.isValid() && destination.isValid());
         const auto read = [](const QString &path) {
@@ -1085,13 +1096,57 @@ exit 1
                 saved->setData(format, previous->data(format));
         }
         const auto restore = qScopeGuard([&] {
-            if (clipboard->mimeData() && clipboard->mimeData()->urls() == QList<QUrl>{QUrl::fromLocalFile(original.fileName())})
+            if (!clipboard->mimeData() || clipboard->mimeData()->formats().isEmpty()
+                || clipboard->mimeData()->urls() == QList<QUrl>{QUrl::fromLocalFile(original.fileName())})
                 clipboard->setMimeData(saved);
             else
                 delete saved;
         });
-        QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
-        QCOMPARE(clipboard->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(original.fileName())});
+        QTest::keyClick(view, cut ? Qt::Key_X : Qt::Key_C, Qt::ControlModifier);
+        const QList<QUrl> urls{QUrl::fromLocalFile(original.fileName())};
+        QCOMPARE(clipboard->mimeData()->urls(), urls);
+        if (cut) {
+            QCOMPARE(read(original.fileName()), "original");
+#ifdef Q_OS_WIN
+            // Check the actual Shell clipboard, not just the Qt MIME object.
+            QVERIFY(IsClipboardFormatAvailable(CF_HDROP));
+            const auto format = RegisterClipboardFormatW(L"Preferred DropEffect");
+            QVERIFY(IsClipboardFormatAvailable(format));
+            {
+                QVERIFY(OpenClipboard(nullptr));
+                const auto close = qScopeGuard([] { CloseClipboard(); });
+                const auto data = GetClipboardData(format);
+                QVERIFY(data && GlobalSize(data) >= sizeof(DWORD));
+                const auto *value = static_cast<const DWORD *>(GlobalLock(data));
+                QVERIFY(value);
+                const DWORD effect = *value;
+                GlobalUnlock(data);
+                QCOMPARE(effect, DWORD(2));
+            }
+#endif
+            QTest::keyClick(view, Qt::Key_V, Qt::ControlModifier);
+            QVERIFY(!QApplication::activeModalWidget());
+            QCOMPARE(read(original.fileName()), "original");
+            QVERIFY(!QFileInfo::exists(source.filePath("report (2).txt")));
+            QTest::keyClick(view, Qt::Key_Tab);
+            auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
+            QVERIFY(target && target != view);
+            QTimer timer;
+            QStringList answers{"Skip", "Overwrite"};
+            answerOperation(timer, answers);
+            QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
+            QTRY_COMPARE(answers.size(), 1);
+            QCOMPARE(read(existing.fileName()), "existing");
+            QCOMPARE(read(original.fileName()), "original");
+            QCOMPARE(clipboard->mimeData()->urls(), urls);
+            QTRY_VERIFY(target->hasFocus());
+            QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
+            QTRY_VERIFY(answers.isEmpty());
+            QTRY_VERIFY(!original.exists());
+            QCOMPARE(read(existing.fileName()), "original");
+            QTRY_VERIFY(!clipboard->mimeData() || clipboard->mimeData()->urls().isEmpty());
+            return;
+        }
         for (int i : {2, 3}) {
             QTest::keyClick(view, Qt::Key_V, Qt::ControlModifier);
             QTRY_COMPARE(read(source.filePath(QString("report (%1).txt").arg(i))), "original");

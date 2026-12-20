@@ -19,7 +19,6 @@
 ## Windows implementation and tests
 
 - [ ] Detect active SMB connections with or without mapped drive letters. Compare results with `Get-SmbConnection`. Verify server buttons and per-share free space on UNC paths and mapped drives, including two panes on different shares of one server.
-- [ ] Profile denied entries during delete planning and Space folder measurements on NTFS and a slow share. Keep scans responsive with cancellable background work or a shorter timeout. Test mixed readable and denied trees, partial totals, cancellation and safe deletion. Determine which call stalls before choosing a timeout.
 
 ### Windows desktop acceptance
 

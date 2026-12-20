@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QHash>
+#include <QKeySequence>
+#include <QUrl>
 #include <QMainWindow>
 #include <memory>
 
@@ -35,10 +37,10 @@ private:
     void toggleQuickView();
     void updateActions();
     void transferFiles(TransferMode mode);
-    void clipboardFiles(bool paste);
+    void clipboardFiles(QKeySequence::StandardKey action);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, TransferMode mode, bool queued = false,
-                       std::shared_ptr<const ZipSource> archive = {});
+                       std::shared_ptr<const ZipSource> archive = {}, QList<QUrl> cutUrls = {});
     void renameItem(FilePanel *panel, const QFileInfo &item, const QString &name);
     void editSelectedFile();
     void createAndEditFile();
@@ -47,6 +49,7 @@ private:
     void createFolder();
     void deleteItems(bool permanently);
 
+    quint64 clipboardRevision_ = 0;
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;
     FilePanel *activePanel_ = nullptr;

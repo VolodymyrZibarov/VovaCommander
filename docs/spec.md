@@ -81,7 +81,9 @@ Ctrl+R reloads the active listing, clears cached folder sizes and preserves the 
 
 Alt+F7 searches the active folder recursively, including hidden files and skipping links. Filter by case-insensitive filename fragment or wildcard, literal case-sensitive UTF-8 text, inclusive byte limits and inclusive local modification dates. A plain fragment such as `zip` matches any filename containing it. Explicit wildcards such as `*.zip` keep whole-filename matching. An empty filter matches every filename. Stop cancels the search. Activate a result to open its containing folder with the file highlighted.
 
-On Linux, Ctrl+C offers both a standard URI list and GNOME’s copied-files format. Ctrl+V accepts either format and always copies local items. Ctrl+C copies file URLs from the list to the system clipboard. Ctrl+V copies local filesystem URLs into the active folder using normal conflict handling. Paste always copies, including when the clipboard came from an external Cut command.
+In a file pane, Ctrl+X puts the selected files and folders on the clipboard for moving. The originals stay in place until you paste into another folder. A same-folder cut and paste does nothing. Vova Commander keeps skipped items available to retry and leaves newer clipboard content alone. Ctrl+C still copies.
+
+Windows uses the Shell file list and Preferred DropEffect for moves. Linux publishes file URLs, GNOME copied-files data and the KDE cut flag. Vova Commander treats a Linux clipboard without the cut flag as a copy.
 
 ### Manage files
 
@@ -298,3 +300,5 @@ Shift+F5 and folder confirmation (2026-12-20). Windows MSVC x64 Qt 6.10.3 Releas
 Clipboard paste (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 43 tests, CTest and portable startup and shutdown with a system-only PATH. Two same-folder pastes produced numbered siblings. A paste into another folder offered the standard conflict dialog and Rename incoming file preserved both originals. Inspected build/paste-checks/paste-conflict.png. The first run of unreadableDirectory timed out returning to the parent after retry. It passed in isolation and on both full reruns. External clipboard applications and Linux were not tested.
 
 Command completion (2026-12-20). The user verified that a lone dot opens the active folder in Explorer and dot-prefixed executables still run. MSVC x64 Qt 6.10.3 Release passed all 44 logged tests, CTest on retry and portable startup and shutdown. Confirmed Tab filtering by token and prefix, executable extensions, quoted paths, cursor placement, first selection, Tab insertion and Enter submission. Inspected build/tab-completion captures. Two CTest runs with captures failed without identifying a case. The pane layout, creation names, command insertion and completion cases passed in isolation, followed by the full logged suite and CTest without captures. Linux remains unverified.
+
+Clipboard cut (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 45 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Verified native CF_HDROP availability and a Preferred DropEffect DWORD of 2, same-folder no-op, conflict skip with source retained, retry and successful move with clipboard cleanup. Inspected build/cut-files/delete-help.png. Pasting in Explorer and Linux desktop behavior were not exercised.

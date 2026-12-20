@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 #include <QList>
+#include <QKeySequence>
 #include <QPointer>
 #include <QQueue>
 #include <QSet>
@@ -70,7 +71,7 @@ public:
 signals:
     void filesDropped(const QList<QFileInfo> &items, const QString &folder, bool move);
     void trashRequested();
-    void clipboardRequested(bool paste);
+    void clipboardRequested(QKeySequence::StandardKey action);
     void selectionChanged();
     void currentItemChanged();
     void directoryChanged(const QString &directory);

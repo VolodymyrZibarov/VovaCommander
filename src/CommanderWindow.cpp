@@ -47,9 +47,45 @@
 
 namespace {
 
-#ifdef Q_OS_LINUX
-const QString gnomeFiles = QStringLiteral("x-special/gnome-copied-files");
+#ifdef Q_OS_WIN
+const auto dropEffect = QStringLiteral("application/x-qt-windows-mime;value=\"Preferred DropEffect\"");
+// Windows Shell DROPEFFECT_MOVE is a little-endian DWORD.
+const QByteArray moveEffect = QByteArray::fromHex("02000000");
+#elif defined(Q_OS_LINUX)
+const auto gnomeFiles = QStringLiteral("x-special/gnome-copied-files");
+const auto cutSelection = QStringLiteral("application/x-kde-cutselection");
 #endif
+
+bool clipboardCut(const QMimeData *data)
+{
+#ifdef Q_OS_WIN
+    return data->data(dropEffect) == moveEffect;
+#elif defined(Q_OS_LINUX)
+    return data->data(cutSelection) == "1";
+#else
+    Q_UNUSED(data);
+    return false;
+#endif
+}
+
+void setClipboardFiles(const QList<QUrl> &urls, bool cut)
+{
+    auto *data = new QMimeData;
+    data->setUrls(urls);
+#ifdef Q_OS_WIN
+    if (cut)
+        data->setData(dropEffect, moveEffect);
+#elif defined(Q_OS_LINUX)
+    QByteArray copied(cut ? "cut" : "copy");
+    for (const auto &url : urls)
+        copied += '\n' + url.toEncoded();
+    data->setData(gnomeFiles, copied);
+    data->setData(cutSelection, cut ? "1" : "0");
+#else
+    Q_UNUSED(cut);
+#endif
+    QApplication::clipboard()->setMimeData(data);
+}
 
 QList<QUrl> clipboardUrls(const QMimeData *data)
 {
@@ -291,6 +327,7 @@ CommanderWindow::CommanderWindow()
     sortShortcut(Qt::Key_F5, FilePanel::SortColumn::Modified);
     sortShortcut(Qt::Key_F6, FilePanel::SortColumn::Size);
 
+    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardRevision_; });
     connect(leftPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     connect(rightPanel_, &FilePanel::selectionChanged, this, &CommanderWindow::updateActions);
     for (FilePanel *panel : {leftPanel_, rightPanel_}) {
@@ -609,7 +646,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files and folders by wildcard"));
     add(QStringLiteral("Num *"), QStringLiteral("Invert file selection"));
     add(QStringLiteral("Alt+F7"), QStringLiteral("Find files by name, text, size or date"));
-    add(QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copy items / Paste into the active folder"));
+    add(QStringLiteral("Ctrl+C / Ctrl+X / Ctrl+V"), QStringLiteral("Copy / Cut / Paste into the active folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Find by prefix. Up and Down cycle through matches."));
     add(QStringLiteral("Ctrl+Enter"), QStringLiteral("Insert the current name into the command line"));
@@ -737,47 +774,48 @@ void CommanderWindow::transferFiles(TransferMode mode)
     beginTransfer(items, source, destination.absolutePath(), targetName, mode, queued, panel->archiveSource());
 }
 
-void CommanderWindow::clipboardFiles(bool paste)
+void CommanderWindow::clipboardFiles(QKeySequence::StandardKey action)
 {
     if (activePanel_->inArchive())
         return activePanel_->showArchiveNotice();
-    auto *clipboard = QApplication::clipboard();
-    if (!paste) {
-        auto items = activePanel_->selectedItems();
-        if (items.isEmpty())
+    if (action != QKeySequence::Paste) {
+        const bool cut = action == QKeySequence::Cut;
+        if (cut && !activePanel_->fileSystemView())
             return;
         QList<QUrl> urls;
-        for (const auto &item : items)
+        for (const auto &item : activePanel_->selectedItems())
             urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
-        if (!urls.isEmpty()) {
-            auto *data = new QMimeData;
-            data->setUrls(urls);
-#ifdef Q_OS_LINUX
-            QByteArray copied("copy");
-            for (const auto &url : urls)
-                copied += '\n' + url.toEncoded();
-            data->setData(gnomeFiles, copied);
-#endif
-            clipboard->setMimeData(data);
-        }
+        if (!urls.isEmpty())
+            setClipboardFiles(urls, cut);
         return;
     }
-    if (!activePanel_->fileSystemView() || activePanel_->directory().isEmpty() || !clipboard->mimeData())
+    const QString destination = activePanel_->directory();
+    if (!activePanel_->fileSystemView() || destination.isEmpty())
         return;
+    const auto *data = QApplication::clipboard()->mimeData();
+    if (!data)
+        return;
+    const bool cut = clipboardCut(data);
+    const auto urls = clipboardUrls(data);
     QList<QFileInfo> items;
-    for (const auto &url : clipboardUrls(clipboard->mimeData())) {
-        if (url.isValid() && url.isLocalFile() && QDir::isAbsolutePath(url.toLocalFile())
-            && !QFileInfo(url.toLocalFile()).fileName().isEmpty())
-            items.append(QFileInfo(url.toLocalFile()));
+    for (const auto &url : urls) {
+        if (!url.isValid() || !url.isLocalFile() || !QDir::isAbsolutePath(url.toLocalFile()))
+            continue;
+        const QFileInfo item(url.toLocalFile());
+        if (item.fileName().isEmpty() || (cut && item.absolutePath() == destination))
+            continue;
+        items.append(item);
     }
     if (!items.isEmpty())
-        beginTransfer(items, items.first().absolutePath(), activePanel_->directory(), {}, TransferMode::Paste);
+        beginTransfer(items, items.first().absolutePath(), destination, {},
+                      cut ? TransferMode::Move : TransferMode::Paste, false, {}, cut ? urls : QList<QUrl>{});
 }
 
 void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString &source,
                                     const QString &destination, const QString &targetName, TransferMode mode, bool queued,
-                                    std::shared_ptr<const ZipSource> archive)
+                                    std::shared_ptr<const ZipSource> archive, QList<QUrl> cutUrls)
 {
+    const auto revision = clipboardRevision_;
     const bool move = mode == TransferMode::Move;
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
     FilePanel *sourcePanel = activePanel_;
@@ -792,8 +830,17 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                 rightPanel_->resumeListing();
             };
         }
-        state->itemsCompleted = [sourcePanel](const QSet<QString> &paths) {
+        state->itemsCompleted = [this, sourcePanel, pending = cutUrls, version = revision](const QSet<QString> &paths) mutable {
             sourcePanel->unmarkTransferred(paths);
+            // Leave skipped items available to retry. Never replace a newer clipboard.
+            if (pending.isEmpty() || version != clipboardRevision_)
+                return;
+            pending.removeIf([&](const QUrl &url) { return paths.contains(url.toLocalFile()); });
+            if (pending.isEmpty())
+                QApplication::clipboard()->clear();
+            else
+                setClipboardFiles(pending, true);
+            version = clipboardRevision_;
         };
         startFileTransfer(this, items, source, destination, targetName, mode,
                           [this, title, move](const FileTransferResult &result) {
