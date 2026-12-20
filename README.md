@@ -24,7 +24,7 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 ### Search results
 
-Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
+Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
 
 ### Compare files
 

@@ -1636,8 +1636,9 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         const int step = view_->verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? rowHeight : 1;
         view_->verticalScrollBar()->setValue((index.row() - renameCursorOffset_) * step);
     }
+    // Enter on a search result moves the cursor without marking the hit.
     if (!revealPath_.isEmpty() && currentItem().absoluteFilePath() == revealPath_)
-        view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
     revealPath_.clear();
 
     const QString nativePath = directory_ == u"//" ? QStringLiteral("Network") : QDir::toNativeSeparators(directory_);

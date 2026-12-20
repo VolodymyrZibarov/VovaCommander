@@ -1927,8 +1927,7 @@ exit 1
         QTest::keyClick(view, Qt::Key_Home);
         QCOMPARE(view->currentIndex().row(), 0);
         QCOMPARE(panel->markedItems().size(), 1);
-        view->selectionModel()->clearSelection();
-        const auto runSearch = [&](bool content) {
+        const auto runSearch = [&](bool content, bool openHit = false) {
             QTimer poll;
             bool started = false;
             connect(&poll, &QTimer::timeout, [&] {
@@ -1967,6 +1966,17 @@ exit 1
                         return label->text().contains("Files checked: 3");
                     }));
                 }
+                if (openHit) {
+                    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+                        auto *hit = tree->topLevelItem(i);
+                        if (hit->data(0, Qt::UserRole).toString() == root.filePath("docs/report.txt")) {
+                            tree->setCurrentItem(hit);
+                            QTest::keyClick(dialog->windowHandle(), Qt::Key_Return);
+                            return;
+                        }
+                    }
+                    return;
+                }
                 capture(dialog, content ? "text-search" : "search");
                 dialog->resize(560, 380);
                 capture(dialog, content ? "text-search-small" : "search-small");
@@ -1981,6 +1991,11 @@ exit 1
             poll.start(50);
             QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
         };
+        runSearch(false, true);
+        QTRY_COMPARE(panel->currentItem().absoluteFilePath(), root.filePath("docs/report.txt"));
+        QTRY_VERIFY(panel->markedItems().isEmpty());
+        QTRY_VERIFY(view->hasFocus());
+        capture(&window, "search-jump");
         runSearch(false);
         QTRY_VERIFY(window.isActiveWindow());
         QTest::keyClick(view, Qt::Key_Backspace);
@@ -2031,7 +2046,8 @@ exit 1
         QTest::keyClick(view, Qt::Key_Return);
         QTRY_COMPARE(panel->directory(), root.filePath("docs/notes"));
         QCOMPARE(panel->currentItem().fileName(), QString("second.txt"));
-        QCOMPARE(panel->markedItems().size(), 1);
+        QVERIFY(panel->markedItems().isEmpty());
+        capture(&window, "search-jump-small");
         QTRY_VERIFY(window.isActiveWindow());
         QString dialogTitle;
         QTimer::singleShot(100, &window, [&] {

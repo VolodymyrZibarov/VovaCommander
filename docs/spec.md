@@ -22,7 +22,7 @@ Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5
 
 ### Search results
 
-Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter opens the containing folder and selects the file. Escape or Backspace restores the previous folder and its marks.
+Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
 
 ### Compare files
 
@@ -87,7 +87,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 Ctrl+R reloads the active listing, clears cached folder sizes and preserves the cursor and marks by name. Ctrl+A selects all. Num + and Num - add or remove files and folders matching a case-insensitive wildcard, including ZIP entries, while excluding the parent row. Num * inverts file marks and leaves folder marks intact.
 
-Alt+F7 searches the active folder recursively, including hidden files and skipping links. Filter by case-insensitive filename fragment or wildcard, literal case-sensitive UTF-8 text, inclusive byte limits and inclusive local modification dates. A plain fragment such as `zip` matches any filename containing it. Explicit wildcards such as `*.zip` keep whole-filename matching. An empty filter matches every filename. Stop cancels the search. Activate a result to open its containing folder with the file highlighted.
+Alt+F7 searches the active folder recursively, including hidden files and skipping links. Filter by case-insensitive filename fragment or wildcard, literal case-sensitive UTF-8 text, inclusive byte limits and inclusive local modification dates. A plain fragment such as `zip` matches any filename containing it. Explicit wildcards such as `*.zip` keep whole-filename matching. An empty filter matches every filename. Stop cancels the search. Activating a result places the cursor on the matching file and leaves it unmarked.
 
 In a file pane, Ctrl+X puts the selected files and folders on the clipboard for moving. The originals stay in place until you paste into another folder. A same-folder cut and paste does nothing. Vova Commander keeps skipped items available to retry and leaves newer clipboard content alone. Ctrl+C still copies.
 
@@ -332,3 +332,5 @@ Single-item shortcuts (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 64
 Command popup focus (2026-12-20). Reproduced the stuck history list after typing, clearing with Backspace and pressing Ctrl+Down. Verified Escape closes either list before leaving the field and Up or Down with an empty field returns to the same file row. Windows MSVC x64 Qt 6.10.3 Release passed 65 tests, CTest and system-only PATH portable startup and shutdown. Inspected build/command-focus at both sizes. Linux was not tested.
 
 Unreadable Quick View folders (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 66 tests, CTest and portable startup and shutdown. A local temporary tree with two identically named restricted directories at different depths showed each full path once and retained the readable file count. Inspected default and narrow captures in build/quick-unreadable. Linux and remote permission failures remain unverified.
+
+Alt+F7 activation (2026-12-20). Verified Enter on a previously marked same-folder search hit and a nested result in the pane. Both put the cursor on the file with zero marks. Inspected build/search-jump at both sizes. An initial searchList focus failure passed alone and on rerun. Windows MSVC x64 Qt 6.10.3 Release passed 66 tests, CTest and the portable startup and shutdown check. Linux remains unverified.
