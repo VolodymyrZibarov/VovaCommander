@@ -15,6 +15,7 @@
 #include <QScopeGuard>
 #include <qt_windows.h>
 #include <restartmanager.h>
+#include <system_error>
 #endif
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -26,6 +27,18 @@
 namespace {
 
 #ifdef Q_OS_WIN
+bool accessFailure(const QString &reason)
+{
+    // QFile and the native transfer helpers use different localized error formatters.
+    const QString message = reason.trimmed();
+    for (const int code : {ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE}) {
+        if (message.endsWith(qt_error_string(code).trimmed())
+            || message.endsWith(QString::fromLocal8Bit(std::system_category().message(code)).trimmed()))
+            return true;
+    }
+    return false;
+}
+
 QStringList fileUsers(const QString &path)
 {
     DWORD session = 0;
@@ -310,11 +323,13 @@ bool FileConflicts::handleFailure(const QString &path, const QString &reason, co
             if (!retryable)
                 return skip;
 #ifdef Q_OS_WIN
-            QStringList paths{path};
-            if (!destination.isEmpty())
-                paths.append(destination);
-            auto *show = dialog->addButton(QStringLiteral("Show process"), Qt::Key_P, 0, 1);
-            QObject::connect(show, &QPushButton::clicked, dialog, [dialog, paths] { showFileUsers(dialog, paths); });
+            if (accessFailure(reason)) {
+                QStringList paths{path};
+                if (!destination.isEmpty())
+                    paths.append(destination);
+                auto *show = dialog->addButton(QStringLiteral("Show process"), Qt::Key_P, 0, 1);
+                QObject::connect(show, &QPushButton::clicked, dialog, [dialog, paths] { showFileUsers(dialog, paths); });
+            }
 #endif
             return dialog->addChoice(QStringLiteral("Retry"), Qt::Key_R, FileConflictAction::Retry, 0, 0);
         }, &skipErrors_);
@@ -322,36 +337,61 @@ bool FileConflicts::handleFailure(const QString &path, const QString &reason, co
             return true;
         aborted_ = action == FileConflictAction::Abort;
     }
+    recordFailure(path, reason);
+    return false;
+}
+
+void FileConflicts::recordFailure(const QString &path, const QString &reason)
+{
     QString label = reason.trimmed();
     if (label.endsWith(u'.'))
         label.chop(1);
     failures_.append(QStringLiteral("%1: %2").arg(label, QDir::toNativeSeparators(path)));
-    return false;
 }
 
-bool FileConflicts::moveReadOnly(const QString &path, bool destination, const CancellationCheck &canceled)
+bool FileConflicts::confirmReadOnly(const QString &path, ReadOnlyConflict conflict, const CancellationCheck &canceled)
 {
     if (aborted_ || canceled())
         return false;
-    if (moveReadOnly_.has_value())
-        return *moveReadOnly_;
+    if (readOnlyDecision_.has_value())
+        return *readOnlyDecision_;
     bool all = false;
-    const auto action = ask(owner_, canceled, [path, destination](ConflictDialog *dialog) {
-        dialog->setWindowTitle(QStringLiteral("Move read-only file"));
-        dialog->addPath(destination ? QStringLiteral("The destination file is read-only: ")
-                                    : QStringLiteral("The source file is read-only: "), path);
-        dialog->addPath(destination ? QStringLiteral("Allow the move to replace this file?")
-                                    : QStringLiteral("Allow the move and keep the file read-only at its destination?"), {});
-        auto *move = dialog->addChoice(QStringLiteral("Move"), Qt::Key_M, FileConflictAction::Move, 0, 0);
-        dialog->addChoice(QStringLiteral("Move all"), Qt::Key_L, FileConflictAction::Move, 0, 1, true);
+    const auto action = ask(owner_, canceled, [path, conflict](ConflictDialog *dialog) {
+        QString verb;
+        Qt::Key key;
+        if (conflict == ReadOnlyConflict::Delete || conflict == ReadOnlyConflict::Trash) {
+            verb = QStringLiteral("Remove");
+            key = Qt::Key_R;
+            dialog->setWindowTitle(QStringLiteral("Remove read-only file"));
+            dialog->addPath(QStringLiteral("The file is read-only: "), path);
+            dialog->addPath(conflict == ReadOnlyConflict::Trash ? QStringLiteral("Move this file to the trash?")
+                                                                : QStringLiteral("Permanently delete this file?"), {});
+        } else if (conflict == ReadOnlyConflict::CopyDestination) {
+            verb = QStringLiteral("Overwrite");
+            key = Qt::Key_Y;
+            dialog->setWindowTitle(QStringLiteral("Overwrite read-only file"));
+            dialog->addPath(QStringLiteral("The destination file is read-only: "), path);
+            dialog->addPath(QStringLiteral("Overwrite this file?"), {});
+        } else {
+            verb = QStringLiteral("Move");
+            key = Qt::Key_M;
+            const bool destination = conflict == ReadOnlyConflict::MoveDestination;
+            dialog->setWindowTitle(QStringLiteral("Move read-only file"));
+            dialog->addPath(destination ? QStringLiteral("The destination file is read-only: ")
+                                        : QStringLiteral("The source file is read-only: "), path);
+            dialog->addPath(destination ? QStringLiteral("Allow the move to replace this file?")
+                                        : QStringLiteral("Allow the move and keep the file read-only at its destination?"), {});
+        }
+        auto *proceed = dialog->addChoice(verb, key, FileConflictAction::Proceed, 0, 0);
+        dialog->addChoice(verb + QStringLiteral(" all"), Qt::Key_L, FileConflictAction::Proceed, 0, 1, true);
         dialog->addChoice(QStringLiteral("Skip"), Qt::Key_S, FileConflictAction::Skip, 1, 0);
         dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_E, FileConflictAction::Skip, 1, 1, true);
-        return move;
+        return proceed;
     }, &all);
     aborted_ = action == FileConflictAction::Abort;
     if (all)
-        moveReadOnly_ = action == FileConflictAction::Move;
-    return action == FileConflictAction::Move;
+        readOnlyDecision_ = action == FileConflictAction::Proceed;
+    return action == FileConflictAction::Proceed;
 }
 
 bool FileConflicts::followLinks(const QString &path, const CancellationCheck &canceled)

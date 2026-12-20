@@ -199,7 +199,7 @@ QString withReadOnlyCleared(const QString &path, const std::function<bool()> &re
             || (!restore && !(info.dwFileAttributes & FILE_ATTRIBUTE_READONLY))
             || (restore && (original.dwVolumeSerialNumber != info.dwVolumeSerialNumber
                 || original.nFileIndexHigh != info.nFileIndexHigh || original.nFileIndexLow != info.nFileIndexLow)))
-            return QStringLiteral("The file changed during the read-only move.");
+            return QStringLiteral("The file changed during the read-only operation.");
         if (!restore)
             original = info;
         FILE_BASIC_INFO change{};

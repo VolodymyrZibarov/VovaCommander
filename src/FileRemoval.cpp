@@ -105,6 +105,10 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         state.fileBusy = true;
     });
     const auto modified = item.lastModified();
+    bool skipped = false;
+#ifdef Q_OS_WIN
+    bool approved = false;
+#endif
     const bool removed = conflicts.runWithRetry(entry.path, canceled, [&]() -> QString {
         const QFileInfo current(entry.path);
         if ((current.isSymLink() || current.isJunction()) != isLink
@@ -113,6 +117,31 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
             || (!entry.directory && !isLink && (current.size() != bytes || current.lastModified() != modified)))
             return QStringLiteral("The item changed after the removal was planned.");
         QFile file(entry.path);
+#ifdef Q_OS_WIN
+        if (!entry.directory && !isLink && isReadOnlyFile(entry.path)) {
+            const auto conflict = permanently ? ReadOnlyConflict::Delete : ReadOnlyConflict::Trash;
+            if (!approved)
+                approved = conflicts.confirmReadOnly(entry.path, conflict, canceled);
+            if (!approved || canceled()) {
+                if (!canceled()) {
+                    skipped = true;
+                    conflicts.recordFailure(entry.path, QStringLiteral("Read-only file"));
+                }
+                return {};
+            }
+            // Trash can preserve the flag. Only clear it if Windows refuses the move.
+            if (!permanently && file.moveToTrash())
+                return {};
+            bool success = false;
+            const auto error = withReadOnlyCleared(entry.path, [&] {
+                success = permanently ? file.remove() : file.moveToTrash();
+                return success;
+            });
+            if (!error.isEmpty() || success)
+                return error;
+            return QStringLiteral("The file is read-only. %1").arg(file.errorString());
+        }
+#endif
         if (permanently) {
             bool removeDirectory = entry.directory;
 #ifdef Q_OS_WIN
@@ -126,12 +155,8 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         } else if (file.moveToTrash()) {
             return {};
         }
-#ifdef Q_OS_WIN
-        if (isReadOnlyFile(entry.path))
-            return QStringLiteral("The file is read-only. %1").arg(file.errorString());
-#endif
         return file.errorString();
-    });
+    }) && !skipped;
     progress.update([&](Progress &state) {
         state.fileBusy = false;
         state.fileFinished = removed;

@@ -229,8 +229,11 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
 #ifdef Q_OS_WIN
     bool approved = false;
     const auto allowReadOnly = [&](bool destination) {
-        if (!approved)
-            approved = context.conflicts.moveReadOnly(destination ? target.path : source, destination, canceled);
+        if (!approved) {
+            const auto conflict = !move ? ReadOnlyConflict::CopyDestination
+                : destination ? ReadOnlyConflict::MoveDestination : ReadOnlyConflict::MoveSource;
+            approved = context.conflicts.confirmReadOnly(destination ? target.path : source, conflict, canceled);
+        }
         if (!approved && !canceled())
             skipReason = destination ? QStringLiteral("Read-only destination") : QStringLiteral("Read-only source");
         return approved && !canceled();
@@ -278,10 +281,8 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
 
     const auto removeFile = [&](const QString &path, bool destination) -> QString {
         QFile file(path);
-        if (file.remove())
-            return {};
 #ifdef Q_OS_WIN
-        if (move && isReadOnlyFile(path)) {
+        if (isReadOnlyFile(path)) {
             if (!allowReadOnly(destination))
                 return {};
             bool removed = false;
@@ -289,13 +290,12 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
                 removed = file.remove();
                 return removed;
             });
-            if (!error.isEmpty() || removed)
-                return error;
+            return !error.isEmpty() || removed ? error : file.errorString();
         }
 #else
         Q_UNUSED(destination);
 #endif
-        return file.errorString();
+        return file.remove() ? QString() : file.errorString();
     };
 
     const QString inputPath = entry.member ? context.archivePath : source;

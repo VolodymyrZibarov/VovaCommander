@@ -115,6 +115,8 @@ class CommanderTests : public QObject
                     || !button->text().startsWith(answers.first() + " ("))
                     continue;
                 const QString name = dialog->windowTitle() == "Move read-only file" ? "read-only-move"
+                    : dialog->windowTitle() == "Remove read-only file" ? "read-only-remove"
+                    : dialog->windowTitle() == "Overwrite read-only file" ? "read-only-copy"
                     : dialog->windowTitle().startsWith("Follow") ? "links" : "operation-error";
                 capture(dialog, name);
                 dialog->resize(430, 210);
@@ -2579,6 +2581,107 @@ exit 1
         QCOMPARE(fileAttributeText(folder + "/inside.txt"), childFlags);
     }
 
+    void readOnlyConflicts_data()
+    {
+        QTest::addColumn<bool>("copy");
+        QTest::addColumn<bool>("skipAll");
+        QTest::newRow("overwrite") << true << false;
+        QTest::newRow("skip-overwrite") << true << true;
+        QTest::newRow("remove") << false << false;
+        QTest::newRow("skip-remove") << false << true;
+    }
+
+    void readOnlyConflicts()
+    {
+        QFETCH(bool, copy);
+        QFETCH(bool, skipAll);
+        QTemporaryDir source, dest;
+        QVERIFY(source.isValid() && dest.isValid());
+        QList<QFileInfo> items;
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto &item : items)
+                for (const auto &path : {item.filePath(), dest.filePath(item.fileName())})
+                    SetFileAttributesW(path.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+        });
+        for (int i = 0; i < 5; ++i) {
+            const auto name = QString("pack-%1.idx").arg(i);
+            items.append(QFileInfo(source.filePath(name)));
+            QFile input(source.filePath(name));
+            QVERIFY(input.open(QIODevice::WriteOnly));
+            input.write("new");
+            input.close();
+            if (i < 4)
+                QVERIFY(SetFileAttributesW(input.fileName().toStdWString().c_str(), FILE_ATTRIBUTE_READONLY));
+            if (copy) {
+                QFile output(dest.filePath(name));
+                QVERIFY(output.open(QIODevice::WriteOnly));
+                output.write("old");
+                output.close();
+                if (i < 4)
+                    QVERIFY(SetFileAttributesW(output.fileName().toStdWString().c_str(), FILE_ATTRIBUTE_READONLY));
+            }
+        }
+        QWidget owner;
+        QTimer timer;
+        const QString verb = copy ? "Overwrite" : "Remove";
+        QStringList answers;
+        if (copy)
+            answers << "Overwrite all";
+        if (skipAll)
+            answers << "Skip all";
+        else
+            answers << "Skip" << verb << verb + " all";
+        int prompts = 0;
+        bool validPrompt = true;
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            if (dialog->windowTitle() == verb + " read-only file") {
+                ++prompts;
+                const auto path = copy ? dest.filePath(items.at(prompts - 1).fileName()) : items.at(prompts - 1).filePath();
+                const auto expected = (copy ? QString("The destination file is read-only: ")
+                                            : QString("The file is read-only: ")) + QDir::toNativeSeparators(path);
+                const auto labels = dialog->findChildren<QLabel *>();
+                validPrompt &= std::any_of(labels.begin(), labels.end(), [&](auto *label) { return label->text() == expected; });
+                for (auto *button : dialog->findChildren<QPushButton *>())
+                    validPrompt &= !button->text().startsWith("Show process");
+                if (answers.isEmpty())
+                    dialog->reject();
+            } else if (dialog->windowTitle().endsWith("failed")) {
+                dialog->reject();
+            }
+        });
+        answerOperation(timer, answers);
+        bool done = false;
+        QStringList skipped;
+        if (copy)
+            startFileTransfer(&owner, items, source.path(), dest.path(), {}, TransferMode::Copy,
+                              [&](const auto &r) { skipped = r.skippedFiles + r.failures; }, [&] { done = true; });
+        else
+            startFileRemoval(&owner, items, true, [&](const auto &errors) { skipped = errors; }, [&] { done = true; });
+        QTRY_VERIFY(done);
+        QVERIFY(validPrompt);
+        QVERIFY(answers.isEmpty());
+        QCOMPARE(prompts, skipAll ? 1 : 3);
+        QCOMPARE(skipped.size(), skipAll ? 4 : 1);
+        for (int i = 0; i < items.size(); ++i) {
+            const auto &item = items.at(i);
+            const bool keep = i == 0 || (skipAll && i < 4);
+            if (keep)
+                QCOMPARE(skipped.at(i), (copy ? QString("Read-only destination: ") : QString("Read-only file: "))
+                    + QDir::toNativeSeparators(item.filePath()));
+            QCOMPARE(QFileInfo::exists(item.filePath()), copy || keep);
+            if (copy || keep)
+                QCOMPARE(isReadOnlyFile(item.filePath()), i < 4);
+            if (copy) {
+                QFile output(dest.filePath(item.fileName()));
+                QVERIFY(output.open(QIODevice::ReadOnly));
+                QCOMPARE(output.readAll(), keep ? "old" : "new");
+            }
+        }
+    }
+
     void retryLocked_data()
     {
         QTest::addColumn<QString>("operation");
@@ -2626,10 +2729,10 @@ exit 1
                 SetFileAttributesW(output.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
             }
         });
-        if (readOnly || cleanup) {
+        if (readOnly || cleanup)
             QVERIFY(SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_READONLY));
-        } else {
-            lock = CreateFileW(name.c_str(), GENERIC_READ, 0,
+        if (!cleanup) {
+            lock = CreateFileW(name.c_str(), GENERIC_READ, readOnly ? FILE_SHARE_READ | FILE_SHARE_WRITE : 0,
                                nullptr, OPEN_EXISTING, 0, nullptr);
             QVERIFY(lock != INVALID_HANDLE_VALUE);
         }
@@ -2638,10 +2741,13 @@ exit 1
         QStringList answers;
         if (overwrite)
             answers << "Overwrite";
+        if (readOnly)
+            answers << "Remove";
         answerOperation(timer, answers);
         QString result;
         int retries = 0;
-        bool readOnlyReason = false;
+        bool restored = false;
+        bool unexpectedLookup = false;
         bool checkedCleanup = false;
         connect(&timer, &QTimer::timeout, &timer, [&] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -2665,16 +2771,20 @@ exit 1
             if (!dialog->windowTitle().endsWith("failed"))
                 return;
             if (missingCopy && retries) {
+                for (auto *button : dialog->findChildren<QPushButton *>())
+                    unexpectedLookup |= button->text().startsWith("Show process");
                 dialog->reject();
                 return;
             }
-            for (auto *label : dialog->findChildren<QLabel *>())
-                readOnlyReason |= label->text().contains("read-only");
             const bool inspect = (readOnly || operation == "copy" || overwrite) && result.isEmpty();
             for (auto *button : dialog->findChildren<QPushButton *>()) {
                 if (!button->text().startsWith(inspect ? "Show process (" : "Retry ("))
                     continue;
                 if (inspect) {
+                    if (readOnly) {
+                        restored = isReadOnlyFile(path);
+                        unlock();
+                    }
                     capture(dialog, "retry");
                     dialog->resize(430, 210);
                     capture(dialog, "retry-small");
@@ -2708,6 +2818,7 @@ exit 1
                               [&](const auto &r) { failures = r.failures; }, [&] { done = true; });
         QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
         if (missingCopy) {
+            QVERIFY(!unexpectedLookup);
             QVERIFY(checkedCleanup);
             QCOMPARE(failures.size(), 1);
             QVERIFY(failures.first().contains("destination changed"));
@@ -2719,7 +2830,7 @@ exit 1
         QCOMPARE(retries, operation == "move" ? 2 : 1);
         QCOMPARE(QFileInfo::exists(path), copy);
         if (readOnly) {
-            QVERIFY(readOnlyReason);
+            QVERIFY(restored);
             QCOMPARE(result, "Could not detect the owning process.");
         } else if (copy) {
             QVERIFY2(result.contains(QString("PID %1").arg(QCoreApplication::applicationPid())), qPrintable(result));

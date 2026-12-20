@@ -6,7 +6,8 @@
 
 #include <optional>
 
-enum class FileConflictAction { KeepName, Overwrite, Skip, RenameIncoming, RenameExisting, Abort, FollowLinks, CopyLinks, Move, Retry };
+enum class FileConflictAction { KeepName, Overwrite, Skip, RenameIncoming, RenameExisting, Abort, FollowLinks, CopyLinks, Proceed, Retry };
+enum class ReadOnlyConflict { MoveSource, MoveDestination, CopyDestination, Delete, Trash };
 
 struct FileTarget
 {
@@ -25,7 +26,8 @@ public:
     bool followLinks(const QString &path, const CancellationCheck &canceled);
     const QStringList &failures() const { return failures_; }
     FileTarget resolve(const QString &source, const QString &destination, bool batch, const CancellationCheck &canceled);
-    bool moveReadOnly(const QString &path, bool destination, const CancellationCheck &canceled);
+    bool confirmReadOnly(const QString &path, ReadOnlyConflict conflict, const CancellationCheck &canceled);
+    void recordFailure(const QString &path, const QString &reason);
     bool aborted() const { return aborted_; }
 
 private:
@@ -37,7 +39,7 @@ private:
     QStringList failures_;
     bool skipErrors_ = false;
     std::optional<bool> followLinks_;
-    std::optional<bool> moveReadOnly_;
+    std::optional<bool> readOnlyDecision_;
     bool aborted_ = false;
 };
 
