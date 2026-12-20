@@ -4,6 +4,25 @@
 #include <QRegularExpression>
 #include <QSet>
 
+inline QStringView fileExtension(QStringView name)
+{
+    if (name.startsWith(u"lib")) {
+        static const QRegularExpression sharedLibrary(QStringLiteral(R"(\Alib.*\.(so(?:\.[0-9]+)*)\z)"),
+                                                        QRegularExpression::DotMatchesEverythingOption);
+        const auto match = sharedLibrary.matchView(name);
+        if (match.hasMatch())
+            return name.mid(match.capturedStart(1));
+    }
+    const qsizetype dot = name.lastIndexOf(u'.');
+    return dot > 0 ? name.mid(dot + 1) : QStringView();
+}
+
+inline qsizetype renameSelectionLength(const QFileInfo &item, QStringView name)
+{
+    const QStringView extension = fileExtension(name);
+    return item.isDir() || item.isJunction() || extension.isEmpty() ? name.size() : name.size() - extension.size() - 1;
+}
+
 #ifdef Q_OS_WIN
 inline bool executableName(const QString &name)
 {

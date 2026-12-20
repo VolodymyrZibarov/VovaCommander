@@ -95,6 +95,8 @@ Windows uses the Shell file list and Preferred DropEffect for moves. Linux publi
 
 ### Manage files
 
+Shift+F5 and Shift+F6 use the single marked file or folder. With no marks they use the item under the cursor. Both shortcuts are inactive with multiple marks.
+
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
 | Key | Operation | Behavior |
@@ -102,9 +104,9 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 | F4 | Edit | Opens one selected file using the configured editor or automatic editor selection. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
-| Shift+F5 | Duplicate | Opens the copy dialog with only the current filename selected, regardless of marks. A new name creates a sibling copy. |
+| Shift+F5 | Duplicate | Duplicates one file or folder. The copy dialog selects the same text as Shift+F6, preserving the file extension and selecting the entire name for folders and extensionless files. A new name creates a sibling copy including folder contents. |
 | F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
-| Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
+| Shift+F6 | Rename | Renames in place when the cursor is on the target. If the single marked item is elsewhere, the Move dialog opens with its name and the same selection as Shift+F5. A name alone keeps the item in its original folder. A destination path can move it to another folder. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
 | F8 / Delete | Delete | Sends the selection to the system trash after confirmation. Plain Delete applies only in the file list. |
 | Shift+Delete | Permanently delete | Deletes the selection directly, including the contents of selected folders. Directory links are removed as links. |
@@ -324,3 +326,5 @@ Windows attributes (2026-12-20). MSVC x64 Qt 6.10.3 Release passed all 53 logged
 Complete skip reports (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed 55 logged tests, CTest and portable startup and shutdown. Verified single skips, independent read-only and overwrite choices, a 14-entry move report, a 13-entry copy report and 12 missing paths for both trash and permanent deletion. Inspected default and resized captures in build/skip-checks. Linux and failures from the live recycle bin service were not tested.
 
 Retry and report navigation (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 62 tests, CTest and portable startup and shutdown. Verified locked source and destination lookup, read-only deletion without an owner, repeated retries, cross-volume cleanup and retaining the source if the copy disappears. The original cleanup fixture locked too early, so it now takes the lock after the initial rename attempt. The creationNames test intermittently lost focus in two runs, passed alone and passed both suites after explicitly refocusing between dialogs. Checked cursor movement and Shift selection in reports, and inspected build/retry-checks captures. Linux and remote locks were not tested.
+
+Single-item shortcuts (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed 64 logged tests, CTest and the system-only PATH portable smoke test. Checked Shift+F5 and Shift+F6 for no marks, one mark on or away from the cursor, and multiple marks. Verified multi-dot files, extensionless files, dotted folders and nested contents. Inspected default and resized dialogs and keyboard help in build/duplicate-checks. Earlier runs included a CTest failure without a named case and intermittent creationNames and insertCommandName focus or input failures that passed in isolation. Corrected a test expectation that a successfully copied item would stay marked. Linux remains unverified.

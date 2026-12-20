@@ -1176,15 +1176,31 @@ exit 1
         QCOMPARE(read(original.fileName()), "original");
     }
 
+    void duplicateFile_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<bool>("folder");
+        QTest::newRow("file") << QString("original.final.txt") << QString("original.final") << false;
+        QTest::newRow("extensionless") << QString("README") << QString("README") << false;
+        QTest::newRow("folder") << QString("original.folder") << QString("original.folder") << true;
+    }
+
     void duplicateFile()
     {
+        QFETCH(QString, name);
+        QFETCH(QString, selected);
+        QFETCH(bool, folder);
         QTemporaryDir temp, other;
         QVERIFY(temp.isValid() && other.isValid());
-        for (const auto name : {"original.txt", "marked.txt"}) {
-            QFile file(temp.filePath(name));
-            QVERIFY(file.open(QIODevice::WriteOnly));
-            file.write(name);
-        }
+        const QString child = folder ? QStringLiteral("/inner/data.txt") : QString();
+        if (folder)
+            QVERIFY(QDir(temp.path()).mkpath(name + "/inner"));
+        QVERIFY(QFile(temp.filePath("marked.txt")).open(QIODevice::WriteOnly));
+        QFile file(temp.filePath(name + child));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("original data");
+        file.close();
         userSettings().setValue("panes/left", temp.path());
         userSettings().setValue("panes/right", other.path());
         CommanderWindow window;
@@ -1196,34 +1212,104 @@ exit 1
         auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
         QVERIFY(panel);
         QTRY_COMPARE(panel->directory(), temp.path());
-        panel->focusCreatedFolder(temp.path(), "marked.txt");
-        QTRY_COMPARE(panel->currentItem().fileName(), "marked.txt");
-        QTest::keyClick(view, Qt::Key_Insert);
-        panel->focusCreatedFolder(temp.path(), "original.txt");
-        QTRY_COMPARE(panel->currentItem().fileName(), "original.txt");
-        QCOMPARE(panel->markedItems().size(), 1);
-        QString initial;
+        panel->focusCreatedFolder(temp.path(), name);
+        QTRY_COMPARE(panel->currentItem().fileName(), name);
+        const bool mark = name != "README";
+        if (mark) {
+            QTest::keyClick(view, Qt::Key_Insert);
+            panel->focusCreatedFolder(temp.path(), name);
+            QTRY_COMPARE(panel->currentItem().fileName(), name);
+            QCOMPARE(panel->markedItems().size(), 1);
+        }
+        QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+        QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+        auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        QCOMPARE(editor->text(), name);
+        QCOMPARE(editor->selectedText(), selected);
+        QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
+        QTRY_VERIFY(view->hasFocus());
+        if (mark) {
+            panel->focusCreatedFolder(temp.path(), "marked.txt");
+            QTRY_COMPARE(panel->currentItem().fileName(), "marked.txt");
+        }
+        const QString expected = "duplicate" + name.mid(selected.size());
+        QString initial, selection;
         QTimer poll;
         connect(&poll, &QTimer::timeout, &poll, [&] {
-            if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
-                poll.stop();
-                capture(dialog, "duplicate-file");
-                initial = dialog->textValue();
-                dialog->setTextValue("duplicate.txt");
+            auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!dialog || !dialog->isActiveWindow())
+                return;
+            poll.stop();
+            auto *edit = dialog->findChild<QLineEdit *>();
+            initial = dialog->textValue();
+            selection = edit->selectedText();
+            const auto shot = QString("duplicate-%1").arg(QTest::currentDataTag());
+            capture(dialog, shot);
+            dialog->resize(420, dialog->height());
+            capture(dialog, shot + "-small");
+            QTest::keyClicks(edit, "duplicate");
+            if (dialog->textValue() == expected)
                 dialog->accept();
-            }
+            else
+                dialog->reject();
         });
         poll.start(20);
         QTest::keyClick(view, Qt::Key_F5, Qt::ShiftModifier);
-        QCOMPARE(initial, "original.txt");
-        QFile duplicate(temp.filePath("duplicate.txt"));
-        QTRY_COMPARE(duplicate.size(), 12);
+        QCOMPARE(initial, name);
+        QCOMPARE(selection, selected);
+        QFile duplicate(temp.filePath(expected + child));
+        QTRY_COMPARE(duplicate.size(), file.size());
         QVERIFY(duplicate.open(QIODevice::ReadOnly));
-        QCOMPARE(duplicate.readAll(), "original.txt");
-        QVERIFY(QFile::exists(temp.filePath("original.txt")));
-        QVERIFY(!QFile::exists(other.filePath("duplicate.txt")));
+        QCOMPARE(duplicate.readAll(), "original data");
+        QVERIFY(file.exists());
+        QVERIFY(!QFile::exists(other.filePath(expected)));
+        QTRY_VERIFY(panel->markedItems().isEmpty());
+        QTRY_VERIFY(view->hasFocus());
+        view->selectAll();
+        QTRY_VERIFY(panel->markedItems().size() > 1);
+        initial.clear();
+        poll.start(20);
+        QTest::keyClick(view, Qt::Key_F5, Qt::ShiftModifier);
+        poll.stop();
+        QVERIFY(initial.isEmpty());
+        QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(view->hasFocus());
+        QVERIFY(!QApplication::activeModalWidget());
+
+        view->clearSelection();
+        panel->focusCreatedFolder(temp.path(), name);
+        QTRY_COMPARE(panel->currentItem().fileName(), name);
+        QTest::keyClick(view, Qt::Key_Insert);
+        panel->focusCreatedFolder(temp.path(), "marked.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "marked.txt");
         QCOMPARE(panel->markedItems().size(), 1);
-        QCOMPARE(panel->markedItems().first().fileName(), "marked.txt");
+        QString title;
+        QTimer moveDialog;
+        connect(&moveDialog, &QTimer::timeout, &moveDialog, [&] {
+            auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!dialog || !dialog->isActiveWindow())
+                return;
+            moveDialog.stop();
+            auto *edit = dialog->findChild<QLineEdit *>();
+            title = dialog->windowTitle();
+            initial = edit->text();
+            selection = edit->selectedText();
+            const auto shot = QString("move-name-%1").arg(QTest::currentDataTag());
+            capture(dialog, shot);
+            dialog->resize(420, dialog->height());
+            capture(dialog, shot + "-small");
+            QTest::keyClicks(edit, "renamed");
+            dialog->accept();
+        });
+        moveDialog.start(20);
+        QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+        QCOMPARE(title, "Move items");
+        QCOMPARE(initial, name);
+        QCOMPARE(selection, selected);
+        QTRY_VERIFY(QFile::exists(temp.filePath("renamed" + name.mid(selected.size()) + child)));
+        QVERIFY(!file.exists());
+        QVERIFY(QFile::exists(temp.filePath("marked.txt")));
+        QTRY_VERIFY(panel->markedItems().isEmpty());
     }
 
     void nonemptyFolderConfirmation_data()

@@ -505,7 +505,10 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     const bool mixedSources = std::any_of(items.cbegin(), items.cend(), [&](const QFileInfo &item) {
         return item.absolutePath() != source;
     });
-    const QString targetPath = resolveDestination(source, destination, !move && (paste || archive || mixedSources || !targetName.isEmpty()));
+    const bool allowSameFolder = move
+        ? items.size() == 1 && !targetName.isEmpty() && targetName != items.first().fileName()
+        : paste || archive || mixedSources || !targetName.isEmpty();
+    const QString targetPath = resolveDestination(source, destination, allowSameFolder);
     result.validDestination = !targetPath.isEmpty();
     if (!result.validDestination)
         return result;

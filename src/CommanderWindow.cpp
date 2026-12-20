@@ -41,6 +41,7 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -240,7 +241,15 @@ CommanderWindow::CommanderWindow()
     renameAction_ = new QAction(QStringLiteral("Rename"), this);
     renameAction_->setShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F6));
     addAction(renameAction_);
-    connect(renameAction_, &QAction::triggered, this, [this] { activePanel_->editItemName(); });
+    connect(renameAction_, &QAction::triggered, this, [this] {
+        const auto marked = activePanel_->markedItems();
+        if (marked.size() > 1)
+            return;
+        if (marked.isEmpty() || marked.first().filePath() == activePanel_->currentItem().filePath())
+            activePanel_->editItemName();
+        else
+            transferFiles(TransferMode::Move, true);
+    });
     editAction_ = addCommand(QStringLiteral("F4 Edit"), Qt::Key_F4, [this] { editSelectedFile(); });
     copyAction_ = addCommand(QStringLiteral("F5 Copy"), Qt::Key_F5, [this] { transferFiles(TransferMode::Copy); });
     new QShortcut(QKeySequence(Qt::ShiftModifier | Qt::Key_F5), this, [this] { transferFiles(TransferMode::Duplicate); });
@@ -647,9 +656,9 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+F5 / Ctrl+F6"), QStringLiteral("Sort files by modification time / size"));
     add(QStringLiteral("Shift+F4"), QStringLiteral("Create or edit a named file"));
     add(QStringLiteral("F5"), QStringLiteral("Copy files and folders, including from a ZIP archive"));
-    add(QStringLiteral("Shift+F5"), QStringLiteral("Copy the current file under a new name in the same folder"));
+    add(QStringLiteral("Shift+F5"), QStringLiteral("Duplicate one file or folder in the same directory"));
     add(QStringLiteral("F6"), QStringLiteral("Move files and folders to the opposite pane"));
-    add(QStringLiteral("Shift+F6"), QStringLiteral("Rename"));
+    add(QStringLiteral("Shift+F6"), QStringLiteral("Rename in place, or open Move for a mark away from the cursor"));
     add(QStringLiteral("F7"), QStringLiteral("Create a folder"));
     add(QStringLiteral("F8 / Delete"), QStringLiteral("Move selected items to the trash from the file list"));
     add(QStringLiteral("Shift+Delete"), QStringLiteral("Permanently delete selected items"));
@@ -672,41 +681,38 @@ void CommanderWindow::showShortcuts()
     dialog.exec();
 }
 
-void CommanderWindow::transferFiles(TransferMode mode)
+void CommanderWindow::transferFiles(TransferMode mode, bool rename)
 {
     FilePanel *panel = activePanel_;
     const bool move = mode == TransferMode::Move;
-    const bool duplicate = mode == TransferMode::Duplicate;
-    QList<QFileInfo> items;
-    if (duplicate) {
+    const bool localName = rename || mode == TransferMode::Duplicate;
+    const auto items = panel->selectedItems();
+    if (items.isEmpty() || (localName && items.size() != 1))
+        return;
+    if (localName) {
         if (panel->inArchive())
             return panel->showArchiveNotice();
-        const auto current = panel->currentItem();
-        if (!current.isFile())
+        const auto &item = items.constFirst();
+        if (!item.isFile() && !item.isDir())
             return;
-        items.append(current);
-    } else {
-        items = panel->selectedItems();
     }
-    if (items.isEmpty())
-        return;
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
-    if ((!duplicate && !otherPanel->fileSystemView()) || (move && !panel->fileSystemView())) {
+    if ((!localName && !otherPanel->fileSystemView()) || (move && !panel->fileSystemView())) {
         QMessageBox::warning(this, QStringLiteral("Transfer"), QStringLiteral("Choose a regular destination folder first."));
         return;
     }
-    const QString source = duplicate ? items.constFirst().absolutePath() : panel->directory();
-    QDir destination(duplicate ? source : otherPanel->directory());
+    const QString source = localName ? items.constFirst().absolutePath() : panel->directory();
+    QDir destination(localName ? source : otherPanel->directory());
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
-    if (move && (otherPanel->directory().isEmpty() || destination.absolutePath() == source)) {
+    if (move && !rename && (otherPanel->directory().isEmpty() || destination.absolutePath() == source)) {
         QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
         return;
     }
 
     QString targetName;
     bool queued = false;
-    if (move) {
+    if (move && !rename) {
         const QString prompt = QStringLiteral("Move %1 selected item(s) to\n%2?")
             .arg(items.size()).arg(QDir::toNativeSeparators(destination.path()));
         QMessageBox confirmation(QMessageBox::Question, title, prompt, QMessageBox::Yes | QMessageBox::Cancel, this);
@@ -719,7 +725,7 @@ void CommanderWindow::transferFiles(TransferMode mode)
             return;
     } else {
         QString defaultPath;
-        if (!duplicate) {
+        if (!localName) {
             if (otherPanel->directory().isEmpty())
                 destination = QDir(source);
             defaultPath = destination.absolutePath();
@@ -733,8 +739,15 @@ void CommanderWindow::transferFiles(TransferMode mode)
         prompt.setLabelText(QStringLiteral("Destination path"));
         const QString nativePath = QDir::toNativeSeparators(defaultPath);
         prompt.setTextValue(nativePath);
-        if (auto *edit = prompt.findChild<QLineEdit *>())
-            edit->selectAll();
+        if (auto *edit = prompt.findChild<QLineEdit *>()) {
+            if (localName) {
+                // QInputDialog selects the whole field as it opens.
+                const auto length = renameSelectionLength(items.constFirst(), nativePath);
+                QTimer::singleShot(0, edit, [edit, length] { edit->setSelection(0, int(length)); });
+            } else {
+                edit->selectAll();
+            }
+        }
         prompt.resize(qBound(540, fontMetrics().horizontalAdvance(nativePath) + 60, 820), prompt.sizeHint().height());
         auto *queue = prompt.findChild<QDialogButtonBox *>()->addButton(QStringLiteral("F2 Queue"), QDialogButtonBox::ActionRole);
         queue->setShortcut(Qt::Key_F2);
@@ -755,6 +768,11 @@ void CommanderWindow::transferFiles(TransferMode mode)
                 return;
             }
             destination = entry.absoluteDir();
+            if (rename && destination == QDir(source)
+                && targetName.compare(items.first().fileName(), Qt::CaseInsensitive) == 0) {
+                renameItem(panel, items.first(), targetName);
+                return;
+            }
         } else {
             destination = QDir(target);
         }

@@ -36,7 +36,7 @@ private:
     void updateQuickView();
     void toggleQuickView();
     void updateActions();
-    void transferFiles(TransferMode mode);
+    void transferFiles(TransferMode mode, bool rename = false);
     void clipboardFiles(QKeySequence::StandardKey action);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, TransferMode mode, bool queued = false,

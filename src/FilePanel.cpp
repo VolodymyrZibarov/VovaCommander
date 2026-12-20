@@ -286,19 +286,6 @@ private:
     bool headerInteraction_ = false;
 };
 
-QStringView fileExtension(QStringView name)
-{
-    if (name.startsWith(u"lib")) {
-        static const QRegularExpression sharedLibrary(QStringLiteral(R"(\Alib.*\.(so(?:\.[0-9]+)*)\z)"),
-                                                        QRegularExpression::DotMatchesEverythingOption);
-        const auto match = sharedLibrary.matchView(name);
-        if (match.hasMatch())
-            return name.mid(match.capturedStart(1));
-    }
-    const qsizetype dot = name.lastIndexOf(u'.');
-    return dot > 0 ? name.mid(dot + 1) : QStringView();
-}
-
 QStringView extensionGroup(QStringView extension)
 {
     return extension.startsWith(u"so.") ? extension.first(2) : extension;
@@ -811,9 +798,7 @@ void FileSelectionDelegate::setEditorData(QWidget *editor, const QModelIndex &in
     auto *line = static_cast<QLineEdit *>(editor);
     const QString name = index.data(QFileSystemModel::FileNameRole).toString();
     const QFileInfo item = static_cast<const PanelFileModel *>(index.model())->fileInfo(index);
-    const QStringView extension = fileExtension(name);
-    const qsizetype selectionEnd = item.isDir() || item.isJunction() || extension.isEmpty()
-        ? name.size() : name.size() - extension.size() - 1;
+    const qsizetype selectionEnd = renameSelectionLength(item, name);
     line->setText(name);
     line->setProperty("initialSelectionEnd", selectionEnd);
 }

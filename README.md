@@ -103,6 +103,8 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Ctrl+Down offers up to 20 matching recent commands from a history of up to 10,000. The first match is highlighted immediately without changing or running your command. In command completion lists, use the arrow keys to highlight a suggestion, Enter to run it immediately, or Tab or a mouse click to insert it for editing. The app also restores the last opened folder in each pane at startup.
 - Use Insert, Space, Shift+Up/Down, Shift+click, or Ctrl+click to select rows. Shift+Down works like Insert. Both toggle the row under the cursor and move down. Shift+Up toggles it and moves up. At either end, the cursor stays in place when there is no next row. A plain click, Home, End and Page Up/Down move the cursor without changing the selection. Each pane shows selected/total counts, for example `Files 1/25    Folders 0/3    Bytes 120/1 500`. With nothing marked, all three selected values stay at zero. Totals exclude the parent row and include folder sizes measured with Space.
 
+Shift+F5 and Shift+F6 use the single marked file or folder. With no marks they use the item under the cursor. Both shortcuts are inactive with multiple marks.
+
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
 Space on a folder toggles its selection. Selecting starts a fresh size scan and offers to include external link targets. Deselecting cancels the scan. Folder transfers reject overlapping trees. A same-volume move to a new folder name renames the whole folder without scanning its contents.
@@ -120,10 +122,10 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | F4 | Open the selected file in the editor |
 | Shift+F4 | Create or edit a named file in the active folder |
 | F5 | Copy files or folders to an editable destination. A bare name makes a copy in the active folder. |
-| Shift+F5 | Copy the file under the cursor in the same folder. Edit the prefilled filename. |
+| Shift+F5 | Duplicate one file or folder in the same directory. Type a new name. The file extension stays in place. |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
-| Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
+| Shift+F6 | Rename in place when the cursor is on the target. If the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |
 | F8 / Delete | Move selected items to the trash after confirmation. Delete applies in the file list. |
 | Shift+Delete | Permanently delete selected items after confirmation |
