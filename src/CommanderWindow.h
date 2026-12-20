@@ -33,7 +33,8 @@ private:
     void updateQuickView();
     void toggleQuickView();
     void updateActions();
-    void transferFiles(bool move);
+    enum class TransferMode { Copy, Move, Duplicate };
+    void transferFiles(TransferMode mode);
     void clipboardFiles(bool paste);
     void beginTransfer(const QList<QFileInfo> &items, const QString &source,
                        const QString &destination, const QString &targetName, bool move, bool queued = false,

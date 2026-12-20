@@ -917,8 +917,13 @@ exit 1
             QTimer poll;
             connect(&poll, &QTimer::timeout, &poll, [&] {
                 if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
-                    poll.stop();
-                    QTest::keyClick(dialog->windowHandle(), Qt::Key_F2);
+                    for (auto *button : dialog->findChildren<QPushButton *>()) {
+                        if (button->text() == "F2 Queue" && button->isVisible() && button->isEnabled()) {
+                            poll.stop();
+                            button->click();
+                            return;
+                        }
+                    }
                 }
             });
             poll.start(20);
@@ -945,8 +950,67 @@ exit 1
         QCOMPARE(source->markedItems().first().fileName(), pending);
     }
 
+    void duplicateFile()
+    {
+        QTemporaryDir temp, other;
+        QVERIFY(temp.isValid() && other.isValid());
+        for (const auto name : {"original.txt", "marked.txt"}) {
+            QFile file(temp.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(name);
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", other.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        panel->focusCreatedFolder(temp.path(), "marked.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "marked.txt");
+        QTest::keyClick(view, Qt::Key_Insert);
+        panel->focusCreatedFolder(temp.path(), "original.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "original.txt");
+        QCOMPARE(panel->markedItems().size(), 1);
+        QString initial;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+                poll.stop();
+                capture(dialog, "duplicate-file");
+                initial = dialog->textValue();
+                dialog->setTextValue("duplicate.txt");
+                dialog->accept();
+            }
+        });
+        poll.start(20);
+        QTest::keyClick(view, Qt::Key_F5, Qt::ShiftModifier);
+        QCOMPARE(initial, "original.txt");
+        QFile duplicate(temp.filePath("duplicate.txt"));
+        QTRY_COMPARE(duplicate.size(), 12);
+        QVERIFY(duplicate.open(QIODevice::ReadOnly));
+        QCOMPARE(duplicate.readAll(), "original.txt");
+        QVERIFY(QFile::exists(temp.filePath("original.txt")));
+        QVERIFY(!QFile::exists(other.filePath("duplicate.txt")));
+        QCOMPARE(panel->markedItems().size(), 1);
+        QCOMPARE(panel->markedItems().first().fileName(), "marked.txt");
+    }
+
+    void nonemptyFolderConfirmation_data()
+    {
+        QTest::addColumn<bool>("permanent");
+        QTest::newRow("permanent") << true;
+        if (QFile::supportsMoveToTrash())
+            QTest::newRow("trash") << false;
+    }
+
     void nonemptyFolderConfirmation()
     {
+        QFETCH(bool, permanent);
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         QVERIFY(QDir(temp.path()).mkpath("folder/child"));
@@ -964,7 +1028,7 @@ exit 1
         QTRY_COMPARE(panel->currentItem().fileName(), "folder");
         QTimer poll;
         int prompts = 0;
-        bool safeDefault = false;
+        bool yesDefault = false;
         connect(&poll, &QTimer::timeout, &poll, [&] {
             auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
             if (!box)
@@ -972,15 +1036,16 @@ exit 1
             if (++prompts == 1) {
                 box->button(QMessageBox::Yes)->click();
             } else {
-                capture(box, "nonempty-folder");
-                safeDefault = box->defaultButton() == box->button(QMessageBox::Cancel);
-                box->reject();
+                capture(box, permanent ? "nonempty-permanent" : "nonempty-trash");
+                yesDefault = box->defaultButton() == box->button(QMessageBox::Yes);
+                poll.stop();
+                QTest::keyClick(box->windowHandle(), Qt::Key_Escape);
             }
         });
         poll.start(20);
-        QTest::keyClick(view, Qt::Key_Delete, Qt::ShiftModifier);
+        QTest::keyClick(view, Qt::Key_Delete, permanent ? Qt::ShiftModifier : Qt::NoModifier);
         QCOMPARE(prompts, 2);
-        QVERIFY(safeDefault);
+        QVERIFY(yesDefault);
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
     }
 

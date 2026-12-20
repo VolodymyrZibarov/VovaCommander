@@ -42,7 +42,7 @@ Copies, cross-volume moves and F5 extractions write directly to their final path
 
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
-Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Cancel is the default on that second prompt, including when you choose F2 Queue.
+Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
 
 ### File operation queue
 
@@ -95,6 +95,7 @@ Space on a folder toggles its selection. Selecting starts a fresh size scan and 
 | F4 | Open the selected file in the editor |
 | Shift+F4 | Create or edit a named file in the active folder |
 | F5 | Copy files or folders to an editable destination. A bare name makes a copy in the active folder. |
+| Shift+F5 | Copy the file under the cursor in the same folder. Edit the prefilled filename. |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
 | Shift+F6 | Edit the selected item's name in place. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |

@@ -38,7 +38,7 @@ Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and
 
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
-Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Cancel is the default on that second prompt, including when you choose F2 Queue.
+Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
 
 ### File operation queue
 
@@ -90,6 +90,7 @@ F7 and Shift+F4 preselect the full name of the file or folder under the cursor, 
 | F4 | Edit | Opens one selected file using the configured editor or automatic editor selection. |
 | Shift+F4 | Create or edit | Prompts for a name in the active folder. Opens an existing file without truncating it. |
 | F5 | Copy | Copies selected regular files and folders to an editable destination. Folder copies include nested, hidden, and empty entries. |
+| Shift+F5 | Duplicate | Opens the copy dialog with only the current filename selected, regardless of marks. A new name creates a sibling copy. |
 | F6 | Move | Moves selected files and folders recursively to the opposite pane after confirmation. |
 | Shift+F6 | Rename | Edits one item's name in place. The base name is selected with the caret before its displayed extension. Folder names and names without an extension are selected in full. Enter saves and Escape or leaving the editor cancels. Existing names are protected. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | New folder | Creates one folder in the active pane and places the cursor on it so Enter opens it. |
@@ -289,3 +290,5 @@ Version 0.4.2 (2026-12-19) passed all 34 Qt tests and CTest on Windows x64 with 
 Transfer marks and folder deletion (2026-12-20). Windows x64 MSVC Release with Qt 6.10.3 passed all 38 Qt tests and CTest with the release settings. The first hidden test launch timed out waiting for focus in unreadableDirectory. It passed in isolation and on the full visible rerun. Inspected QWidget captures in build/transfer-marks for foreground copy and move, F2 queued copy and cancellation of the second permanent deletion prompt. A conflict held each transfer open while the tests checked marks and listing contents. The portable app opened as Vova Commander v0.4.2 and exited normally with a system-only PATH. Switching an active progress dialog to the queue, the second trash prompt and Linux desktop behavior were not separately exercised.
 
 Windows network navigation (2026-12-20). MSVC x64 Qt 6.10.3 Release passed all 40 Qt tests, CTest and portable startup and shutdown with a system-only PATH. Loopback SMB tests navigated from a share root to its PC and Network and back, checked independent capacities on two shares, and created, renamed, copied, moved and removed temporary files under the local shared folder. Inspected build/network-navigation captures at 1100 × 640 and 880 × 540. Remote server browsing, disconnects and mapped drive capacity remain unverified.
+
+Shift+F5 and folder confirmation (2026-12-20). Windows MSVC x64 Qt 6.10.3 Release passed all 42 tests, CTest and portable startup and shutdown. Checked duplicate-file contents with an unrelated mark, Yes as default and Escape cancellation for trash and permanent deletion. Inspected build/duplicate-delete captures. The first run lost focus in creationNames and stalled in the queued copy test. Both passed in isolation. The queue test now clicks the visible F2 Queue button to avoid depending on shortcut focus.
