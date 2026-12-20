@@ -1,6 +1,7 @@
 #include "FileOperations_p.h"
 #include "FileConflicts.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 
@@ -35,7 +36,14 @@ QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts
     }
 
     std::error_code error;
-    std::filesystem::directory_iterator child(item.filesystemAbsoluteFilePath(), error);
+    std::filesystem::directory_iterator child;
+    if (!conflicts.runWithRetry(entry.path, canceled, [&] {
+            child = std::filesystem::directory_iterator(item.filesystemAbsoluteFilePath(), error);
+            return error ? QString::fromLocal8Bit(error.message()) : QString();
+        })) {
+        entry.incomplete = true;
+        return {};
+    }
     const std::filesystem::directory_iterator end;
     for (; !error && child != end && !canceled(); child.increment(error)) {
         RemovalEntry next;
@@ -96,17 +104,34 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         state.fileFinished = false;
         state.fileBusy = true;
     });
-    QFile file(entry.path);
-    bool removed;
-    if (permanently) {
-        bool removeDirectory = entry.directory;
+    const auto modified = item.lastModified();
+    const bool removed = conflicts.runWithRetry(entry.path, canceled, [&]() -> QString {
+        const QFileInfo current(entry.path);
+        if ((current.isSymLink() || current.isJunction()) != isLink
+            || (!isLink && (!current.exists() || current.isDir() != entry.directory))
+            || current.absoluteDir().canonicalPath() != parent
+            || (!entry.directory && !isLink && (current.size() != bytes || current.lastModified() != modified)))
+            return QStringLiteral("The item changed after the removal was planned.");
+        QFile file(entry.path);
+        if (permanently) {
+            bool removeDirectory = entry.directory;
 #ifdef Q_OS_WIN
-        removeDirectory |= item.isJunction() || (item.isSymbolicLink() && item.isDir());
+            removeDirectory |= current.isJunction() || (current.isSymbolicLink() && current.isDir());
 #endif
-        removed = removeDirectory ? QDir().rmdir(entry.path) : file.remove();
-    } else {
-        removed = file.moveToTrash();
-    }
+            if (removeDirectory)
+                return QDir().rmdir(entry.path) ? QString()
+                    : QStringLiteral("Cannot remove folder. Check permissions and remaining contents.");
+            if (file.remove())
+                return {};
+        } else if (file.moveToTrash()) {
+            return {};
+        }
+#ifdef Q_OS_WIN
+        if (isReadOnlyFile(entry.path))
+            return QStringLiteral("The file is read-only. %1").arg(file.errorString());
+#endif
+        return file.errorString();
+    });
     progress.update([&](Progress &state) {
         state.fileBusy = false;
         state.fileFinished = removed;
@@ -117,9 +142,6 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
             state.fileBytes = bytes;
         }
     });
-    if (!removed)
-        return permanently && entry.directory ? QStringLiteral("Cannot remove folder. Check permissions and remaining contents.")
-                                              : file.errorString();
     return {};
 }
 

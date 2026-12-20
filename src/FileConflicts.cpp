@@ -10,6 +10,12 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QMutex>
+#ifdef Q_OS_WIN
+#include <QMessageBox>
+#include <QScopeGuard>
+#include <qt_windows.h>
+#include <restartmanager.h>
+#endif
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QWaitCondition>
@@ -18,6 +24,69 @@
 #include <memory>
 
 namespace {
+
+#ifdef Q_OS_WIN
+QStringList fileUsers(const QString &path)
+{
+    DWORD session = 0;
+    WCHAR key[CCH_RM_SESSION_KEY + 1]{};
+    if (RmStartSession(&session, 0, key) != ERROR_SUCCESS)
+        return {};
+    const auto end = qScopeGuard([session] { RmEndSession(session); });
+    const auto native = QDir::toNativeSeparators(path).toStdWString();
+    LPCWSTR name = native.c_str();
+    if (RmRegisterResources(session, 1, &name, 0, nullptr, 0, nullptr) != ERROR_SUCCESS)
+        return {};
+
+    QList<RM_PROCESS_INFO> processes;
+    // The list can grow between the size query and the second call.
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        UINT needed = 0, count = UINT(processes.size());
+        DWORD reasons = 0;
+        const DWORD status = RmGetList(session, &needed, &count,
+                                       count ? processes.data() : nullptr, &reasons);
+        if (status == ERROR_MORE_DATA) {
+            processes.resize(needed);
+            continue;
+        }
+        if (status != ERROR_SUCCESS)
+            return {};
+        QStringList users;
+        for (UINT i = 0; i < count; ++i) {
+            const auto &process = processes.at(i);
+            const auto app = QString::fromWCharArray(process.strAppName);
+            users.append(QStringLiteral("%1 (PID %2)").arg(app.isEmpty() ? QStringLiteral("Process") : app)
+                             .arg(process.Process.dwProcessId));
+        }
+        return users;
+    }
+    return {};
+}
+
+void showFileUsers(QWidget *parent, const QStringList &paths)
+{
+    auto *box = new QMessageBox(QMessageBox::Information, QStringLiteral("Processes using the file"),
+                                QStringLiteral("Checking for processes..."), QMessageBox::Ok, parent);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextFormat(Qt::PlainText);
+    box->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    box->open();
+    startTask<QStringList>(box, {}, [paths](const auto &canceled) {
+        QStringList results;
+        for (const auto &path : paths) {
+            if (canceled())
+                break;
+            const auto users = fileUsers(path);
+            if (!users.isEmpty())
+                results.append(QDir::toNativeSeparators(path) + u'\n' + users.join(u'\n'));
+        }
+        return results;
+    }, [box](const QStringList &results) {
+        box->setText(results.isEmpty() ? QStringLiteral("Could not detect the owning process.")
+                                      : results.join(QStringLiteral("\n\n")));
+    });
+}
+#endif
 
 struct ConflictAnswer
 {
@@ -48,14 +117,20 @@ public:
         static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->count() - 1, label);
     }
 
-    QPushButton *addChoice(const QString &text, Qt::Key key, FileConflictAction action,
-                           int row, int column, bool all = false)
+    QPushButton *addButton(const QString &text, Qt::Key key, int row, int column)
     {
         const QString mnemonic = QKeySequence(key).toString();
         auto *button = new QPushButton(QStringLiteral("%1 (&%2)").arg(text, mnemonic), this);
         buttons_->addWidget(button, row, column);
         button->installEventFilter(this);
         shortcuts_.insert(key, button);
+        return button;
+    }
+
+    QPushButton *addChoice(const QString &text, Qt::Key key, FileConflictAction action,
+                           int row, int column, bool all = false)
+    {
+        auto *button = addButton(text, key, row, column);
         connect(button, &QPushButton::clicked, this, [this, action, all] {
             done(static_cast<int>(action) | (all ? allFlag : 0));
         });
@@ -200,24 +275,58 @@ FileConflicts::FileConflicts(QWidget *owner, const QString &failureTitle)
 
 void FileConflicts::fail(const QString &path, const QString &reason, const CancellationCheck &canceled)
 {
+    handleFailure(path, reason, canceled, false, {});
+}
+
+bool FileConflicts::runWithRetry(const QString &path, const CancellationCheck &canceled,
+                                 const std::function<QString()> &attempt, const QString &destination)
+{
+    while (!aborted_ && !canceled()) {
+        const QString error = attempt();
+        if (error.isEmpty())
+            return !canceled();
+        if (!handleFailure(path, error, canceled, true, destination))
+            break;
+    }
+    return false;
+}
+
+bool FileConflicts::handleFailure(const QString &path, const QString &reason, const CancellationCheck &canceled,
+                                  bool retryable, const QString &destination)
+{
     if (aborted_ || canceled())
-        return;
+        return false;
+    if (!skipErrors_) {
+        const auto action = ask(owner_, canceled, [=, title = failureTitle_](ConflictDialog *dialog) {
+            dialog->setWindowTitle(title);
+            dialog->addPath({}, path);
+            if (!destination.isEmpty())
+                dialog->addPath(QStringLiteral("Destination: "), destination);
+            dialog->addPath({}, reason);
+            const int row = retryable ? 1 : 0;
+            auto *skip = dialog->addChoice(QStringLiteral("Skip"), Qt::Key_S, FileConflictAction::Skip, row, 0);
+            dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_L, FileConflictAction::Skip, row, 1, true);
+            dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, row, 2);
+            if (!retryable)
+                return skip;
+#ifdef Q_OS_WIN
+            QStringList paths{path};
+            if (!destination.isEmpty())
+                paths.append(destination);
+            auto *show = dialog->addButton(QStringLiteral("Show process"), Qt::Key_P, 0, 1);
+            QObject::connect(show, &QPushButton::clicked, dialog, [dialog, paths] { showFileUsers(dialog, paths); });
+#endif
+            return dialog->addChoice(QStringLiteral("Retry"), Qt::Key_R, FileConflictAction::Retry, 0, 0);
+        }, &skipErrors_);
+        if (action == FileConflictAction::Retry)
+            return true;
+        aborted_ = action == FileConflictAction::Abort;
+    }
     QString label = reason.trimmed();
     if (label.endsWith(u'.'))
         label.chop(1);
     failures_.append(QStringLiteral("%1: %2").arg(label, QDir::toNativeSeparators(path)));
-    if (skipErrors_)
-        return;
-    const auto action = ask(owner_, canceled, [title = failureTitle_, path, reason](ConflictDialog *dialog) {
-        dialog->setWindowTitle(title);
-        dialog->addPath({}, path);
-        dialog->addPath({}, reason);
-        auto *skip = dialog->addChoice(QStringLiteral("Skip"), Qt::Key_S, FileConflictAction::Skip, 0, 0);
-        dialog->addChoice(QStringLiteral("Skip all"), Qt::Key_L, FileConflictAction::Skip, 0, 1, true);
-        dialog->addChoice(QStringLiteral("Abort"), Qt::Key_A, FileConflictAction::Abort, 0, 2);
-        return skip;
-    }, &skipErrors_);
-    aborted_ = action == FileConflictAction::Abort;
+    return false;
 }
 
 bool FileConflicts::moveReadOnly(const QString &path, bool destination, const CancellationCheck &canceled)

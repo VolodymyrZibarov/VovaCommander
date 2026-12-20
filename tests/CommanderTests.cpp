@@ -425,7 +425,9 @@ private slots:
             view->setCurrentIndex(index);
             const QString expected = row <= 0 ? QString() : index.data(QFileSystemModel::FileNameRole).toString();
             for (auto key : {Qt::Key_F7, Qt::Key_F4}) {
-                QTRY_VERIFY(window.isActiveWindow());
+                window.activateWindow();
+                view->setFocus();
+                QTRY_VERIFY(window.isActiveWindow() && view->hasFocus());
                 bool checked = false;
                 QTimer timer;
                 connect(&timer, &QTimer::timeout, &window, [&] {
@@ -448,8 +450,8 @@ private slots:
                 });
                 // The runner's key-event delay can process timers before the shortcut opens the dialog.
                 timer.start(15);
-                QTest::keyClick(view, key, key == Qt::Key_F4 ? Qt::ShiftModifier : Qt::NoModifier);
-                QVERIFY(checked);
+                QTest::keyClick(window.windowHandle(), key, key == Qt::Key_F4 ? Qt::ShiftModifier : Qt::NoModifier);
+                QTRY_VERIFY(checked);
             }
         }
     }
@@ -2354,6 +2356,160 @@ exit 1
         QCOMPARE(fileAttributeText(folder + "/inside.txt"), childFlags);
     }
 
+    void retryLocked_data()
+    {
+        QTest::addColumn<QString>("operation");
+        for (const auto *name : {"copy", "move", "delete", "readonly", "cleanup", "missing-copy", "overwrite"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void retryLocked()
+    {
+        QFETCH(QString, operation);
+        QTemporaryDir source;
+        QVERIFY(source.isValid());
+        const bool missingCopy = operation == "missing-copy";
+        const bool cleanup = operation == "cleanup" || missingCopy;
+        QTemporaryDir dest((cleanup ? QDir::currentPath() : source.path()) + "/retry-XXXXXX");
+        QVERIFY(dest.isValid());
+        if (cleanup && source.path().left(2).compare(dest.path().left(2), Qt::CaseInsensitive) == 0)
+            QSKIP("Run the build and Windows temp directory on different drives.");
+        const auto path = source.filePath("locked.txt");
+        const auto output = dest.filePath("locked.txt");
+        const bool readOnly = operation == "readonly";
+        const bool overwrite = operation == "overwrite";
+        const bool remove = operation == "delete" || readOnly;
+        const bool copy = operation == "copy" || overwrite;
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("incoming");
+        file.close();
+        if (overwrite)
+            QVERIFY(QFile(output).open(QIODevice::WriteOnly));
+        const auto name = (overwrite ? output : path).toStdWString();
+        HANDLE lock = INVALID_HANDLE_VALUE;
+        const auto unlock = [&] {
+            if (lock != INVALID_HANDLE_VALUE) {
+                CloseHandle(lock);
+                lock = INVALID_HANDLE_VALUE;
+            }
+            if (readOnly)
+                SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_NORMAL);
+        };
+        const auto release = qScopeGuard([&] {
+            unlock();
+            if (cleanup) {
+                SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_NORMAL);
+                SetFileAttributesW(output.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+            }
+        });
+        if (readOnly || cleanup) {
+            QVERIFY(SetFileAttributesW(name.c_str(), FILE_ATTRIBUTE_READONLY));
+        } else {
+            lock = CreateFileW(name.c_str(), GENERIC_READ, 0,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+            QVERIFY(lock != INVALID_HANDLE_VALUE);
+        }
+        QWidget owner;
+        QTimer timer;
+        QStringList answers;
+        if (overwrite)
+            answers << "Overwrite";
+        answerOperation(timer, answers);
+        QString result;
+        int retries = 0;
+        bool readOnlyReason = false;
+        bool checkedCleanup = false;
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            if (auto *box = qobject_cast<QMessageBox *>(dialog)) {
+                if (box->text().startsWith("Checking"))
+                    return;
+                result = box->text();
+                capture(box, readOnly ? "no-process" : "file-process");
+                box->accept();
+                return;
+            }
+            if (cleanup && dialog->windowTitle() == "Move read-only file") {
+                // Wait for the initial rename to report a different volume before blocking deletion.
+                lock = CreateFileW(name.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   nullptr, OPEN_EXISTING, 0, nullptr);
+                answers << "Move";
+                return;
+            }
+            if (!dialog->windowTitle().endsWith("failed"))
+                return;
+            if (missingCopy && retries) {
+                dialog->reject();
+                return;
+            }
+            for (auto *label : dialog->findChildren<QLabel *>())
+                readOnlyReason |= label->text().contains("read-only");
+            const bool inspect = (readOnly || operation == "copy" || overwrite) && result.isEmpty();
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (!button->text().startsWith(inspect ? "Show process (" : "Retry ("))
+                    continue;
+                if (inspect) {
+                    capture(dialog, "retry");
+                    dialog->resize(430, 210);
+                    capture(dialog, "retry-small");
+                } else {
+                    if (++retries > 2) {
+                        dialog->reject();
+                        return;
+                    }
+                    if (cleanup)
+                        checkedCleanup = QFileInfo::exists(output);
+                    if (missingCopy) {
+                        SetFileAttributesW(output.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+                        QFile::remove(output);
+                    }
+                    if (operation != "move" || retries == 2)
+                        unlock();
+                }
+                button->click();
+                return;
+            }
+            dialog->reject();
+        });
+        QStringList failures;
+        bool done = false;
+        if (remove)
+            startFileRemoval(&owner, {QFileInfo(path)}, true, [&](const auto &errors) { failures = errors; },
+                             [&] { done = true; });
+        else
+            startFileTransfer(&owner, {QFileInfo(path)}, source.path(), dest.path(), {},
+                              copy ? TransferMode::Copy : TransferMode::Move,
+                              [&](const auto &r) { failures = r.failures; }, [&] { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+        if (missingCopy) {
+            QVERIFY(checkedCleanup);
+            QCOMPARE(failures.size(), 1);
+            QVERIFY(failures.first().contains("destination changed"));
+            QVERIFY(QFileInfo::exists(path));
+            QVERIFY(!QFileInfo::exists(output));
+            return;
+        }
+        QVERIFY2(failures.isEmpty(), qPrintable(failures.join('\n')));
+        QCOMPARE(retries, operation == "move" ? 2 : 1);
+        QCOMPARE(QFileInfo::exists(path), copy);
+        if (readOnly) {
+            QVERIFY(readOnlyReason);
+            QCOMPARE(result, "Could not detect the owning process.");
+        } else if (copy) {
+            QVERIFY2(result.contains(QString("PID %1").arg(QCoreApplication::applicationPid())), qPrintable(result));
+        }
+        if (cleanup)
+            QVERIFY(checkedCleanup);
+        if (!remove) {
+            QFile check(output);
+            QVERIFY(check.open(QIODevice::ReadOnly));
+            QCOMPARE(check.readAll(), "incoming");
+        }
+    }
+
     void readOnlyMoveLocked()
     {
         QTemporaryDir temp;
@@ -2553,6 +2709,29 @@ exit 1
             capture(dialog, "failure-summary");
             dialog->resize(520, 240);
             capture(dialog, "failure-summary-small");
+            QVERIFY(preview->isReadOnly());
+            preview->setFocus();
+            QTest::keyClick(preview, Qt::Key_Right);
+            QCOMPARE(preview->textCursor().position(), 1);
+            QTest::keyClick(preview, Qt::Key_Down);
+            QCOMPARE(preview->textCursor().blockNumber(), 1);
+            QTest::keyClick(preview, Qt::Key_Home);
+            QCOMPARE(preview->textCursor().positionInBlock(), 0);
+            QTest::keyClick(preview, Qt::Key_End, Qt::ShiftModifier);
+            QCOMPARE(preview->textCursor().selectedText(), failures.at(1));
+            QTest::keyClick(preview, Qt::Key_Left, Qt::ShiftModifier);
+            QCOMPARE(preview->textCursor().selectedText(), failures.at(1).chopped(1));
+            QTest::keyClick(preview, Qt::Key_Home, Qt::ShiftModifier);
+            QVERIFY(!preview->textCursor().hasSelection());
+            const auto anchor = preview->textCursor().anchor();
+            QTest::keyClick(preview, Qt::Key_PageDown, Qt::ShiftModifier);
+            QVERIFY(preview->textCursor().blockNumber() > 1);
+            QCOMPARE(preview->textCursor().anchor(), anchor);
+            const int bottom = preview->textCursor().position();
+            QTest::keyClick(preview, Qt::Key_PageUp, Qt::ShiftModifier);
+            QVERIFY(preview->textCursor().position() < bottom);
+            QCOMPARE(preview->textCursor().anchor(), anchor);
+            QCOMPARE(preview->toPlainText(), failures.join('\n'));
             for (auto *button : dialog->findChildren<QPushButton *>())
                 QVERIFY(button->text() != "Show all");
             checked = true;

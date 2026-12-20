@@ -56,7 +56,11 @@ Ctrl+C followed by Ctrl+V in the same folder creates a numbered copy, such as `r
 
 On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
 
-After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices.
+When a copy, move or deletion is blocked, **Retry** (R) repeats the failed step after you fix the problem. For a move that already copied the file, Retry attempts source removal again. If the copy is missing or its size or modification time has changed, the source stays in place.
+
+On Windows, **Show process** (P) opens a separate dialog listing applications and process IDs that Windows Restart Manager finds using the file. For transfers it checks both paths when applicable. Close the result to return to the original prompt. If Windows cannot identify a process, the dialog says so. Access can also be denied because of file permissions or a read-only flag.
+
+After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices. The read-only report accepts a text cursor. Use the arrow keys, Home, End, Page Up or Page Down to navigate. Hold Shift with those keys to select text and press Ctrl+C to copy it.
 
 During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 

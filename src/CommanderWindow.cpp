@@ -130,12 +130,15 @@ void showReport(QWidget *parent, const QString &title, const QString &heading, c
     layout->addWidget(new QLabel(heading));
     auto *preview = new QPlainTextEdit;
     preview->setReadOnly(true);
+    preview->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    preview->setFocusPolicy(Qt::StrongFocus);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
     preview->setPlainText(items.join(u'\n'));
     layout->addWidget(preview);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok);
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    preview->setFocus();
     dialog.resize(760, 110 + qMin(14, int(items.size())) * preview->fontMetrics().lineSpacing());
     dialog.exec();
 }
