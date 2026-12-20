@@ -71,7 +71,9 @@ set(commander_sources
     src/ZipReader.h
 )
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(WIN32)
+    list(APPEND commander_sources src/FileAttributes.cpp src/FileAttributes.h)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND commander_sources src/LinuxVolumes.cpp src/LinuxVolumes.h)
 endif()
 

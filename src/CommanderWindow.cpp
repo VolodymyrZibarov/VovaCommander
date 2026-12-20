@@ -4,6 +4,7 @@
 
 #include "CommandLine.h"
 #include "FilePanel.h"
+#include "FileAttributes.h"
 #include "FileCompare.h"
 #include "FileNames.h"
 #include "MultiRename.h"
@@ -307,6 +308,18 @@ CommanderWindow::CommanderWindow()
     compareAction_ = commandMenu->addAction(QStringLiteral("Compare files..."), this, [this] {
         compareFiles(this, activePanel_->markedItems());
     });
+#ifdef Q_OS_WIN
+    attributesAction_ = file->addAction(QStringLiteral("Change attributes..."), this, [this] {
+        auto *panel = activePanel_;
+        const auto directory = panel->directory();
+        changeFileAttributes(this, panel->selectedItems(), [this, directory] {
+            for (auto *pane : {leftPanel_, rightPanel_})
+                if (pane->fileSystemView() && pane->directory().compare(directory, Qt::CaseInsensitive) == 0)
+                    pane->refresh();
+        });
+    });
+    file->addSeparator();
+#endif
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
     options->addAction(QStringLiteral("Settings"), this, [this] { FilePrograms::configure(this); });
@@ -554,6 +567,8 @@ void CommanderWindow::updateActions()
     const qsizetype count = items.size();
     const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
     const bool writable = activePanel_->fileSystemView();
+    if (attributesAction_)
+        attributesAction_->setEnabled(writable && count > 0);
     multiRenameAction_->setEnabled(writable && count > 0);
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);

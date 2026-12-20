@@ -26,6 +26,7 @@ struct RenameAttempt
 };
 
 #ifdef Q_OS_WIN
+QString windowsLongPath(const QString &path);
 bool isReadOnlyFile(const QString &path);
 // Restore on failure or at movedTo after a successful source rename.
 QString withReadOnlyCleared(const QString &path, const std::function<bool()> &retry, const QString &movedTo = {});

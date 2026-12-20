@@ -60,6 +60,7 @@ private:
     bool quickViewEnabled_ = false;
     QHash<QString, QString> lastDrivePaths_;
     CommandLine *commandLine_;
+    QAction *attributesAction_ = nullptr;
     QAction *multiRenameAction_;
     QAction *compareAction_;
     QAction *newFolderAction_;

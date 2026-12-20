@@ -7,6 +7,7 @@
 #include "DriveBar.h"
 #include "FilePrograms.h"
 #include "FileNames.h"
+#include "FileAttributes.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
 #include "UserSettings.h"
@@ -40,6 +41,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QProcess>
 #include <QPromise>
 #include <QProgressDialog>
@@ -66,6 +68,7 @@ struct DirectorySnapshot
     bool network = false;
     QString error;
     QStringList networkNames;
+    QStringList attributes;
 };
 
 namespace {
@@ -74,6 +77,8 @@ constexpr int VirtualFolderRole = Qt::UserRole + 51;
 constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr int ReadFailureRole = Qt::UserRole + 53;
+constexpr int AttributesRole = Qt::UserRole + 57;
+constexpr int attrColumn = static_cast<int>(FilePanel::SortColumn::Attributes);
 constexpr int NetworkTargetRole = Qt::UserRole + 56;
 constexpr int ExecutableRole = Qt::UserRole + 54;
 #ifdef Q_OS_LINUX
@@ -81,6 +86,21 @@ constexpr int SymbolicLinkRole = Qt::UserRole + 55;
 #endif
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
+
+#ifdef Q_OS_WIN
+class LocalFileModel final : public QFileSystemModel
+{
+public:
+    using QFileSystemModel::QFileSystemModel;
+
+    int columnCount(const QModelIndex &parent = {}) const override
+    {
+        return QFileSystemModel::columnCount(parent) ? attrColumn + 1 : 0;
+    }
+};
+#else
+using LocalFileModel = QFileSystemModel;
+#endif
 
 class PathLabel final : public QLabel
 {
@@ -135,7 +155,9 @@ public:
         QList<int> widths;
         int otherWidth = 0;
         for (int column = 0; column < header()->count(); ++column) {
-            int preferred = qMax(header()->sectionSizeHint(column), sizeHintForColumn(column));
+            const int contentWidth = column == attrColumn
+                ? fontMetrics().horizontalAdvance(QStringLiteral("rahs")) + 12 : sizeHintForColumn(column);
+            int preferred = qMax(header()->sectionSizeHint(column), contentWidth);
             if (column == static_cast<int>(FilePanel::SortColumn::Modified))
                 preferred = qMax(preferred, fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12);
             widths.append(qMax(header()->minimumSectionSize(), preferred));
@@ -486,6 +508,9 @@ DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &ca
         QFileInfo info(child->path());
         info.stat();
         listing.items.append(info);
+#ifdef Q_OS_WIN
+        listing.attributes.append(fileAttributeText(info.absoluteFilePath()));
+#endif
     }
     if (error) {
         if (!folder.isDir())
@@ -535,6 +560,8 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override
     {
         if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
+            if (section == attrColumn)
+                return QStringLiteral("Attr");
             if (section == static_cast<int>(FilePanel::SortColumn::Ext))
                 return QStringLiteral("Ext");
             if (section == static_cast<int>(FilePanel::SortColumn::Size))
@@ -545,6 +572,8 @@ public:
 
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
+        if (index.isValid() && index.column() == attrColumn && role == Qt::DisplayRole)
+            return attributes(mapToSource(index));
         if (index.isValid() && role == Qt::TextAlignmentRole) {
             if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
                 return int(Qt::AlignLeft | Qt::AlignVCenter);
@@ -648,6 +677,25 @@ public:
     }
 
 private:
+    QString attributes(const QModelIndex &index) const
+    {
+#ifdef Q_OS_WIN
+        const auto name = index.siblingAtColumn(0);
+        if (name.data(QFileSystemModel::FileNameRole).toString() == u".."
+            || name.data(VirtualFolderRole).isValid() || name.data(ReadFailureRole).isValid())
+            return {};
+        const auto stored = name.data(AttributesRole);
+        if (stored.isValid())
+            return stored.toString();
+        const auto path = name.data(QFileSystemModel::FilePathRole).toString();
+        if (!path.isEmpty())
+            return fileAttributeText(path);
+#else
+        Q_UNUSED(index);
+#endif
+        return {};
+    }
+
     QFileInfo sourceFileInfo(const QModelIndex &index) const
     {
         const QModelIndex name = index.siblingAtColumn(0);
@@ -738,6 +786,12 @@ protected:
             if (!virtualRows && leftInfo.lastModified() != rightInfo.lastModified())
                 return leftInfo.lastModified() < rightInfo.lastModified();
             break;
+        case FilePanel::SortColumn::Attributes: {
+            const int order = attributes(leftNameIndex).compare(attributes(rightNameIndex));
+            if (order)
+                return order < 0;
+            break;
+        }
         case FilePanel::SortColumn::Name:
             break;
         }
@@ -851,6 +905,9 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     });
 
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"), QStringLiteral("Size"), QStringLiteral("Date Modified")});
+#ifdef Q_OS_WIN
+    networkModel_->setColumnCount(attrColumn + 1);
+#endif
     filteredModel_->setFolder(networkModel_, {}, false);
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view_->setModel(filteredModel_);
@@ -1446,11 +1503,13 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
     networkModel_->removeRows(0, networkModel_->rowCount());
     const QIcon folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
     const QIcon fileIcon = style()->standardIcon(QStyle::SP_FileIcon);
-    const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item, const QString &size) {
+    const auto add = [this](const QIcon &icon, const QString &name, const QFileInfo &item, const QString &size,
+                            const QString &attributes = {}) {
         auto *entry = new QStandardItem(icon, name);
         entry->setData(name, QFileSystemModel::FileNameRole);
         entry->setData(item.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(item), FileInfoRole);
+        entry->setData(attributes, AttributesRole);
         networkModel_->appendRow({entry, new QStandardItem, new QStandardItem(size), new QStandardItem});
     };
     if (hasParent(listing.path))
@@ -1472,9 +1531,11 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
         entry->setData(computers ? listing.path + name : listing.path + u'/' + name, NetworkTargetRole);
         networkModel_->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
     }
-    for (const QFileInfo &item : listing.items) {
+    for (qsizetype i = 0; i < listing.items.size(); ++i) {
+        const auto &item = listing.items.at(i);
         const bool dir = item.isDir();
-        add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()));
+        add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()),
+            listing.attributes.value(i));
     }
     applyDirectory(listing.path, cursorName, historyDestination, networkModel_, {});
     if (!listing.error.isEmpty() && userSettings().value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool()) {
@@ -1493,7 +1554,7 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
 void FilePanel::loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
                                    quint64 request)
 {
-    auto *model = new QFileSystemModel(this);
+    auto *model = new LocalFileModel(this);
     model->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
     connect(model, &QFileSystemModel::directoryLoaded, this,
             [this, model, directory, cursorName, historyDestination, request](const QString &path) {
@@ -1637,8 +1698,8 @@ void FilePanel::freezeListing()
     if (!localModel_ || loadingDirectory_ || temporaryView() || frozenModel_)
         return;
     frozenModel_ = new QStandardItemModel(this);
-    frozenModel_->setColumnCount(4);
-    for (int column = 0; column < 4; ++column)
+    frozenModel_->setColumnCount(localModel_->columnCount());
+    for (int column = 0; column < frozenModel_->columnCount(); ++column)
         frozenModel_->setHeaderData(column, Qt::Horizontal, localModel_->headerData(column, Qt::Horizontal));
     const auto root = localModel_->index(directory_);
     for (int row = 0; row < localModel_->rowCount(root); ++row) {
@@ -1648,6 +1709,9 @@ void FilePanel::freezeListing()
         entry->setData(localModel_->fileName(index), QFileSystemModel::FileNameRole);
         entry->setData(localModel_->filePath(index), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(info), FileInfoRole);
+#ifdef Q_OS_WIN
+        entry->setData(fileAttributeText(info.absoluteFilePath()), AttributesRole);
+#endif
         frozenModel_->appendRow(entry);
     }
     switchListing(frozenModel_, {});
@@ -1839,14 +1903,38 @@ void FilePanel::showResults(const QList<QFileInfo> &files)
     auto *model = new QStandardItemModel(this);
     model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"),
                                       QStringLiteral("Size"), QStringLiteral("Date Modified")});
+#ifdef Q_OS_WIN
+    model->setColumnCount(attrColumn + 1);
+#endif
     const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
     for (const auto &file : files) {
         auto *entry = new QStandardItem(icon, file.fileName());
         entry->setData(file.fileName(), QFileSystemModel::FileNameRole);
         entry->setData(file.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(file), FileInfoRole);
+#ifdef Q_OS_WIN
+        entry->setData(QStringLiteral(""), AttributesRole);
+#endif
         model->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
     }
+#ifdef Q_OS_WIN
+    // Search results may span slow shares. Keep attribute reads off the UI thread.
+    auto *reader = startTask<QStringList>(this, {}, [files](const auto &canceled) {
+        QStringList result;
+        for (const auto &file : files) {
+            if (canceled())
+                break;
+            result.append(fileAttributeText(file.absoluteFilePath()));
+        }
+        return result;
+    }, [target = QPointer<QStandardItemModel>(model)](const QStringList &values) {
+        if (!target)
+            return;
+        for (int row = 0; row < values.size(); ++row)
+            target->item(row)->setData(values.at(row), AttributesRole);
+    });
+    connect(model, &QObject::destroyed, reader, &QFutureWatcherBase::cancel);
+#endif
     resultPath_->show();
     showTemporary(model, QStringLiteral("Search results (%1) - %2").arg(files.size())
                              .arg(QDir::toNativeSeparators(directory_)), {});

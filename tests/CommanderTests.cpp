@@ -16,6 +16,7 @@
 #include "FileTransfer.h"
 #include "FileOperations_p.h"
 #include "FileConflicts.h"
+#include "FileAttributes.h"
 #include "OperationQueue.h"
 #include "MultiRename.h"
 #include "UserSettings.h"
@@ -2213,6 +2214,105 @@ exit 1
     }
 
 #ifdef Q_OS_WIN
+    void windowsAttributes()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString a = temp.filePath("notes.txt");
+        const QString b = temp.filePath("normal.txt");
+        const QString folder = temp.filePath("Documents");
+        QVERIFY(QDir().mkdir(folder));
+        for (const auto &path : {a, b, folder + "/inside.txt"})
+            QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+        const auto cleanup = qScopeGuard([&] {
+            for (const auto &path : {a, b, folder})
+                SetFileAttributesW(path.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
+        });
+        QVERIFY(SetFileAttributesW(a.toStdWString().c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE));
+        QVERIFY(SetFileAttributesW(b.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL));
+        QVERIFY(SetFileAttributesW(folder.toStdWString().c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
+        const auto childFlags = fileAttributeText(folder + "/inside.txt");
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        auto *model = view->model();
+        const auto value = [&](const QString &name) {
+            for (int i = 0; i < model->rowCount(view->rootIndex()); ++i) {
+                const auto index = model->index(i, 0, view->rootIndex());
+                if (index.data(QFileSystemModel::FileNameRole).toString() == name)
+                    return index.siblingAtColumn(4).data().toString();
+            }
+            return QStringLiteral("missing");
+        };
+        QCOMPARE(model->columnCount(view->rootIndex()), 5);
+        QCOMPARE(model->headerData(4, Qt::Horizontal).toString(), "Attr");
+        QCOMPARE(value(".."), "");
+        QCOMPARE(value("notes.txt"), "ra--");
+        QCOMPARE(value("normal.txt"), "----");
+        QCOMPARE(value("Documents"), "--hs");
+        capture(&window, "attributes");
+        window.resize(880, 540);
+        capture(&window, "attributes-small");
+        QAction *change = nullptr;
+        for (auto *action : window.findChildren<QAction *>())
+            if (action->text() == "Change attributes...")
+                change = action;
+        QVERIFY(change);
+        QVERIFY(!change->isEnabled());
+        view->selectAll();
+        QTRY_COMPARE(panel->markedItems().size(), 3);
+        QTRY_VERIFY(change->isEnabled());
+        QTimer poll;
+        bool handled = false;
+        bool mixed = false;
+        bool cancel = true;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Change attributes")
+                return;
+            const auto boxes = dialog->findChildren<QCheckBox *>();
+            handled = true;
+            if (boxes.size() != 4) {
+                dialog->reject();
+                return;
+            }
+            mixed = std::all_of(boxes.begin(), boxes.end(), [](auto *box) {
+                return box->checkState() == Qt::PartiallyChecked;
+            });
+            capture(dialog, "change-attributes");
+            boxes.at(2)->setChecked(true);
+            boxes.at(3)->setChecked(false);
+            if (cancel)
+                dialog->reject();
+            else
+                dialog->accept();
+        });
+        poll.start(15);
+        change->trigger();
+        QTRY_VERIFY(handled);
+        QVERIFY(mixed);
+        QCOMPARE(fileAttributeText(a), "ra--");
+        QCOMPARE(fileAttributeText(b), "----");
+        QCOMPARE(fileAttributeText(folder), "--hs");
+        handled = cancel = false;
+        change->trigger();
+        QTRY_VERIFY(handled);
+        QTRY_COMPARE(value("Documents"), "--h-");
+        QTRY_COMPARE(value("normal.txt"), "--h-");
+        QTRY_COMPARE(value("notes.txt"), "rah-");
+        QTRY_COMPARE(panel->markedItems().size(), 3);
+        QCOMPARE(fileAttributeText(folder + "/inside.txt"), childFlags);
+    }
+
     void readOnlyMoveLocked()
     {
         QTemporaryDir temp;

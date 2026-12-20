@@ -20,8 +20,6 @@
 #include <system_error>
 
 #ifdef Q_OS_WIN
-namespace {
-
 QString windowsLongPath(const QString &path)
 {
     const QString native = QDir::toNativeSeparators(path);
@@ -30,8 +28,6 @@ QString windowsLongPath(const QString &path)
     if (native.startsWith(QStringLiteral("\\\\")))
         return QStringLiteral("\\\\?\\UNC\\") + native.mid(2);
     return QStringLiteral("\\\\?\\") + native;
-}
-
 }
 #endif
 
