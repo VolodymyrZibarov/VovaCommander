@@ -38,6 +38,12 @@ If a copy, move or deletion fails, **Skip** continues with the next item, **Skip
 
 Copies, cross-volume moves and F5 extractions write directly to their final paths. **Overwrite removes the old destination file before writing.** Cancellation or failure removes the unfinished file and keeps completed files and folders. It cannot restore the overwritten file.
 
+### Transfer selection and deletion
+
+During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
+
+Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Cancel is the default on that second prompt, including when you choose F2 Queue.
+
 ### File operation queue
 
 Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.

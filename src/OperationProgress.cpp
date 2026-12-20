@@ -61,6 +61,7 @@ public:
         connect(queue, &QPushButton::clicked, this, [this] {
             state_->background = true;
             hide();
+            releasePanels();
         });
         connect(pause, &QPushButton::clicked, this, [this, pause] {
             state_->paused = !state_->paused;
@@ -77,8 +78,19 @@ public:
         timer->start(100);
     }
 
+    void releasePanels()
+    {
+        if (state_->releasePanels)
+            std::exchange(state_->releasePanels, {})();
+    }
+
     void refresh()
     {
+        if (state_->itemsCompleted) {
+            const auto completed = progress_->takeCompleted();
+            if (!completed.isEmpty())
+                state_->itemsCompleted(completed);
+        }
         const Progress progress = progress_->snapshot();
         if (!cancel_->isEnabled())
             return;
@@ -177,7 +189,9 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
         });
     }, std::move(report), {}, [owner, dialog] {
         const bool wasActive = dialog->isActiveWindow();
+        dialog->refresh();
         dialog->done(QDialog::Accepted);
+        dialog->releasePanels();
         if (wasActive)
             owner->activateWindow();
         dialog->deleteLater();

@@ -722,6 +722,124 @@ exit 1
 #endif
     }
 
+    void transferMarks_data()
+    {
+        QTest::addColumn<bool>("move");
+        QTest::addColumn<bool>("queued");
+        QTest::newRow("copy") << false << false;
+        QTest::newRow("move") << true << false;
+        QTest::newRow("queued copy") << false << true;
+    }
+
+    void transferMarks()
+    {
+        QFETCH(bool, move);
+        QFETCH(bool, queued);
+        QTemporaryDir temp;
+        QDir root(temp.path());
+        QVERIFY(temp.isValid());
+        QVERIFY(root.mkdir("in"));
+        QVERIFY(root.mkdir("out"));
+        for (const auto name : {"in/first.txt", "in/second.txt", "out/second.txt"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", root.filePath("in"));
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *source = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(source);
+        auto panels = window.findChildren<FilePanel *>();
+        panels.removeOne(source);
+        QCOMPARE(panels.size(), 1);
+        auto *dest = panels.first()->findChild<QTreeView *>();
+        QVERIFY(dest);
+        QTRY_COMPARE(source->directory(), root.filePath("in"));
+        QTRY_COMPARE(panels.first()->directory(), root.filePath("out"));
+        view->selectAll();
+        QCOMPARE(source->markedItems().size(), 2);
+        const auto rows = [](QTreeView *tree) { return tree->model()->rowCount(tree->rootIndex()); };
+        const int before = rows(dest);
+        const auto items = source->markedItems();
+        const QString pending = queued ? items.last().fileName() : QStringLiteral("second.txt");
+        if (queued) {
+            if (items.first().fileName() == "second.txt")
+                QVERIFY(root.rename("out/second.txt", "out/first.txt"));
+            QTimer poll;
+            connect(&poll, &QTimer::timeout, &poll, [&] {
+                if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+                    poll.stop();
+                    QTest::keyClick(dialog->windowHandle(), Qt::Key_F2);
+                }
+            });
+            poll.start(20);
+            QTest::keyClick(view, Qt::Key_F5);
+        } else {
+            source->filesDropped({QFileInfo(root.filePath("in/first.txt")), QFileInfo(root.filePath("in/second.txt"))},
+                                 root.filePath("out"), move);
+        }
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        QTRY_COMPARE(source->markedItems().size(), 1);
+        QCOMPARE(source->markedItems().first().fileName(), pending);
+        QVERIFY(root.exists("out/first.txt"));
+        QCOMPARE(root.exists("in/first.txt"), !move);
+        QTRY_COMPARE(rows(dest), before + (queued ? 1 : 0));
+        QCOMPARE(rows(view), before + 1);
+        capture(&window, queued ? "queued-marks" : move ? "move-marks" : "copy-marks");
+        QTimer timer;
+        QStringList answers{"Skip"};
+        answerOperation(timer, answers);
+        QTRY_VERIFY(answers.isEmpty());
+        QTRY_COMPARE(rows(dest), before + 1);
+        QTRY_COMPARE(rows(view), before + (move ? 0 : 1));
+        QCOMPARE(source->markedItems().size(), 1);
+        QCOMPARE(source->markedItems().first().fileName(), pending);
+    }
+
+    void nonemptyFolderConfirmation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkpath("folder/child"));
+        userSettings().setValue("panes/left", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        panel->focusCreatedFolder(temp.path(), "folder");
+        QTRY_COMPARE(panel->currentItem().fileName(), "folder");
+        QTimer poll;
+        int prompts = 0;
+        bool safeDefault = false;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            if (++prompts == 1) {
+                box->button(QMessageBox::Yes)->click();
+            } else {
+                capture(box, "nonempty-folder");
+                safeDefault = box->defaultButton() == box->button(QMessageBox::Cancel);
+                box->reject();
+            }
+        });
+        poll.start(20);
+        QTest::keyClick(view, Qt::Key_Delete, Qt::ShiftModifier);
+        QCOMPARE(prompts, 2);
+        QVERIFY(safeDefault);
+        QVERIFY(QDir(temp.filePath("folder/child")).exists());
+    }
+
     void deleteShortcut()
     {
         QTemporaryDir temp;

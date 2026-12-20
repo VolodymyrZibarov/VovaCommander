@@ -52,6 +52,9 @@ public:
     QString directoryAtCursor() const;
     void refreshNetworkDirectory();
     void refresh();
+    void freezeListing();
+    void resumeListing();
+    void unmarkTransferred(const QSet<QString> &paths);
     void showResults(const QList<QFileInfo> &files);
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
@@ -95,7 +98,8 @@ private:
     void selectSearchMatch(int direction = 0);
     void closeSearch();
     void restoreCursor(const QString &name);
-    void restoreMarks();
+    void restoreMarks(const QSet<QString> &names);
+    void switchListing(QAbstractItemModel *source, const QModelIndex &root);
     void cancelDirectoryLoad();
     void finishDirectoryLoad();
     void loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
@@ -128,6 +132,7 @@ private:
     QString revealPath_;
     QFileSystemModel *localModel_ = nullptr;
     QStandardItemModel *networkModel_;
+    QStandardItemModel *frozenModel_ = nullptr;
     PanelFileModel *filteredModel_;
     QPointer<QFutureWatcher<DirectorySnapshot>> directoryListing_;
     QPointer<QProgressDialog> directoryProgress_;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QQueue>
+#include <QSet>
 #include <QWidget>
 #include <atomic>
 #include <functional>
@@ -16,6 +17,8 @@ struct OperationState
     bool background = false;
     QString progress;
     std::function<void()> cancel;
+    std::function<void(const QSet<QString> &)> itemsCompleted;
+    std::function<void()> releasePanels;
 };
 
 class OperationQueue final : public QWidget

@@ -34,6 +34,12 @@ Comparison is read-only. LF and CRLF are equivalent, but a missing final newline
 
 Choose **Commands > Multi-rename** or Ctrl+M for the selection. Preview name and extension patterns using [N] for the name, [N1-3] for a character range, [E] for the extension and [C] for a padded counter with adjustable start and step. Literal find and replace and case conversion apply to the resulting names. Duplicate and occupied names are protected. Swaps use temporary names and a failed or canceled batch attempts to restore the originals.
 
+### Transfer selection and deletion
+
+During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
+
+Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Cancel is the default on that second prompt, including when you choose F2 Queue.
+
 ### File operation queue
 
 Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.
@@ -275,3 +281,5 @@ Windows test stability (2026-12-19). The v0.4.1 release crashed in deleteShortcu
 Direct transfers (2026-12-19). Windows x64 MSVC Release with Qt 6.10.3 passed 34 Qt tests and CTest with the release settings. The portable app opened as Vova Commander v0.4.1 and closed normally with a system-only PATH. Tests covered ZIP navigation and blocked actions, queued F5, cancellation after overwrite, corrupt ZIP cleanup, exclusive file creation, direct copy cancellation, merges and a whole-folder rename. Inspected the archive pane at both sizes and the notice under build/transfer-captures. A physical cross-volume move and Linux desktop checks remain pending.
 
 Version 0.4.2 (2026-12-19) passed all 34 Qt tests and CTest on Windows x64 with MSVC, Qt 6.10.3 Release, scale factor 0.8 and a 25 ms key delay. With only Windows system directories on PATH, the portable app opened as Vova Commander v0.4.2 and closed normally with exit code zero.
+
+Transfer marks and folder deletion (2026-12-20). Windows x64 MSVC Release with Qt 6.10.3 passed all 38 Qt tests and CTest with the release settings. The first hidden test launch timed out waiting for focus in unreadableDirectory. It passed in isolation and on the full visible rerun. Inspected QWidget captures in build/transfer-marks for foreground copy and move, F2 queued copy and cancellation of the second permanent deletion prompt. A conflict held each transfer open while the tests checked marks and listing contents. The portable app opened as Vova Commander v0.4.2 and exited normally with a system-only PATH. Switching an active progress dialog to the queue, the second trash prompt and Linux desktop behavior were not separately exercised.

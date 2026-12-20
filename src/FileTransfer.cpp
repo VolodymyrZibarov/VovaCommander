@@ -31,6 +31,8 @@ struct TransferItem
     QString name;
     QString source;
     QString destinationName;
+    QString originalPath;
+    bool incomplete = false;
     QList<Entry> entries;
     bool directory = false;
 };
@@ -41,6 +43,7 @@ struct TransferContext
     FileConflicts &conflicts;
     const CancellationCheck &canceled;
     bool batch = false;
+    bool skipped = false;
     ZipReader *reader = nullptr;
     QString archivePath;
 };
@@ -284,6 +287,7 @@ QString transferEntry(const Entry &entry, const QString &destination, bool move,
     if (!target.error.isEmpty() || target.action == FileConflictAction::Abort)
         return target.error;
     if (target.action == FileConflictAction::Skip) {
+        context.skipped = true;
         context.progress.update([&](Progress &state) {
             --state.totalFiles;
             state.totalBytes -= entry.size;
@@ -443,18 +447,22 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         TransferItem plan;
         plan.name = item.fileName();
         plan.source = item.absoluteFilePath();
+        plan.originalPath = plan.source;
         plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
         const QFileInfo output(target.filePath(plan.destinationName));
         // Rename an intact tree before visiting any of its children.
         if (move && isRegularDirectory(item) && !hasFileSystemEntry(output.filePath())
             && !isWithinFolder(item, QFileInfo(output.absolutePath()), stop) && !stop()) {
             const auto renamed = tryDirectRename(plan.source, output.filePath());
-            if (renamed.status == RenameStatus::Renamed)
+            if (renamed.status == RenameStatus::Renamed) {
+                progress.completeItem(plan.originalPath);
                 continue;
+            }
             // A cross-volume move or a filesystem without directory rename
             // support still uses the per-entry transfer below.
         }
         QSet<QString> ancestors;
+        const auto failuresBefore = conflicts.failures().size();
         const QString error = archive
             ? collectZipEntries(selected[plan.name], *archive, plan, stop)
             : collectEntry(item, {}, plan, output, move, ancestors, context);
@@ -470,6 +478,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
                 totalBytes += entry.size;
             }
         }
+        plan.incomplete = conflicts.failures().size() != failuresBefore;
         plans.append(std::move(plan));
     }
     progress.update([&](Progress &state) {
@@ -481,9 +490,13 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     for (const TransferItem &plan : std::as_const(plans)) {
         if (stop())
             break;
+        context.skipped = false;
+        const auto failuresBefore = conflicts.failures().size();
         const QString error = transferItem(plan, target, move, context);
         if (!error.isEmpty())
             conflicts.fail(plan.source, error, stop);
+        else if (!plan.incomplete && !context.skipped && !stop() && conflicts.failures().size() == failuresBefore)
+            progress.completeItem(plan.originalPath);
     }
     result.failures = conflicts.failures();
     return result;

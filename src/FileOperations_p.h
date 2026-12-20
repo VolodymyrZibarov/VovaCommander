@@ -4,6 +4,7 @@
 #include "NetworkTask.h"
 
 #include <QMutex>
+#include <QSet>
 
 class FileConflicts;
 
@@ -27,6 +28,18 @@ struct Progress
 class TransferProgress
 {
 public:
+    void completeItem(const QString &path)
+    {
+        const QMutexLocker lock(&mutex_);
+        completed_.insert(path);
+    }
+
+    QSet<QString> takeCompleted()
+    {
+        const QMutexLocker lock(&mutex_);
+        return std::exchange(completed_, {});
+    }
+
     Progress snapshot()
     {
         const QMutexLocker lock(&mutex_);
@@ -43,6 +56,7 @@ public:
 private:
     QMutex mutex_;
     Progress progress_;
+    QSet<QString> completed_;
 };
 
 FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &source, const QString &destination,

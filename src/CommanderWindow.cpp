@@ -761,7 +761,21 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                                     std::shared_ptr<const ZipSource> archive)
 {
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
+    FilePanel *sourcePanel = activePanel_;
+    if (!archive && !sourcePanel->temporaryView() && sourcePanel->directory() != source)
+        sourcePanel = oppositePanel(sourcePanel);
     operations_->submit(queued, [=](auto state, auto done) {
+        if (!state->background) {
+            leftPanel_->freezeListing();
+            rightPanel_->freezeListing();
+            state->releasePanels = [this] {
+                leftPanel_->resumeListing();
+                rightPanel_->resumeListing();
+            };
+        }
+        state->itemsCompleted = [sourcePanel](const QSet<QString> &paths) {
+            sourcePanel->unmarkTransferred(paths);
+        };
         startFileTransfer(this, items, source, destination, targetName, move,
                           [this, title, move](const FileTransferResult &result) {
             if (!result.validDestination) {
@@ -867,6 +881,20 @@ void CommanderWindow::deleteItems(bool permanently)
     const bool queued = confirmation.clickedButton() == queue;
     if (!queued && result != QMessageBox::Yes)
         return;
+
+    const QFileInfo &item = items.constFirst();
+    if (items.size() == 1 && !item.isSymLink() && !item.isJunction() && item.isDir()
+        && !QDir(item.absoluteFilePath()).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
+        QMessageBox warning(QMessageBox::Warning, title,
+                            permanently ? QStringLiteral("Permanently delete this folder and all its contents?")
+                                        : QStringLiteral("Move this folder and all its contents to the trash?"),
+                            QMessageBox::Yes | QMessageBox::Cancel, this);
+        warning.setTextFormat(Qt::PlainText);
+        warning.setInformativeText(QStringLiteral("The folder “%1” is not empty.").arg(item.fileName()));
+        warning.setDefaultButton(QMessageBox::Cancel);
+        if (warning.exec() != QMessageBox::Yes)
+            return;
+    }
 
     operations_->submit(queued, [=](auto state, auto done) {
         startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {

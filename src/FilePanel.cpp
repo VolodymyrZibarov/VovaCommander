@@ -1504,7 +1504,7 @@ void FilePanel::cancelDirectoryLoad()
     if (directoryListing_)
         directoryListing_->cancel();
     filteredModel_->setRowsVisible(true);
-    restoreMarks();
+    restoreMarks(previousMarks_);
     restoreCursor(previousCursor_);
     finishDirectoryLoad();
 }
@@ -1542,7 +1542,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     filteredModel_->setRowsVisible(true);
     static_cast<FileTreeView *>(view_)->fitFolderColumns();
     if (!changed)
-        restoreMarks();
+        restoreMarks(previousMarks_);
     restoreCursor(cursorName);
     if (renameCursorOffset_ >= 0 && currentItem().fileName() == cursorName) {
         const auto index = view_->currentIndex();
@@ -1563,6 +1563,64 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     finishDirectoryLoad();
     if (changed)
         emit directoryChanged(directory_);
+}
+
+void FilePanel::unmarkTransferred(const QSet<QString> &paths)
+{
+    QItemSelection completed;
+    for (const auto &index : view_->selectionModel()->selectedRows()) {
+        if (paths.contains(filteredModel_->fileInfo(index).absoluteFilePath()))
+            completed.select(index, index);
+    }
+    view_->selectionModel()->select(completed, QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+}
+
+void FilePanel::switchListing(QAbstractItemModel *source, const QModelIndex &root)
+{
+    const auto cursor = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
+    const int scroll = view_->verticalScrollBar()->value();
+    QSet<QString> marks;
+    for (const auto &item : markedItems())
+        marks.insert(item.fileName());
+    filteredModel_->setFolder(source, root, hasParent(directory_), false);
+    view_->setRootIndex(filteredModel_->mapFromSource(root));
+    restoreMarks(marks);
+    restoreCursor(cursor);
+    view_->verticalScrollBar()->setValue(scroll);
+    invalidateTotals();
+}
+
+void FilePanel::freezeListing()
+{
+    // Network, search and archive listings are already snapshots. Keep the live
+    // local model watching in the background while marks change on a stable list.
+    if (!localModel_ || loadingDirectory_ || temporaryView() || frozenModel_)
+        return;
+    frozenModel_ = new QStandardItemModel(this);
+    frozenModel_->setColumnCount(4);
+    for (int column = 0; column < 4; ++column)
+        frozenModel_->setHeaderData(column, Qt::Horizontal, localModel_->headerData(column, Qt::Horizontal));
+    const auto root = localModel_->index(directory_);
+    for (int row = 0; row < localModel_->rowCount(root); ++row) {
+        const auto index = localModel_->index(row, 0, root);
+        const auto info = localModel_->fileInfo(index);
+        auto *entry = new QStandardItem(localModel_->fileIcon(index), localModel_->fileName(index));
+        entry->setData(localModel_->fileName(index), QFileSystemModel::FileNameRole);
+        entry->setData(localModel_->filePath(index), QFileSystemModel::FilePathRole);
+        entry->setData(QVariant::fromValue(info), FileInfoRole);
+        frozenModel_->appendRow(entry);
+    }
+    switchListing(frozenModel_, {});
+}
+
+void FilePanel::resumeListing()
+{
+    if (!frozenModel_)
+        return;
+    if (filteredModel_->sourceModel() == frozenModel_ && localModel_)
+        switchListing(localModel_, localModel_->index(directory_));
+    frozenModel_->deleteLater();
+    frozenModel_ = nullptr;
 }
 
 void FilePanel::refresh()
@@ -1631,15 +1689,15 @@ void FilePanel::restoreCursor(const QString &name)
     }
 }
 
-void FilePanel::restoreMarks()
+void FilePanel::restoreMarks(const QSet<QString> &names)
 {
-    if (previousMarks_.isEmpty())
+    if (names.isEmpty())
         return;
     const QModelIndex root = view_->rootIndex();
     QItemSelection marks;
     for (int row = 0; row < filteredModel_->rowCount(root); ++row) {
         const QModelIndex item = filteredModel_->index(row, 0, root);
-        if (previousMarks_.contains(item.data(QFileSystemModel::FileNameRole).toString()))
+        if (names.contains(item.data(QFileSystemModel::FileNameRole).toString()))
             marks.select(item, item);
     }
     view_->selectionModel()->select(marks, QItemSelectionModel::Select | QItemSelectionModel::Rows);
@@ -1688,7 +1746,7 @@ void FilePanel::leaveTemporary()
     pathLabel_->setText(QDir::toNativeSeparators(directory_));
     pathLabel_->setToolTip(pathLabel_->text());
     previousMarks_.swap(savedMarks_);
-    restoreMarks();
+    restoreMarks(previousMarks_);
     previousMarks_.clear();
     restoreCursor(savedCursor_);
     invalidateTotals();
