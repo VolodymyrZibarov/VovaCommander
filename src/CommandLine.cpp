@@ -79,7 +79,10 @@ CommandLine::CommandLine(QWidget *parent)
     completer_->popup()->setAccessibleName(QStringLiteral("Command completions"));
     input_->installEventFilter(this);
     completer_->popup()->installEventFilter(this);
-    connect(completer_, qOverload<const QString &>(&QCompleter::activated), input_, &QLineEdit::setText);
+    connect(completer_, qOverload<const QString &>(&QCompleter::activated), this, [this](const QString &command) {
+        if (showingHistory_)
+            input_->setText(command);
+    });
 
     QFile historyFile(historyPath());
     if (historyFile.open(QIODevice::ReadOnly)) {
@@ -263,6 +266,9 @@ void CommandLine::completePath(bool onTab)
     if (directory_.isEmpty() || isNetworkContainer(directory_))
         return;
 
+    if (!onTab && !filtering)
+        return;
+
     const QString text = input_->text();
     const int cursor = input_->cursorPosition();
     const QString before = text.left(cursor);
@@ -303,9 +309,6 @@ void CommandLine::completePath(bool onTab)
     }
     const QString path = QDir::fromNativeSeparators(typed);
     const auto separator = path.lastIndexOf(u'/');
-    // Keep inline completion for explicit cd paths. Tab starts a plain name lookup.
-    if (!onTab && !filtering && (!foldersOnly || separator < 0 || cursor != text.size()))
-        return;
     const QString parentPrefix = path.left(separator + 1);
     const QString leaf = path.mid(separator + 1);
     const QString parent = parentPrefix.isEmpty() ? directory_
@@ -350,19 +353,11 @@ void CommandLine::completePath(bool onTab)
         results.sort(sensitivity);
         return results;
     };
-    const auto display = [this, text, cursor, tail, onTab](const QStringList &matches) {
+    const auto display = [this, text, cursor, tail](const QStringList &matches) {
         if (input_->text() != text || input_->cursorPosition() != cursor || !input_->hasFocus())
             return;
         completionTail_ = tail.size();
-        if (matches.size() == 1) {
-            const QString &match = matches.constFirst();
-            input_->setText(match);
-            input_->setCursorPosition(match.size() - completionTail_);
-            if (!onTab && tail.isEmpty() && match.startsWith(text, sensitivity))
-                input_->setSelection(text.size(), match.size() - text.size());
-        } else {
-            showCompletions(matches);
-        }
+        showCompletions(matches);
     };
     if (isNetworkPath(parent))
         pathRequest_ = startTask<QStringList>(this, QStringLiteral("Looking up names…"), list, display);

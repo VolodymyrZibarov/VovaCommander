@@ -689,13 +689,22 @@ exit 1
             input->setText(text);
             QTest::keyClick(input, Qt::Key_Tab);
         };
+        const auto acceptSingle = [&](const QString &text) {
+            QTRY_VERIFY(popup->isVisible());
+            QCOMPARE(popup->model()->rowCount(), 1);
+            QCOMPARE(input->text(), text);
+            QTest::keyClick(popup, Qt::Key_Tab);
+            QTRY_VERIFY(input->hasFocus());
+        };
 #ifdef Q_OS_WIN
         tab("appo");
+        acceptSingle("appo");
         QCOMPARE(input->text(), "AppOne.exe");
 #else
         tab("appo");
         QCOMPARE(input->text(), "appo");
         tab("AppO");
+        acceptSingle("AppO");
         QCOMPARE(input->text(), "./AppOne.exe");
 #endif
         tab("App");
@@ -704,6 +713,11 @@ exit 1
         QCOMPARE(popup->currentIndex().row(), 0);
         QVERIFY(popup->selectionModel()->isSelected(popup->currentIndex()));
         capture(popup, "tab-programs");
+        QTest::mouseClick(popup->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          popup->visualRect(popup->currentIndex()).center());
+        QCOMPARE(input->text(), "App");
+        tab("App");
+        QTRY_VERIFY(popup->isVisible());
         QTest::keyClick(popup, Qt::Key_Down);
         QCOMPARE(popup->currentIndex().row(), 1);
         QTest::keyClick(popup, Qt::Key_Tab);
@@ -716,13 +730,16 @@ exit 1
         capture(popup, "tab-arguments");
         QTest::keyClick(popup, Qt::Key_Tab);
         tab("\"my program\"  --file rep");
+        acceptSingle("\"my program\"  --file rep");
         QCOMPARE(input->text(), "\"my program\"  --file \"report data.txt\"");
         input->setText("tool rep --flag");
         input->setCursorPosition(8);
         QTest::keyClick(input, Qt::Key_Tab);
+        acceptSingle("tool rep --flag");
         QCOMPARE(input->text(), "tool \"report data.txt\" --flag");
         QCOMPARE(input->cursorPosition(), 22);
         tab("tool Apps/nes");
+        acceptSingle("tool Apps/nes");
         QCOMPARE(input->text(), QDir::toNativeSeparators("tool Apps/nested.txt"));
         tab("tool absent");
         QCOMPARE(input->text(), "tool absent");
@@ -739,7 +756,9 @@ exit 1
         QCOMPARE(popup->model()->rowCount(), 3);
         QCOMPARE(popup->currentIndex().row(), 0);
         QTest::keyClick(popup, Qt::Key_Tab);
-        tab("cd Appl");
+        tab("cd App");
+        QTest::keyClicks(popup, "l");
+        acceptSingle("cd Appl");
         QCOMPARE(input->text(), "cd \"Apple tools\"");
         tab("cd App");
         QTRY_VERIFY(popup->isVisible());
@@ -935,6 +954,10 @@ exit 1
         input->setFocus();
         input->setText("cd tar");
         QTest::keyClick(input, Qt::Key_Tab);
+        auto *popup = line->findChild<QCompleter *>()->popup();
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(input->text(), "cd tar");
+        QTest::keyClick(popup, Qt::Key_Tab);
         QCOMPARE(input->text(), "cd target");
         QVERIFY(input->hasFocus());
         input->clear();
@@ -942,6 +965,17 @@ exit 1
         const QString target = QDir::toNativeSeparators(root.filePath("target"));
         const QString completed = prefix + (target.contains(u' ') ? u'"' + target + u'"' : target);
         line->typeText(typed);
+        QCOMPARE(input->text(), typed);
+        QVERIFY(!popup->isVisible());
+        QTest::keyClick(input, Qt::Key_Backspace);
+        QCOMPARE(input->text(), typed.chopped(1));
+        QVERIFY(!popup->isVisible());
+        QTest::keyClick(input, Qt::Key_Tab);
+        QTRY_VERIFY(popup->isVisible());
+        QCOMPARE(input->text(), typed.chopped(1));
+        QCOMPARE(popup->currentIndex().data().toString(), completed);
+        capture(popup, "cd-single");
+        QTest::keyClick(popup, Qt::Key_Tab);
         QTRY_COMPARE(input->text(), completed);
         capture(&window, "cd-completion");
         QTest::keyClick(input, Qt::Key_Return);
