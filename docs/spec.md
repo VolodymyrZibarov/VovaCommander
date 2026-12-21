@@ -181,6 +181,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 
 ### Linux verification record
 
+2026-12-21 · Linux Qt 6.10.3 Release. Reproduced the F1 test hang with delayed key events. The tests now wait for the shortcuts and failed-launch dialogs. Both passed on desktop X11. After intermittent desktop focus failures and offscreen focus timeouts, all 52 cases and CTest passed on Xephyr with a temporary focus manager, test-only D-Bus machine ID, scale factor 0.8 and 25 ms key delay. The portable app showed Vova Commander v0.5.0 on desktop X11 and closed successfully.
+
 2026-12-18 · Current drive highlighting passed all 35 Linux Qt 6.10.3 Release tests on XCB with the test-only D-Bus machine ID. Checked exact orange pixels before and after switching drives and confirmed disabled volumes stay unhighlighted. Inspected light and dark widget captures at 1100 × 640 and 880 × 540 in `build/drive-orange/`. Windows verification remains pending.
 
 2026-12-18 · Linux Qt 6.10.3 Release passed all 35 tests on XCB with the test-only D-Bus machine ID. Verified F2 queueing across ZIP navigation, nested files, empty folders, zero-byte files, byte and file counts, and preservation of existing content on mid-file cancellation and changed archive metadata. Inspected the regular copy dialog at two widths in `build/volumes/zip-progress*.png`. The portable install opened and closed at 1100 × 640 (`build/volumes/smoke/build/version-040.png`). Windows MSVC verification remains pending.

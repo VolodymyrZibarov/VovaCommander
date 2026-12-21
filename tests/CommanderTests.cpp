@@ -2412,13 +2412,21 @@ exit 1
         });
         FilePrograms::configure(&window);
         QVERIFY(!userSettings().contains("programs/viewer"));
-        QTimer::singleShot(0, &window, [&] {
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
-                capture(dialog, "editor-shortcuts");
-                dialog->reject();
-            }
+        // A delayed key press can process a zero-timeout timer before F1 opens Help.
+        QString title;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || !dialog->isVisible())
+                return;
+            poll.stop();
+            title = dialog->windowTitle();
+            capture(dialog, "editor-shortcuts");
+            dialog->reject();
         });
+        poll.start(15);
         QTest::keyClick(view, Qt::Key_F1);
+        QCOMPARE(title, QStringLiteral("Keyboard shortcuts"));
     }
 
     void runExtensionlessFile()
@@ -2457,13 +2465,16 @@ exit 1
         QVERIFY(program.write("#!/missing/interpreter\n") > 0);
         program.close();
         bool warned = false;
-        QTimer::singleShot(0, &window, [&] {
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
             if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                poll.stop();
                 warned = box->text().contains("test program");
                 capture(box, "run-failed");
                 box->accept();
             }
         });
+        poll.start(15);
         QCOMPARE(view->currentIndex().data().toString(), QString("test program"));
         QTest::keyClick(view, Qt::Key_Return);
         QVERIFY(warned);
