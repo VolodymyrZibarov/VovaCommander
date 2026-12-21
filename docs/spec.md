@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.0
+## Windows v0.5.1
 
 ### Distribution
 
@@ -181,6 +181,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+2026-12-21 · Version 0.5.1 built with Linux Qt 6.10.3 Release and refreshed the portable install. Confirmed the CMake project version and compiler definition. Tests and portable startup were skipped at the user’s request. Windows build and verification remain pending.
 
 2026-12-21 · Byte count colors. Linux Qt 6.10.3 Release passed all 55 logged cases and CTest on Xephyr with a temporary focus manager, test D-Bus machine ID, scale factor 0.8 and 25 ms key delay. Initial theme switching in the test left the preview light. The final test sets explicit light and dark widget palettes. Inspected both at 1100 × 640 and 1350 × 720 in `build/byte-colors/`, including an unmarked executable, orange marked file and measured folder, pane totals and Ctrl+Q. Checked the ZIP transfer dialog at two widths. Portable startup and close passed on X11. Windows and live desktop theme switching remain unverified.
 
