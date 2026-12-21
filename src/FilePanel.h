@@ -23,6 +23,7 @@ class DriveBar;
 class QKeyEvent;
 class QFrame;
 class QLabel;
+class ByteCountLabel;
 class QLineEdit;
 class QModelIndex;
 class PanelFileModel;
@@ -125,7 +126,7 @@ private:
     QLineEdit *searchEdit_;
     DriveBar *driveBar_;
     QTreeView *view_;
-    QLabel *selectionSummary_;
+    ByteCountLabel *selectionSummary_;
     Totals totals_;
     bool totalsDirty_ = false;
     QLabel *resultPath_;

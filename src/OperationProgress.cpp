@@ -30,7 +30,7 @@ public:
                    std::shared_ptr<TransferProgress> progress, std::shared_ptr<OperationState> state)
         : QDialog(owner), progress_(std::move(progress)), state_(std::move(state)),
           fileLabel_(new QLabel(this)), fileBar_(new QProgressBar(this)),
-          filesLabel_(new QLabel(this)), bytesLabel_(new QLabel(this)), totalBar_(new QProgressBar(this)),
+          filesLabel_(new QLabel(this)), bytesLabel_(new ByteCountLabel(this)), totalBar_(new QProgressBar(this)),
           speedLabel_(new QLabel(this)), cancel_(new QPushButton(QStringLiteral("Cancel"), this)),
           countFormat_(countFormat)
     {
@@ -106,8 +106,9 @@ public:
             fileLabel_->setToolTip(fileName);
         filesLabel_->setText(countFormat_.arg(formatByteCount(progress.completedFiles),
                                               formatByteCount(progress.totalFiles)));
-        bytesLabel_->setText(QStringLiteral("Total size: %1 / %2 bytes")
-                                 .arg(formatByteCount(total), formatByteCount(progress.totalBytes)));
+        bytesLabel_->setCounts(QStringLiteral("Total size: "),
+                               formatByteCount(total) + QStringLiteral(" / ") + formatByteCount(progress.totalBytes),
+                               QStringLiteral(" bytes"));
         state_->progress = windowTitle() + QStringLiteral("   ") + filesLabel_->text()
             + QStringLiteral("   ") + fileName;
         speedLabel_->setText(QStringLiteral("Speed: %1 MB/s").arg(speed(progress.transferredBytes), 0, 'f', 1));
@@ -163,7 +164,7 @@ private:
     QLabel *fileLabel_;
     QProgressBar *fileBar_;
     QLabel *filesLabel_;
-    QLabel *bytesLabel_;
+    ByteCountLabel *bytesLabel_;
     QProgressBar *totalBar_;
     QLabel *speedLabel_;
     QPushButton *cancel_;

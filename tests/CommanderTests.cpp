@@ -19,6 +19,7 @@
 #include "FileOperations_p.h"
 #include "FileConflicts.h"
 #include "FileAttributes.h"
+#include "FileSize.h"
 #include "OperationQueue.h"
 #include "MultiRename.h"
 #include "UserSettings.h"
@@ -1749,6 +1750,95 @@ exit 1
         userSettings().clear();
     }
 
+    void byteColors()
+    {
+        for (const QColor &background : {QColor(Qt::white), QColor("#202020")}) {
+            const auto ranges = byteFormats(u"≥12 345 678 901 234 (56 789)", background);
+            QCOMPARE(ranges.size(), 7);
+            const auto color = [&](int i) { return ranges.at(i).format.foreground().color(); };
+            QCOMPARE(ranges.first().start, 1);
+            QCOMPARE(ranges.first().length, 2);
+            QCOMPARE(color(0), color(1));
+            QVERIFY(color(1).red() > color(1).green() && color(1).green() > color(1).blue());
+            QVERIFY(color(2).red() > color(2).green() && color(2).green() == color(2).blue());
+            QVERIFY(color(3).lightness() > color(4).lightness());
+            QCOMPARE(color(3), color(5));
+            QCOMPARE(color(4), color(6));
+            QCOMPARE(color(4), background == Qt::white ? QColor("#5c5c5c") : QColor("#b3b3b3"));
+        }
+        QVERIFY(byteFormats(u"<DIR>", Qt::white).isEmpty());
+    }
+
+#ifdef Q_OS_LINUX
+    void byteColorDisplay()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("folder"));
+        for (const auto &name : {"program", "folder/archive", "other"}) {
+            QFile file(temp.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.resize(1234567890));
+            QVERIFY(file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        userSettings().remove("window/size");
+        const QPalette original = QApplication::palette();
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        panel->focusCreatedFolder(temp.path(), "program");
+        QTRY_COMPARE(panel->currentItem().fileName(), "program");
+        QTest::keyClick(view, Qt::Key_Space);
+        auto *label = panel->findChild<QLabel *>("paneTotals");
+        QTRY_VERIFY(label->text().endsWith("Bytes 1 234 567 890/2 469 135 780"));
+        panel->focusCreatedFolder(temp.path(), "folder");
+        QTRY_COMPARE(panel->currentItem().fileName(), "folder");
+        QTest::keyClick(view, Qt::Key_Space);
+        QTRY_VERIFY(label->text().endsWith("Bytes 2 469 135 780/3 703 703 670"));
+        QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
+        auto *preview = window.findChild<QPlainTextEdit *>();
+        QVERIFY(preview);
+        QTRY_COMPARE(preview->extraSelections().size(), 4);
+        for (const bool dark : {false, true}) {
+            QPalette palette = original;
+            for (auto role : {QPalette::Window, QPalette::Base, QPalette::Button})
+                palette.setColor(role, dark ? QColor("#202020") : QColor(Qt::white));
+            for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+                palette.setColor(role, dark ? QColor(Qt::white) : QColor(Qt::black));
+            window.setPalette(palette);
+            view->setPalette(palette);
+            view->viewport()->setPalette(palette);
+            label->setPalette(palette);
+            preview->setPalette(palette);
+            preview->viewport()->setPalette(palette);
+            for (auto *path : preview->parentWidget()->findChildren<QLabel *>())
+                path->setPalette(palette);
+            const auto expected = byteFormats(u"1 234 567 890", preview->palette().color(QPalette::Base));
+            const auto selections = preview->extraSelections();
+            QCOMPARE(selections.size(), expected.size());
+            for (int i = 0; i < selections.size(); ++i)
+                QCOMPARE(selections[i].format.foreground(), expected[i].format.foreground());
+            const QString name = dark ? "bytes-dark" : "bytes-light";
+            window.resize(1100, 640);
+            QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
+            capture(&window, name);
+            window.resize(1350, 720);
+            QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
+            capture(&window, name + "-wide");
+        }
+        window.close();
+        userSettings().clear();
+    }
+#endif
+
     void paneTotals()
     {
         QTemporaryDir temp;
@@ -3413,6 +3503,7 @@ exit 1
         capture(&window, "quick-view-small");
         QTest::keyClick(view, Qt::Key_Down);
         QTRY_COMPARE(preview->toPlainText(), sample);
+        QVERIFY(preview->extraSelections().isEmpty());
         QCOMPARE(preview->lineWrapMode(), QPlainTextEdit::WidgetWidth);
         QCOMPARE(preview->font().pointSizeF(), QFontDatabase::systemFont(QFontDatabase::FixedFont).pointSizeF());
 #ifdef Q_OS_WIN
@@ -3427,6 +3518,7 @@ exit 1
         QTest::keyClick(view, Qt::Key_Up);
         QTest::keyClick(view, Qt::Key_Down);
         QTRY_COMPARE(preview->toPlainText(), sample);
+        QVERIFY(preview->extraSelections().isEmpty());
         QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
         QVERIFY(!preview->isVisible());
 

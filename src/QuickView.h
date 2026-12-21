@@ -16,6 +16,10 @@ public:
     void cancel();
 
 private:
+    bool eventFilter(QObject *object, QEvent *event) override;
+    void colorFolderSize();
+
+    bool folder_ = false;
     QLabel *path_;
     QPlainTextEdit *content_;
     QFutureWatcher<QString> *pending_ = nullptr;

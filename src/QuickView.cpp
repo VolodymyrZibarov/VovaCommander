@@ -15,6 +15,7 @@
 #include <QPlainTextEdit>
 #include <QPromise>
 #include <QStringConverter>
+#include <QTextBlock>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -107,11 +108,37 @@ QuickView::QuickView(QWidget *parent)
     content_->setAccessibleName(QStringLiteral("Quick View content"));
     content_->setReadOnly(true);
     content_->setFont(AppFonts::preview());
+    content_->installEventFilter(this);
+    connect(content_, &QPlainTextEdit::textChanged, this, &QuickView::colorFolderSize);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(2, 2, 2, 2);
     layout->setSpacing(2);
     layout->addWidget(path_);
     layout->addWidget(content_, 1);
+}
+
+bool QuickView::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == content_ && event->type() == QEvent::PaletteChange)
+        colorFolderSize();
+    return QWidget::eventFilter(object, event);
+}
+
+void QuickView::colorFolderSize()
+{
+    QList<QTextEdit::ExtraSelection> selections;
+    if (folder_) {
+        const auto block = content_->document()->findBlockByNumber(2);
+        if (block.isValid()) {
+            for (const auto &range : byteFormats(block.text(), content_->palette().color(QPalette::Base))) {
+                QTextCursor cursor(block);
+                cursor.setPosition(block.position() + range.start);
+                cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, range.length);
+                selections.append({cursor, range.format});
+            }
+        }
+    }
+    content_->setExtraSelections(selections);
 }
 
 QuickView::~QuickView()
@@ -140,6 +167,7 @@ void QuickView::showItem(const QFileInfo &item)
     path_->setText(path.isEmpty() ? QStringLiteral("Quick View") : QDir::toNativeSeparators(path));
     path_->setToolTip(QDir::toNativeSeparators(path));
     const bool folder = item.isDir() || item.isJunction();
+    folder_ = folder;
     content_->setLineWrapMode(folder ? QPlainTextEdit::NoWrap : QPlainTextEdit::WidgetWidth);
     if (path.isEmpty() || (!folder && !item.isFile())) {
         content_->setPlainText(QStringLiteral("Select a file or folder to preview."));

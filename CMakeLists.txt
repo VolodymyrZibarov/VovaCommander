@@ -41,6 +41,7 @@ set(commander_sources
     src/FilePrograms.h
     src/FileCompare.cpp
     src/FileCompare.h
+    src/FileSize.cpp
     src/FileSize.h
     src/FileSearch.cpp
     src/FileSearch.h

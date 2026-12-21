@@ -420,13 +420,14 @@ public:
         const bool searchCursor = !searchEdit_->isHidden()
             && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)
             && matchesSearch(index, searchEdit_->text());
+        const bool sizeColumn = index.column() == static_cast<int>(FilePanel::SortColumn::Size);
         const bool executable = !marked && index.data(ExecutableRole).toBool();
 #ifdef Q_OS_LINUX
         const bool linked = index.column() == 0 && index.data(SymbolicLinkRole).toBool();
 #else
         const bool linked = false;
 #endif
-        if (!marked && !searchCursor && !executable && !linked) {
+        if (!marked && !searchCursor && !executable && !linked && !sizeColumn) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
@@ -447,6 +448,31 @@ public:
             item.palette.setColor(textRole, QColor(dark ? "#79D98A" : "#176A32"));
         }
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
+        if (sizeColumn && !marked && !item.text.isEmpty() && item.text.front() != u'<') {
+            const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &item, item.widget) + 1;
+            const QRect rect = style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget)
+                                   .adjusted(margin, 0, -margin, 0);
+            const QString text = item.text;
+            item.text.clear();
+            style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+            const auto background = searchCursor ? QPalette::Highlight : QPalette::Base;
+            const auto visible = item.fontMetrics.elidedText(text, item.textElideMode, rect.width());
+            if (visible.isEmpty())
+                return;
+            QTextLayout layout(visible, item.font, painter->device());
+            layout.setFormats(byteFormats(text, item.palette.color(background)));
+            layout.beginLayout();
+            auto line = layout.createLine();
+            line.setLineWidth(rect.width());
+            layout.endLayout();
+            painter->save();
+            painter->setClipRect(rect, Qt::IntersectClip);
+            painter->setPen(item.palette.color(textRole));
+            layout.draw(painter, QPointF(rect.x() + rect.width() - line.naturalTextWidth(),
+                                          rect.y() + (rect.height() - line.height()) / 2));
+            painter->restore();
+            return;
+        }
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
         if (searchCursor && index.column() == 0)
             painter->fillRect(QRect(item.rect.topLeft(), QSize(2, item.rect.height())), item.palette.accent());
@@ -860,7 +886,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       searchEdit_(new QLineEdit(this)),
       driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
-      selectionSummary_(new QLabel(this)),
+      selectionSummary_(new ByteCountLabel(this)),
       networkModel_(new QStandardItemModel(this)),
       filteredModel_(new PanelFileModel(this)),
       folderSizeWatcher_(new QFutureWatcher<DirectoryStats>(this))
@@ -1310,14 +1336,14 @@ void FilePanel::updateSelectionSummary()
             text.prepend(u'\u2265');
         return text;
     };
-    QString text = QStringLiteral("Files %1/%2    Folders %3/%4    Bytes %5/%6")
-                       .arg(marked.files).arg(totals_.files).arg(marked.folders).arg(totals_.folders)
-                       .arg(bytes(marked), bytes(totals_));
+    const QString prefix = QStringLiteral("Files %1/%2    Folders %3/%4    Bytes ")
+                               .arg(marked.files).arg(totals_.files).arg(marked.folders).arg(totals_.folders);
+    QString suffix;
     if (totals_.counting || marked.counting)
-        text.append(QStringLiteral(" (counting\u2026)"));
+        suffix.append(QStringLiteral(" (counting…)"));
     if (inArchive() && archive_->skipped())
-        text += QStringLiteral("    Unsafe names skipped: %1").arg(archive_->skipped());
-    selectionSummary_->setText(text);
+        suffix += QStringLiteral("    Unsafe names skipped: %1").arg(archive_->skipped());
+    selectionSummary_->setCounts(prefix, bytes(marked) + u'/' + bytes(totals_), suffix);
 }
 
 void FilePanel::closeSearch()
