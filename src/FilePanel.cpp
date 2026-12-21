@@ -94,6 +94,11 @@ constexpr int ArchiveSizeRole = Qt::UserRole + 52;
 constexpr int FileInfoRole = Qt::UserRole + 50;
 constexpr int ReadFailureRole = Qt::UserRole + 53;
 constexpr int AttributesRole = Qt::UserRole + 57;
+#ifdef Q_OS_LINUX
+const auto attributeSample = QStringLiteral("drwxrwxrwx");
+#else
+const auto attributeSample = QStringLiteral("rahs");
+#endif
 constexpr int attrColumn = static_cast<int>(FilePanel::SortColumn::Attributes);
 constexpr int NetworkTargetRole = Qt::UserRole + 56;
 constexpr int ExecutableRole = Qt::UserRole + 54;
@@ -103,7 +108,7 @@ constexpr int SymbolicLinkRole = Qt::UserRole + 55;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 class LocalFileModel final : public QFileSystemModel
 {
 public:
@@ -140,6 +145,7 @@ public:
 
     void configureColumnSizing()
     {
+        window()->installEventFilter(this);
         header()->setStretchLastSection(false);
         header()->setSectionResizeMode(QHeaderView::Interactive);
         header()->viewport()->installEventFilter(this);
@@ -160,6 +166,7 @@ public:
 
     void fitFolderColumns()
     {
+        updateAttributeVisibility();
         if (manualColumnWidths_) {
             applyColumnWidths();
             return;
@@ -172,7 +179,7 @@ public:
         int otherWidth = 0;
         for (int column = 0; column < header()->count(); ++column) {
             const int contentWidth = column == attrColumn
-                ? fontMetrics().horizontalAdvance(QStringLiteral("rahs")) + 12 : sizeHintForColumn(column);
+                ? fontMetrics().horizontalAdvance(attributeSample) + 12 : sizeHintForColumn(column);
             int preferred = qMax(header()->sectionSizeHint(column), contentWidth);
             if (column == static_cast<int>(FilePanel::SortColumn::Modified))
                 preferred = qMax(preferred, fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12);
@@ -210,6 +217,11 @@ public:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == window() && (event->type() == QEvent::Resize || event->type() == QEvent::WindowStateChange)
+            && updateAttributeVisibility()) {
+            // The main window receives its resize before the pane layout settles.
+            QTimer::singleShot(0, this, &FileTreeView::fitFolderColumns);
+        }
         if (object == header()->viewport()) {
             if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
                 headerInteraction_ = static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
@@ -265,6 +277,17 @@ protected:
     }
 
 private:
+    bool updateAttributeVisibility()
+    {
+        const bool hidden = window()->width() < 1600 && !window()->isMaximized();
+        if (header()->count() <= attrColumn || isColumnHidden(attrColumn) == hidden)
+            return false;
+        const QScopedValueRollback guard(applyingColumnWidths_, true);
+        setColumnHidden(attrColumn, hidden);
+        columnScale_ = visibleColumnScale();
+        return true;
+    }
+
     double visibleColumnScale() const
     {
         double total = 0.0;
@@ -511,7 +534,7 @@ DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &ca
         QFileInfo info(child->path());
         info.stat();
         listing.items.append(info);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
         listing.attributes.append(fileAttributeText(info.absoluteFilePath()));
 #endif
     }
@@ -682,7 +705,7 @@ public:
 private:
     QString attributes(const QModelIndex &index) const
     {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
         const auto name = index.siblingAtColumn(0);
         if (name.data(QFileSystemModel::FileNameRole).toString() == u".."
             || name.data(VirtualFolderRole).isValid() || name.data(ReadFailureRole).isValid())
@@ -906,7 +929,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     });
 
     networkModel_->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"), QStringLiteral("Size"), QStringLiteral("Date Modified")});
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     networkModel_->setColumnCount(attrColumn + 1);
 #endif
     filteredModel_->setFolder(networkModel_, {}, false);
@@ -1708,7 +1731,7 @@ void FilePanel::freezeListing()
         entry->setData(localModel_->fileName(index), QFileSystemModel::FileNameRole);
         entry->setData(localModel_->filePath(index), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(info), FileInfoRole);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
         entry->setData(fileAttributeText(info.absoluteFilePath()), AttributesRole);
 #endif
         frozenModel_->appendRow(entry);
@@ -1902,7 +1925,7 @@ void FilePanel::showResults(const QList<QFileInfo> &files)
     auto *model = new QStandardItemModel(this);
     model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"),
                                       QStringLiteral("Size"), QStringLiteral("Date Modified")});
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     model->setColumnCount(attrColumn + 1);
 #endif
     const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
@@ -1911,12 +1934,12 @@ void FilePanel::showResults(const QList<QFileInfo> &files)
         entry->setData(file.fileName(), QFileSystemModel::FileNameRole);
         entry->setData(file.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(file), FileInfoRole);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
         entry->setData(QStringLiteral(""), AttributesRole);
 #endif
         model->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
     }
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     // Search results may span slow shares. Keep attribute reads off the UI thread.
     auto *reader = startTask<QStringList>(this, {}, [files](const auto &canceled) {
         QStringList result;

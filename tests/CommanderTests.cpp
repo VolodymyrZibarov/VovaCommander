@@ -1,6 +1,8 @@
 #include "CommanderWindow.h"
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#elif defined(Q_OS_LINUX)
+#include <sys/stat.h>
 #endif
 #include "CommandLine.h"
 #include "AppFonts.h"
@@ -2643,8 +2645,8 @@ exit 1
             QVERIFY(QFileInfo::exists(path));
     }
 
-#ifdef Q_OS_WIN
-    void windowsAttributes()
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+    void fileAttributes()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -2654,6 +2656,7 @@ exit 1
         QVERIFY(QDir().mkdir(folder));
         for (const auto &path : {a, b, folder + "/inside.txt"})
             QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+#ifdef Q_OS_WIN
         const auto cleanup = qScopeGuard([&] {
             for (const auto &path : {a, b, folder})
                 SetFileAttributesW(path.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -2662,6 +2665,15 @@ exit 1
         QVERIFY(SetFileAttributesW(b.toStdWString().c_str(), FILE_ATTRIBUTE_NORMAL));
         QVERIFY(SetFileAttributesW(folder.toStdWString().c_str(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
         const auto childFlags = fileAttributeText(folder + "/inside.txt");
+#else
+        QCOMPARE(::chmod(QFile::encodeName(a), 0640), 0);
+        QCOMPARE(::chmod(QFile::encodeName(b), 0755), 0);
+        QCOMPARE(::chmod(QFile::encodeName(folder), 01777), 0);
+        QCOMPARE(fileAttributeText(folder), "drwxrwxrwt");
+        QCOMPARE(::chmod(QFile::encodeName(folder), 0777), 0);
+        QVERIFY(QFile::link(a, temp.filePath("link")));
+        QCOMPARE(fileAttributeText(temp.filePath("missing")), "??????????");
+#endif
         userSettings().setValue("panes/left", temp.path());
         userSettings().setValue("panes/right", temp.path());
         userSettings().remove("window/size");
@@ -2686,12 +2698,37 @@ exit 1
         QCOMPARE(model->columnCount(view->rootIndex()), 5);
         QCOMPARE(model->headerData(4, Qt::Horizontal).toString(), "Attr");
         QCOMPARE(value(".."), "");
+        QVERIFY(view->isColumnHidden(4));
+        capture(&window, "attributes-default");
+        window.resize(1600, 640);
+        QTRY_VERIFY(!view->isColumnHidden(4));
+        const auto attrIndex = model->index(0, 4, view->rootIndex());
+        QTRY_VERIFY(view->viewport()->rect().contains(view->visualRect(attrIndex)));
+        QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
+        capture(&window, "attributes");
+        window.resize(1599, 640);
+        QTRY_VERIFY(view->isColumnHidden(4));
+        window.showMaximized();
+        QTRY_VERIFY(!view->isColumnHidden(4));
+        window.showNormal();
+        window.resize(880, 540);
+        QTRY_VERIFY(view->isColumnHidden(4));
+        QTRY_VERIFY(view->viewport()->rect().contains(view->visualRect(attrIndex.siblingAtColumn(3))));
+        QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
+        capture(&window, "attributes-small");
+#ifdef Q_OS_LINUX
+        QCOMPARE(value("notes.txt"), "-rw-r-----");
+        QCOMPARE(value("normal.txt"), "-rwxr-xr-x");
+        QCOMPARE(value("Documents"), "drwxrwxrwx");
+        QCOMPARE(value("link"), "lrwxrwxrwx");
+        panel->showResults({QFileInfo(a)});
+        QTRY_COMPARE(model->rowCount(view->rootIndex()), 1);
+        QTRY_COMPARE(value("notes.txt"), "-rw-r-----");
+        QVERIFY(view->isColumnHidden(4));
+#else
         QCOMPARE(value("notes.txt"), "ra--");
         QCOMPARE(value("normal.txt"), "----");
         QCOMPARE(value("Documents"), "--hs");
-        capture(&window, "attributes");
-        window.resize(880, 540);
-        capture(&window, "attributes-small");
         QAction *change = nullptr;
         for (auto *action : window.findChildren<QAction *>())
             if (action->text() == "Change attributes...")
@@ -2741,8 +2778,11 @@ exit 1
         QTRY_COMPARE(value("notes.txt"), "rah-");
         QTRY_COMPARE(panel->markedItems().size(), 3);
         QCOMPARE(fileAttributeText(folder + "/inside.txt"), childFlags);
+#endif
     }
+#endif
 
+#ifdef Q_OS_WIN
     void readOnlyConflicts_data()
     {
         QTest::addColumn<bool>("copy");
