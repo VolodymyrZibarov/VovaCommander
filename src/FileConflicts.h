@@ -14,6 +14,7 @@ struct FileTarget
     QString path;
     FileConflictAction action = FileConflictAction::KeepName;
     QString error;
+    bool link = false;
 };
 
 class FileConflicts

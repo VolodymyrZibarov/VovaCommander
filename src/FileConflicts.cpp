@@ -420,12 +420,25 @@ FileTarget FileConflicts::resolve(const QString &source, const QString &destinat
     const QFileInfo existing(destination);
     if (!existing.exists() && !existing.isSymLink() && !existing.isJunction())
         return {destination, FileConflictAction::KeepName, {}};
-    if (existing.isDir() || existing.isJunction())
-        return {destination, FileConflictAction::Skip, QStringLiteral("The destination name belongs to a folder.")};
+    const QFileInfo input(source);
     std::error_code error;
-    if (std::filesystem::equivalent(QFileInfo(source).filesystemAbsoluteFilePath(),
-                                    existing.filesystemAbsoluteFilePath(), error)) {
-        return {destination, FileConflictAction::Skip, QStringLiteral("The source and destination are the same file.")};
+#ifdef Q_OS_LINUX
+    const bool link = existing.isSymLink();
+#else
+    const bool link = false;
+#endif
+    if (link) {
+        // Compare the names and parent directories without following the final link.
+        if (input.fileName() == existing.fileName()
+            && std::filesystem::equivalent(input.filesystemAbsolutePath(), existing.filesystemAbsolutePath(), error))
+            return {destination, FileConflictAction::Skip, QStringLiteral("The source and destination are the same link.")};
+    } else {
+        if (existing.isDir() || existing.isJunction())
+            return {destination, FileConflictAction::Skip, QStringLiteral("The destination name belongs to a folder.")};
+        if (!existing.isFile())
+            return {destination, FileConflictAction::Skip, QStringLiteral("Unsupported destination file type.")};
+        if (std::filesystem::equivalent(input.filesystemAbsoluteFilePath(), existing.filesystemAbsoluteFilePath(), error))
+            return {destination, FileConflictAction::Skip, QStringLiteral("The source and destination are the same file.")};
     }
 
     FileConflictAction action;
@@ -442,5 +455,5 @@ FileTarget FileConflicts::resolve(const QString &source, const QString &destinat
     if (action == FileConflictAction::Abort)
         aborted_ = true;
     const QString target = action == FileConflictAction::RenameIncoming ? availableFileName(destination) : destination;
-    return {target, action, {}};
+    return {target, action, {}, link};
 }

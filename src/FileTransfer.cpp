@@ -59,7 +59,7 @@ RenameAttempt placeByRename(const QString &source, const FileTarget &target)
 {
     QString backup;
     if (target.action == FileConflictAction::RenameExisting && hasFileSystemEntry(target.path)) {
-        if (QFileInfo(target.path).isDir())
+        if (!target.link && QFileInfo(target.path).isDir())
             return {RenameStatus::Failed, QStringLiteral("The destination name belongs to a folder.")};
         backup = availableFileName(target.path);
         const RenameAttempt rename = tryDirectRename(target.path, backup);
@@ -301,13 +301,17 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
     const QString inputPath = entry.member ? context.archivePath : source;
     if (target.action == FileConflictAction::Overwrite || target.action == FileConflictAction::RenameExisting) {
         const bool ready = context.conflicts.runWithRetry(inputPath, canceled, [&]() -> QString {
+#ifndef Q_OS_LINUX
             const QFileInfo existing(target.path);
             if (!existing.isFile() || existing.isSymLink() || existing.isJunction())
                 return QStringLiteral("The destination is no longer a regular file.");
-            std::error_code ec;
-            if (std::filesystem::equivalent(QFileInfo(inputPath).filesystemAbsoluteFilePath(),
-                                            existing.filesystemAbsoluteFilePath(), ec) || ec)
-                return QStringLiteral("Cannot safely replace the destination file.");
+#endif
+            if (!target.link && !entry.link) {
+                std::error_code ec;
+                if (std::filesystem::equivalent(QFileInfo(inputPath).filesystemAbsoluteFilePath(),
+                                                QFileInfo(target.path).filesystemAbsoluteFilePath(), ec) || ec)
+                    return QStringLiteral("Cannot safely replace the destination file.");
+            }
             if (canceled())
                 return {};
             if (target.action == FileConflictAction::RenameExisting) {

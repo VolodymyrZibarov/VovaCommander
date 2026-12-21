@@ -2572,6 +2572,55 @@ exit 1
         QVERIFY(warned);
     }
 
+    void overwriteSymbolicLink()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("out"));
+        QFile source(root.filePath("file"));
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        QCOMPARE(source.write("original"), 8);
+        source.close();
+        const auto destination = root.filePath("out/file");
+        QVERIFY(QFile::link(source.fileName(), destination));
+
+        QWidget owner;
+        QStringList answers{"Overwrite"};
+        QTimer timer;
+        answerOperation(timer, answers);
+        FileTransferResult result;
+        bool done = false;
+        const auto copy = [&](const QString &from, const QString &to) {
+            done = false;
+            startFileTransfer(&owner, {QFileInfo(from)}, QFileInfo(from).absolutePath(), to, "file", TransferMode::Copy,
+                              [&](const auto &r) { result = r; }, [&] { done = true; });
+        };
+        copy(source.fileName(), root.filePath("out"));
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QVERIFY(result.failures.isEmpty());
+        QVERIFY(!QFileInfo(destination).isSymLink());
+        QCOMPARE(QFileInfo(destination).size(), 8);
+
+        QVERIFY(QFile::remove(destination));
+        QVERIFY(QFile::link(source.fileName(), destination));
+        answers = {"Copy as links", "Skip"};
+        copy(destination, root.path());
+        QTRY_VERIFY(done);
+        QCOMPARE(result.failures.size(), 1);
+        QVERIFY(result.failures.first().contains("same file"));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        QCOMPARE(source.readAll(), QByteArray("original"));
+
+        answers = {"Copy as links", "Skip"};
+        copy(destination, root.filePath("out"));
+        QTRY_VERIFY(done);
+        QCOMPARE(result.failures.size(), 1);
+        QVERIFY(result.failures.first().contains("same link"));
+        QVERIFY(QFileInfo(destination).isSymLink());
+    }
+
     void symbolicLinks()
     {
         QTemporaryDir temp;
@@ -2610,6 +2659,20 @@ exit 1
         QVERIFY(QFileInfo(root.filePath("out/preserved/broken")).isSymLink());
         QCOMPARE(QFileInfo(root.filePath("out/preserved/alias")).readSymLink(), QString("data/file"));
         QVERIFY(QFileInfo(root.filePath("out/preserved/folder")).isSymLink());
+
+        QVERIFY(QFile::remove(root.filePath("out/preserved/alias")));
+        QVERIFY(link("../../tree/data/file", "out/preserved/alias"));
+        answers = {"Copy as links", "Overwrite all"};
+        copy("preserved");
+        QTRY_VERIFY(done);
+        QVERIFY(answers.isEmpty());
+        QVERIFY(result.failures.isEmpty());
+        QCOMPARE(QFileInfo(root.filePath("out/preserved/alias")).readSymLink(), QString("data/file"));
+        QCOMPARE(QFileInfo(root.filePath("out/preserved/broken")).readSymLink(), QString("missing"));
+        QCOMPARE(QFileInfo(root.filePath("out/preserved/folder")).readSymLink(), QString("data"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("hello"));
+        file.close();
 
         answers = {"Follow links", "Skip all"};
         copy("followed");

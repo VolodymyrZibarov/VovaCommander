@@ -42,6 +42,8 @@ On Linux, symbolic links have an orange curved-arrow icon and show the link’s 
 
 If a copy, move or deletion fails, **Skip** continues with the next item, **Skip all** skips further errors in this operation and **Abort** stops it. You can select and copy text directly from the complete report.
 
+On Linux, **Overwrite** replaces an existing symbolic link itself, even if it points to a folder or its target is missing. **Rename destination** moves the link aside. Neither action writes through the link. Distinct links can replace each other even when they share a target. Copying a link onto itself or over its own target is blocked.
+
 Copies, cross-volume moves and F5 extractions write directly to their final paths. **Overwrite removes the old destination file before writing.** Cancellation or failure removes the unfinished file and keeps completed files and folders. It cannot restore the overwritten file.
 
 ### File attributes
