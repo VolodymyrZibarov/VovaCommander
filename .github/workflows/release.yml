@@ -63,8 +63,8 @@ jobs:
       - name: Run Qt tests
         working-directory: source
         env:
-          # Fit the 910 x 580 restoration test on a small runner desktop.
-          QT_SCALE_FACTOR: '0.8'
+          # Fit the 1600-wide Attr test in 960 pixels plus the frame on a 1024-wide desktop.
+          QT_SCALE_FACTOR: '0.6'
           # Process focus changes between closing Find files and sending Alt+F7 again.
           QTEST_KEYEVENT_DELAY: '25'
         run: |
@@ -72,11 +72,19 @@ jobs:
           # Request a Qt Test file from the same run, including on older tags.
           $file = 'build/CTestTestfile.cmake'
           $tests = Get-Content $file -Raw
-          $tests.Replace('CommanderTests.exe")', 'CommanderTests.exe" "-o" "qt-tests.txt,txt")') | Set-Content $file
+          $tests.Replace('CommanderTests.exe")', 'CommanderTests.exe" "-v1" "-o" "qt-tests.txt,txt")') | Set-Content $file
           ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | Tee-Object tests.log
           $result = $LASTEXITCODE
           if (Test-Path build/qt-tests.txt) {
-            Get-Content build/qt-tests.txt | Tee-Object -Append tests.log
+            $qtLog = Get-Content build/qt-tests.txt
+            $qtLog | Tee-Object -Append tests.log
+            # The end of a long suite usually contains only passes and totals.
+            # Keep each assertion and its location visible in the public check.
+            foreach ($failure in ($qtLog | Select-String '^(FAIL!|QFATAL|FATAL)' -Context 0,5)) {
+              $lines = @($failure.Line) + $failure.Context.PostContext
+              $message = ($lines -join "`n").Replace('%', '%25').Replace("`n", '%0A')
+              Write-Output "::error title=Qt Test::$message"
+            }
           }
           exit $result
       - name: Package and check portable app

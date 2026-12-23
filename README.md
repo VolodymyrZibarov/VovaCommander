@@ -212,7 +212,7 @@ ctest --test-dir build --output-on-failure --no-tests=error
 echo CTest exit code %ERRORLEVEL%
 ```
 
-Both exit codes must be zero. The first run writes per-test results because CTest can omit Qt assertions on Windows. The second run checks CTest registration and timeout handling. The release workflow uses the same scale to fit smaller desktops and a 25 ms key delay to let focus changes complete. Close this prompt after testing so those settings stay out of normal app launches.
+Both exit codes must be zero. The first run writes per-test results because CTest can omit Qt assertions on Windows. The second run checks CTest registration and timeout handling. The hosted Windows release workflow uses a scale factor of 0.6 so the 1600-pixel attribute test fits a 1024-pixel desktop. Both environments use a 25 ms key delay to let focus changes complete. Close this prompt after testing so those settings stay out of normal app launches.
 
 If a run fails, save `build\qt-tests.txt` and `build\Testing\Temporary\LastTest.log` from their respective runs before repeating them. From `build` in the same prompt, isolate a case with `start "" /wait CommanderTests.exe deleteShortcut -o deleteShortcut.txt,txt`, substituting the failing test name. Check the exit code and log, then rerun the full suite after fixing the cause. Record any failure that only occurs intermittently.
 
