@@ -1759,11 +1759,21 @@ exit 1
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
             auto *initial = qobject_cast<QLineEdit *>(QApplication::focusWidget());
             QCOMPARE(initial->selectedText(), QString("130"));
+            QTRY_COMPARE(initial->geometry().right() + 1, view->columnViewportPosition(2));
+            if (!suffix.isEmpty()) {
+                capture(&window, "rename-span");
+                window.resize(880, 540);
+                view->setColumnWidth(0, 160);
+                view->setColumnWidth(1, 90);
+                QTRY_COMPARE(initial->geometry().right() + 1, view->columnViewportPosition(2));
+                capture(&window, "rename-span-small");
+            }
             QTest::keyClick(window.windowHandle(), Qt::Key_Left);
             QVERIFY(!initial->hasSelectedText());
             QCOMPARE(initial->cursorPosition(), 0);
             // The inline editor can be destroyed before a delayed key release.
             QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
+            QTRY_VERIFY(view->hasFocus());
             QTRY_COMPARE(panel->currentItem().fileName(), before);
             QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));

@@ -414,8 +414,22 @@ public:
     void setEditorData(QWidget *editor, const QModelIndex &index) const override;
     void setModelData(QWidget *editor, QAbstractItemModel *, const QModelIndex &index) const override;
 
+    void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option,
+                              const QModelIndex &index) const override
+    {
+        auto span = option;
+        const auto ext = index.siblingAtColumn(static_cast<int>(FilePanel::SortColumn::Ext));
+        span.rect = option.rect.united(view_->visualRect(ext));
+        QStyledItemDelegate::updateEditorGeometry(editor, span, index);
+    }
+
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
+        // Native line edits can be translucent. Avoid showing the extension twice.
+        if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext)) {
+            if (auto *editor = view_->indexWidget(index.siblingAtColumn(0)); editor && editor->isVisible())
+                return;
+        }
         const bool marked = option.state.testFlag(QStyle::State_Selected);
         const bool searchCursor = !searchEdit_->isHidden()
             && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)

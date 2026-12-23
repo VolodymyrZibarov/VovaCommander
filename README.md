@@ -138,7 +138,7 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Shift+F5 | Duplicate one file or folder in the same directory. Type a new name. The file extension stays in place. |
 | Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
-| Shift+F6 | Rename in place when the cursor is on the target. If the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
+| Shift+F6 | Rename in place across the Name and Ext columns when the cursor is on the target. If the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |
 | F8 / Delete | Move selected items to the trash after confirmation. Delete applies in the file list. |
 | Shift+Delete | Permanently delete selected items after confirmation |
