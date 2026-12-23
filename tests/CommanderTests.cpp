@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #endif
 #include "CommandLine.h"
+#include "LineEditSelection.h"
 #include "AppFonts.h"
 #include <QFontInfo>
 #include "FileCompare.h"
@@ -65,6 +66,7 @@ class CommanderTests : public QObject
 {
     Q_OBJECT
     QTemporaryDir settings_;
+    LineEditSelection selection_;
 #ifdef Q_OS_LINUX
     QUrl openedUrl_;
     Q_INVOKABLE void recordOpen(const QUrl &url) { openedUrl_ = url; }
@@ -139,6 +141,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(settings_.isValid());
+        qApp->installEventFilter(&selection_);
         QStandardPaths::setTestModeEnabled(true);
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
@@ -1704,6 +1707,28 @@ exit 1
         userSettings().clear();
     }
 
+    void lineEditArrows()
+    {
+        CommandLine line;
+        auto *edit = line.findChild<QLineEdit *>();
+        QVERIFY(edit);
+        edit->setText("one two three");
+        for (bool backwards : {false, true}) {
+            for (auto key : {Qt::Key_Left, Qt::Key_Right}) {
+                edit->setSelection(backwards ? 7 : 4, backwards ? -3 : 3);
+                QTest::keyClick(edit, key);
+                QVERIFY(!edit->hasSelectedText());
+                QCOMPARE(edit->cursorPosition(), key == Qt::Key_Left ? 4 : 7);
+                QTest::keyClick(edit, key);
+                QCOMPARE(edit->cursorPosition(), key == Qt::Key_Left ? 3 : 8);
+            }
+        }
+        edit->setSelection(4, 3);
+        QTest::keyClick(edit, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(edit->selectedText(), QString("tw"));
+        QCOMPARE(edit->text(), QString("one two three"));
+    }
+
     void renameCursor()
     {
         QTemporaryDir temp;
@@ -1732,12 +1757,24 @@ exit 1
             const int top = view->visualRect(view->currentIndex()).top();
             QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+            auto *initial = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+            QCOMPARE(initial->selectedText(), QString("130"));
+            QTest::keyClick(window.windowHandle(), Qt::Key_Left);
+            QVERIFY(!initial->hasSelectedText());
+            QCOMPARE(initial->cursorPosition(), 0);
             // The inline editor can be destroyed before a delayed key release.
             QTest::keyClick(window.windowHandle(), Qt::Key_Escape);
             QTRY_COMPARE(panel->currentItem().fileName(), before);
             QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
             QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
             auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+            QCOMPARE(editor->selectedText(), QString("130"));
+            QTest::keyClick(window.windowHandle(), Qt::Key_Right);
+            QVERIFY(!editor->hasSelectedText());
+            QCOMPARE(editor->cursorPosition(), 3);
+            QCOMPARE(editor->text(), before);
+            if (!suffix.isEmpty())
+                capture(&window, "rename-selection-end");
             editor->setText(after);
             QTest::keyClick(window.windowHandle(), Qt::Key_Return);
             QTRY_COMPARE(panel->currentItem().fileName(), after);
@@ -2855,8 +2892,12 @@ exit 1
         capture(&window, "attributes-default");
         window.resize(1600, 640);
         QTRY_VERIFY(!view->isColumnHidden(4));
-        const auto attrIndex = model->index(0, 4, view->rootIndex());
-        QTRY_VERIFY(view->viewport()->rect().contains(view->visualRect(attrIndex)));
+        // Pending directory updates can invalidate proxy indexes between resize events.
+        const auto firstCellVisible = [&](int column) {
+            const auto index = model->index(0, column, view->rootIndex());
+            return index.isValid() && view->viewport()->rect().contains(view->visualRect(index));
+        };
+        QTRY_VERIFY(firstCellVisible(4));
         QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
         capture(&window, "attributes");
         window.resize(1599, 640);
@@ -2866,7 +2907,7 @@ exit 1
         window.showNormal();
         window.resize(880, 540);
         QTRY_VERIFY(view->isColumnHidden(4));
-        QTRY_VERIFY(view->viewport()->rect().contains(view->visualRect(attrIndex.siblingAtColumn(3))));
+        QTRY_VERIFY(firstCellVisible(3));
         QTRY_VERIFY(!view->horizontalScrollBar()->isVisible());
         capture(&window, "attributes-small");
 #ifdef Q_OS_LINUX

@@ -1,5 +1,6 @@
 #include "CommanderWindow.h"
 #include "AppColors.h"
+#include "LineEditSelection.h"
 
 #include <QApplication>
 #include <QIcon>
@@ -9,6 +10,8 @@
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
+    LineEditSelection selection;
+    app.installEventFilter(&selection);
     app.setApplicationName(QStringLiteral("VovaCommander"));
 #ifdef Q_OS_LINUX
     app.setDesktopFileName(QStringLiteral("VovaCommander"));

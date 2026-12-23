@@ -100,6 +100,8 @@ Windows uses the Shell file list and Preferred DropEffect for moves. Linux publi
 
 Shift+F5 and Shift+F6 use the single marked file or folder. With no marks they use the item under the cursor. Both shortcuts are inactive with multiple marks.
 
+In single-line edits, including Shift+F6 inline rename, plain Left and Right clear selected text highlighting and move the cursor to the selection start or end respectively. The result is independent of selection direction. The text stays unchanged. Modified arrows and arrows without a selection retain their usual behavior.
+
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
 | Key | Operation | Behavior |
@@ -357,3 +359,5 @@ Tab-only name completion (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed
 Space folder sizes (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 72 logged cases and CTest. Verified no progress dialog was created, a temporary junction counted five or zero bytes according to the remembered answer, and Settings restored the prompt. Inspected the question and default and enlarged Settings captures under build/folder-links. An initial insertCommandName focus failure passed in isolation and on rerun. Portable startup and normal shutdown passed with a system-only PATH, as did the folder link and command completion cases against a copy of the portable package. Linux and slow network folders were not tested.
 
 Version 0.5.0 (2026-12-20) passed all 72 logged Qt tests and CTest on Windows x64 with MSVC and Qt 6.10.3 Release. The portable app opened as Vova Commander v0.5.0 with only Windows system directories on PATH and closed normally with exit code zero. Linux was not tested for this release.
+
+Selection arrows (2026-12-23). Windows x64 MSVC Qt 6.10.3 Release passed 74 logged tests, CTest and system-only PATH portable startup and shutdown. Verified forward and backward selections, Shift+Left, ordinary movement and Shift+F6 for folders and files. Inspected build/selection-arrows/rename-selection-end.png. An intermittent fileAttributes crash reproduced in isolation. Refreshing the test's proxy indexes passed three isolated runs and both suites. Linux untested.

@@ -114,6 +114,8 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 Shift+F5 and Shift+F6 use the single marked file or folder. With no marks they use the item under the cursor. Both shortcuts are inactive with multiple marks.
 
+In any single-line text field, Left clears the selection and places the cursor at its start. Right clears it and places the cursor at its end. When Shift+F6 selects the base name of a file, press Right to type just before the extension.
+
 F7 and Shift+F4 preselect the full name of the file or folder under the cursor, including any extension. Start typing to replace it. The field opens empty on `..` or when there is no current item.
 
 Space on a folder toggles its selection. Selecting starts a background size scan without a progress dialog. The Size column shows `?` until the count finishes. Press Space again to cancel. If a link leads outside the folder, choose Yes or No to include or exclude its target size. Check **Don't ask again** to remember that choice for both panes. Change it under **Options > Settings > External links in folder sizes (Space)**. Choose **Ask each time** to restore the prompt. Folder transfers reject overlapping trees. A same-volume move to a new folder name renames the whole folder without scanning its contents.

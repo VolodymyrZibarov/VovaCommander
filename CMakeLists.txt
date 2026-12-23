@@ -37,6 +37,7 @@ set(commander_sources
     src/DirectoryScan.h
     src/FilePanel.cpp
     src/FilePanel.h
+    src/LineEditSelection.h
     src/FilePrograms.cpp
     src/FilePrograms.h
     src/FileCompare.cpp
