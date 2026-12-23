@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.1
+## Windows v0.5.2
 
 ### Distribution
 
@@ -367,3 +367,5 @@ Selection arrows (2026-12-23). Windows x64 MSVC Qt 6.10.3 Release passed 74 logg
 Operations queue (2026-12-23). Windows MSVC x64 Qt 6.10.3 Release passed 75 logged tests and portable startup and shutdown with a system-only PATH. CTest failed once without naming a case and passed on retry. Verified non-modal display, moving a job to the background via its state, menu reopening, pause, resume, clear, cancel, ordered transfers and a queued ZIP extraction. Inspected both window sizes in build/queue-window. Linux untested.
 
 Inline rename width (2026-12-23). Windows MSVC x64 Qt 6.10.3 Release passed all 75 logged tests and CTest. Checked the editor edge against Size for files and folders, manual column changes, Escape and Return. Inspected build/rename-span at 1100 × 640 and 880 × 540 after suppressing duplicate extension text. Portable startup and shutdown on a system-only PATH, local 0.5.1 packaging, extracted runtime tests, ZIP integrity and SHA-256 checks passed. Linux untested.
+
+Version 0.5.2 (2026-12-23). Built and packaged Windows x64 Release locally with MSVC and Qt 6.10.3. Local tests and startup checks were skipped at the user's request. The GitHub release workflow runs the tests and extracted package checks before publication.
