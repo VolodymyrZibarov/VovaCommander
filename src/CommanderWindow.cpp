@@ -48,6 +48,12 @@
 
 namespace {
 
+QString queueSource(const QList<QFileInfo> &items)
+{
+    const auto first = QDir::toNativeSeparators(items.constFirst().filePath());
+    return items.size() == 1 ? first : QStringLiteral("%1 (+%2 more)").arg(first).arg(items.size() - 1);
+}
+
 #ifdef Q_OS_WIN
 const auto dropEffect = QStringLiteral("application/x-qt-windows-mime;value=\"Preferred DropEffect\"");
 // Windows Shell DROPEFFECT_MOVE is a little-endian DWORD.
@@ -187,7 +193,6 @@ CommanderWindow::CommanderWindow()
     layout->setSpacing(2);
     layout->addWidget(splitter, 1);
     operations_ = new OperationQueue(this);
-    layout->addWidget(operations_);
     layout->addWidget(commandLine_);
     setCentralWidget(center);
 
@@ -275,6 +280,11 @@ CommanderWindow::CommanderWindow()
     });
     auto *file = menuBar()->addMenu(QStringLiteral("File"));
     auto *commandMenu = menuBar()->addMenu(QStringLiteral("Commands"));
+    commandMenu->addAction(QStringLiteral("Operations queue"), this, [this] {
+        operations_->showNormal();
+        operations_->raise();
+        operations_->activateWindow();
+    });
     multiRenameAction_ = commandMenu->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
             QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));
@@ -828,7 +838,9 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
     FilePanel *sourcePanel = activePanel_;
     if (!archive && !sourcePanel->temporaryView() && sourcePanel->directory() != source)
         sourcePanel = oppositePanel(sourcePanel);
-    operations_->submit(queued, [=](auto state, auto done) {
+    const auto operation = archive ? QStringLiteral("Extract") : move ? QStringLiteral("Move") : QStringLiteral("Copy");
+    const auto target = targetName.isEmpty() ? destination : QDir(destination).filePath(targetName);
+    operations_->submit(queued, operation, queueSource(items), QDir::toNativeSeparators(target), [=](auto state, auto done) {
         if (!state->background) {
             leftPanel_->freezeListing();
             rightPanel_->freezeListing();
@@ -972,7 +984,7 @@ void CommanderWindow::deleteItems(bool permanently)
             return;
     }
 
-    operations_->submit(queued, [=](auto state, auto done) {
+    operations_->submit(queued, title, queueSource(items), {}, [=](auto state, auto done) {
         startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
             reportFailures(this, title, QStringLiteral("deleted"), failures);
         }, [this, done] {

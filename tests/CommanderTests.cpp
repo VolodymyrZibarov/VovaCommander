@@ -3634,6 +3634,72 @@ exit 1
         QCOMPARE(canceled.bytes, canceled.files * 100);
     }
 
+    void queueWindow()
+    {
+        CommanderWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *queue = window.findChild<OperationQueue *>();
+        QVERIFY(queue && queue->isWindow() && !queue->isVisible());
+        QCOMPARE(queue->windowModality(), Qt::NonModal);
+        auto *list = queue->findChild<QTreeWidget *>();
+        QVERIFY(list);
+        std::shared_ptr<OperationState> active;
+        std::function<void()> finish;
+        bool canceled = false;
+        queue->submit(false, "Copy", "D:/Reports/Annual report.pdf", "E:/Backup", [&](auto state, auto done) {
+            active = state;
+            finish = done;
+            state->cancel = [&] { canceled = true; };
+            state->progress = "Copying files   Files 2 / 5   Annual report.pdf";
+        });
+        QVERIFY(!queue->isVisible());
+        active->background = true;
+        QTRY_VERIFY(queue->isVisible());
+        QVERIFY(window.isEnabled());
+        auto unexpected = [](auto, auto) { QFAIL("Cleared job started"); };
+        queue->submit(true, "Move", "D:/Photos", "E:/Archive", unexpected);
+        queue->submit(true, "Move to trash", "D:/Temp/old.txt", {}, unexpected);
+        QCOMPARE(list->topLevelItemCount(), 3);
+        QCOMPARE(list->topLevelItem(0)->text(0), "Running");
+        QCOMPARE(list->topLevelItem(1)->text(0), "Waiting");
+        QCOMPARE(list->topLevelItem(1)->text(1), "Move");
+        QCOMPARE(list->topLevelItem(1)->text(3), "E:/Archive");
+        auto click = [&](const QString &text) {
+            for (auto *button : queue->findChildren<QPushButton *>()) {
+                if (button->text() == text && button->isEnabled()) {
+                    button->click();
+                    return;
+                }
+            }
+            QFAIL("Missing queue control");
+        };
+        QTest::qWait(50);
+        capture(queue, "queue");
+        click("Pause");
+        QVERIFY(active->paused);
+        QCOMPARE(list->topLevelItem(0)->text(0), "Paused");
+        queue->resize(500, 220);
+        QTest::qWait(50);
+        capture(queue, "queue-small");
+        queue->close();
+        QTest::qWait(200);
+        QVERIFY(!queue->isVisible() && queue->busy() && !canceled);
+        for (auto *action : window.findChildren<QAction *>())
+            if (action->text() == "Operations queue")
+                action->trigger();
+        QTRY_VERIFY(queue->isVisible());
+        click("Resume");
+        QVERIFY(!active->paused);
+        click("Clear waiting");
+        QCOMPARE(list->topLevelItemCount(), 1);
+        click("Cancel current");
+        QVERIFY(canceled);
+        finish();
+        QVERIFY(!queue->busy() && !queue->isVisible());
+        QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
     void queueOrderAndPause()
     {
         QTemporaryDir temp;
@@ -3649,7 +3715,7 @@ exit 1
         std::shared_ptr<OperationState> active;
         QStringList order;
         for (const QString name : {QString("one"), QString("two")}) {
-            queue.submit(true, [&, name](auto state, auto done) {
+            queue.submit(true, "Copy", "item", name, [&, name](auto state, auto done) {
                 if (!active) {
                     active = state;
                     active->paused = true;
@@ -3788,13 +3854,10 @@ exit 1
         QTest::keyClick(view, Qt::Key_Backspace);
         QCOMPARE(panel->currentItem().fileName(), QString("folder"));
         QTRY_VERIFY(window.isActiveWindow());
-        OperationQueue *queue = nullptr;
-        for (auto *child : window.findChildren<QWidget *>())
-            if (auto *operations = dynamic_cast<OperationQueue *>(child))
-                queue = operations;
+        auto *queue = window.findChild<OperationQueue *>();
         QVERIFY(queue);
         std::function<void()> release;
-        queue->submit(true, [&](auto, auto done) { release = done; });
+        queue->submit(true, "Copy", "item", out, [&](auto, auto done) { release = done; });
         QString requested;
         QTimer::singleShot(100, &window, [&] {
             auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
@@ -3805,6 +3868,11 @@ exit 1
         });
         QTest::keyClick(view, Qt::Key_F5);
         QCOMPARE(requested, out + "/folder");
+        auto *jobs = queue->findChild<QTreeWidget *>();
+        QVERIFY(jobs);
+        QCOMPARE(jobs->topLevelItemCount(), 2);
+        QCOMPARE(jobs->topLevelItem(1)->text(1), "Extract");
+        QCOMPARE(QDir::fromNativeSeparators(jobs->topLevelItem(1)->text(3)), requested);
         QFile result(temp.filePath("out/folder/hello.txt"));
         QVERIFY(!result.exists());
         QTest::keyClick(view, Qt::Key_Backspace);

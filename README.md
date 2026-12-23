@@ -76,7 +76,9 @@ Deleting one nonempty folder asks for a second confirmation before sending it to
 
 ### File operation queue
 
-Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** window opens without blocking the file panes. It lists the current job and waiting jobs in order, with their status, operation, source and destination. Progress appears below the list.
+
+Use **Pause**, **Resume** or **Cancel current** for the running job. Pausing takes effect at the next checkpoint after the current system call. **Clear waiting** removes only jobs that have yet to start. Closing the queue window leaves jobs running. Reopen it from **Commands > Operations queue**. The window hides when the last job finishes. Finish or cancel all jobs before exiting the app.
 
 ### Desktop integration
 

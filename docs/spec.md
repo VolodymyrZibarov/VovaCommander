@@ -54,7 +54,9 @@ Deleting one nonempty folder asks for a second confirmation before sending it to
 
 ### File operation queue
 
-Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. Further operations wait in order. The queue strip offers Pause, Resume, Cancel current and Clear waiting. Pausing takes effect at the next file operation checkpoint after the current system call. Finish or cancel work before closing.
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** window opens without blocking the file panes. It lists the current job and waiting jobs in order, with their status, operation, source and destination. Progress appears below the list.
+
+Use **Pause**, **Resume** or **Cancel current** for the running job. Pausing takes effect at the next checkpoint after the current system call. **Clear waiting** removes only jobs that have yet to start. Closing the queue window leaves jobs running. Reopen it from **Commands > Operations queue**. The window hides when the last job finishes. Finish or cancel all jobs before exiting the app.
 
 ### Desktop integration
 
@@ -142,7 +144,7 @@ A successful retry contributes no failure to the report. The final dialog counts
 
 **Options → Settings** saves the program choices per user. The editor receives the selected file’s absolute path as one argument. On Windows, automatic selection checks for `Notepad++/notepad++.exe` under Program Files and Program Files (x86), then searches `PATH` for `notepad++.exe`. If detection or launch fails, it uses the Windows default app for `.txt` files regardless of the file extension. An explicit editor takes priority and reports launch failures without switching apps. On Linux, automatic selection prefers Sublime Text (`subl` on PATH) and falls back to the file’s default application. The terminal starts in the active folder. Leave a field blank to restore automatic selection.
 
-**File** contains Exit. On Windows, **File > Change attributes...** edits read-only, archive, hidden and system on marked filesystem items in the active pane, falling back to the current item. Mixed states leave individual values unchanged. The operation preserves other attributes and does not recurse into folders. Both panes showing the same folder refresh after changes. **Commands** contains Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
+**File** contains Exit. On Windows, **File > Change attributes...** edits read-only, archive, hidden and system on marked filesystem items in the active pane, falling back to the current item. Mixed states leave individual values unchanged. The operation preserves other attributes and does not recurse into folders. Both panes showing the same folder refresh after changes. **Commands** contains Operations queue, Multi-rename (Ctrl+M) and Compare files. **Help** contains the shortcuts dialog (also available with F1), About VovaCommander, and About Qt. Rename uses Shift+F6.
 
 Controls and headers use the desktop UI font. File rows use the same family and size at weight 600. Quick View and Compare share the system fixed-font size. On Windows they prefer Cascadia Mono at weight 500, then Consolas, then the system fixed font. Other platforms retain the system fixed font.
 
@@ -361,3 +363,5 @@ Space folder sizes (2026-12-20). Windows x64 MSVC Qt 6.10.3 Release passed all 7
 Version 0.5.0 (2026-12-20) passed all 72 logged Qt tests and CTest on Windows x64 with MSVC and Qt 6.10.3 Release. The portable app opened as Vova Commander v0.5.0 with only Windows system directories on PATH and closed normally with exit code zero. Linux was not tested for this release.
 
 Selection arrows (2026-12-23). Windows x64 MSVC Qt 6.10.3 Release passed 74 logged tests, CTest and system-only PATH portable startup and shutdown. Verified forward and backward selections, Shift+Left, ordinary movement and Shift+F6 for folders and files. Inspected build/selection-arrows/rename-selection-end.png. An intermittent fileAttributes crash reproduced in isolation. Refreshing the test's proxy indexes passed three isolated runs and both suites. Linux untested.
+
+Operations queue (2026-12-23). Windows MSVC x64 Qt 6.10.3 Release passed 75 logged tests and portable startup and shutdown with a system-only PATH. CTest failed once without naming a case and passed on retry. Verified non-modal display, moving a job to the background via its state, menu reopening, pause, resume, clear, cancel, ordered transfers and a queued ZIP extraction. Inspected both window sizes in build/queue-window. Linux untested.
