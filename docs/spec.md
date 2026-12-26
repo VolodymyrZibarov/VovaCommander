@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.2
+## Windows v0.5.3
 
 ### Distribution
 
@@ -187,6 +187,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+2026-12-26 · Built 0.5.3 with Qt 6.10.3 Linux Release. The portable app showed Vova Commander v0.5.3 and closed normally. Stopped the local Qt suite at the user’s request and skipped CTest. Windows verification runs in the release workflow.
 
 2026-12-26 · Pane updates. Qt 6.10.3 Linux Release passed 59 logged tests and CTest on Xephyr with scale 0.8 and a 25 ms key delay. The portable app opened as Vova Commander v0.5.2 and closed normally. Verified live column growth and shrinkage alongside manual widths, queued ZIP extraction, fixed-width sizes, byte spacing, rejected prefixes and marking across matches. Inspected default and resized captures in `build/pane-native`. Early runs failed to persist sandbox settings or lost focus. The ZIP fixture now hides its placeholder queue window before F5. Windows MSVC and desktop checks remain pending.
 

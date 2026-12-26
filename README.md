@@ -4,9 +4,9 @@
 
 Under **Assets**, choose `VovaCommander-<version>-windows-x64.zip`. Extract the entire ZIP to a folder and run `VovaCommander.exe`. Keep the DLLs and plugins together. Starting with 0.3.2, ZIP browsing is built into the application. The builds are unsigned and Windows may show a SmartScreen warning.
 
-To verify a download, run `Get-FileHash .\VovaCommander-0.5.2-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
+To verify a download, run `Get-FileHash .\VovaCommander-0.5.3-windows-x64.zip` in PowerShell with the downloaded filename and compare the result with `SHA256SUMS.txt` on the release page.
 
-VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.5.2 targets Windows x64 and can also be built locally on Linux.
+VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.5.3 targets Windows x64 and can also be built locally on Linux.
 
 ### ZIP archives
 
@@ -231,13 +231,13 @@ Wait for the visible main window, verify the version in its title and close it n
 
 ## Publishing a Windows release
 
-Each requested version increment includes a release tag and GitHub push. Update the version in CMake and the documentation, build, test and commit the changes. Create an annotated tag on that commit matching the CMake version. For example, for version 0.5.2 run `git tag -a v0.5.2 -m "VovaCommander 0.5.2"` and `git push origin main v0.5.2` to push main and the tag together.
+Each requested version increment includes a release tag and GitHub push. Update the version in CMake and the documentation, build, test and commit the changes. Create an annotated tag on that commit matching the CMake version. For example, for version 0.5.3 run `git tag -a v0.5.3 -m "VovaCommander 0.5.3"` and `git push origin main v0.5.3` to push main and the tag together.
 
 If `AGENTS.local.md` restricts pushing on Linux, create the commit and tag locally. The agent provides the exact push command for the user to run.
 
-The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.5.2` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
+The [Windows release workflow](https://github.com/VolodymyrZibarov/VovaCommander/actions/workflows/release.yml) builds the tag, runs CTest and checks the extracted ZIP before publishing. To publish an existing tag without moving it, select **Run workflow** on main and enter the tag. An alternative for SSH users is a standalone `Publish-tag: v0.5.3` line in the commit message pushed to main. Both paths build the tagged source with the workflow's packaging scripts. Published releases are never overwritten.
 
-To check packaging locally after building with `VOVACOMMANDER_TESTS=ON`, run `python scripts/package.py v0.5.2` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
+To check packaging locally after building with `VOVACOMMANDER_TESTS=ON`, run `python scripts/package.py v0.5.3` with the matching tag, Python 3.10+ and Windows curl. The script downloads and verifies Qt sources, bundles notices, opens and closes the extracted app, and checks ZIP reading. Find the ZIP, checksums and corresponding Qt source archives in `build/release/`. Update source hashes and notices when changing Qt versions or deployed modules.
 
 ## Development
 
