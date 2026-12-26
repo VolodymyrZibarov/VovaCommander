@@ -1472,6 +1472,12 @@ exit 1
         QTest::keyClick(view, cut ? Qt::Key_X : Qt::Key_C, Qt::ControlModifier);
         const QList<QUrl> urls{QUrl::fromLocalFile(original.fileName())};
         QCOMPARE(clipboard->mimeData()->urls(), urls);
+        auto panes = window.findChildren<FilePanel *>();
+        panes.removeAll(panel);
+        QCOMPARE(panes.size(), 1);
+        auto *target = panes.first()->findChild<QTreeView *>();
+        QVERIFY(target);
+        QTRY_COMPARE(panes.first()->directory(), destination.path());
         if (cut) {
             QCOMPARE(read(original.fileName()), "original");
 #ifdef Q_OS_WIN
@@ -1495,9 +1501,9 @@ exit 1
             QVERIFY(!QApplication::activeModalWidget());
             QCOMPARE(read(original.fileName()), "original");
             QVERIFY(!QFileInfo::exists(source.filePath("report (2).txt")));
+            QTRY_VERIFY(view->hasFocus());
             QTest::keyClick(view, Qt::Key_Tab);
-            auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
-            QVERIFY(target && target != view);
+            QTRY_VERIFY(target->hasFocus());
             QTimer timer;
             QStringList answers{"Skip", "Summary", "Overwrite"};
             answerOperation(timer, answers);
@@ -1519,9 +1525,9 @@ exit 1
             QTRY_COMPARE(read(source.filePath(QString("report (%1).txt").arg(i))), "original");
             QVERIFY(!QApplication::activeModalWidget());
         }
+        QTRY_VERIFY(view->hasFocus());
         QTest::keyClick(view, Qt::Key_Tab);
-        auto *target = qobject_cast<QTreeView *>(QApplication::focusWidget());
-        QVERIFY(target && target != view);
+        QTRY_VERIFY(target->hasFocus());
         QTest::keyClick(target, Qt::Key_V, Qt::ControlModifier);
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();

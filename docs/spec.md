@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.3
+## Windows v0.5.4
 
 ### Distribution
 
@@ -382,3 +382,5 @@ Windows release workflow (2026-12-23). In run 51269203796 the hosted desktop lim
 Date colors (2026-12-27). Windows x64 MSVC Release with Qt 6.10.3 refreshed the portable install. Inspected widget captures in `build/date-preview` with light and dark list palettes, all nine age bands including the transition from yellow through gray to red, and marked and unmarked executables side by side. Automated tests and portable startup were skipped at the user's request. Live age transitions, prefix search and Linux remain unverified.
 
 Size colors (2026-12-27). Windows x64 MSVC Release with Qt 6.10.3 refreshed the portable install. Inspected light and dark file list captures in `build/size-preview` with byte counts from 555 to 2 093 449 742. Automated tests and portable startup were skipped at the user's request. Linux, Quick View and progress dialogs were not checked.
+
+Version 0.5.4 (2026-12-27). Windows x64 MSVC Release with Qt 6.10.3 passed 76 logged Qt cases, CTest and portable startup and shutdown on a system-only PATH. The first run failed commandCompletion and clipboardTransfer(copy) during possible desktop interaction. Both passed in isolation. The clipboard test now identifies the destination by file pane and waits for focus before and after Tab. An intermediate lookup included an unrelated tree view. Both clipboard cases passed after narrowing the lookup. Linux and hosted release packaging were not verified locally.
