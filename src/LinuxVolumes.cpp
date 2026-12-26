@@ -36,7 +36,12 @@ QList<LinuxVolume> readVolumes(const QJsonArray &devices)
             || mount == "/boot" || mount == "/boot/efi" || mount == "/efi")
             continue;
         if (mount.isEmpty()) {
-            if (!external || fs.isEmpty() || fs == "swap" || fs == "crypto_LUKS")
+            const QString type = disk["parttype"].toString().toLower();
+            // Skip Windows recovery and EFI system partitions even when they have a filesystem.
+            if (type == "de94bba4-06d1-4d40-a16a-bfd50179d6ac" || type == "0x27"
+                || type == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" || type == "0xef"
+                || fs.isEmpty() || fs == "swap" || fs == "crypto_LUKS" || fs.endsWith("_member")
+                || (disk["type"] != "part" && disk["type"] != "disk" && !external))
                 continue;
         } else if (!mount.startsWith('/')) {
             continue;
@@ -81,22 +86,62 @@ LinuxVolumes::LinuxVolumes() : QObject(qApp)
 void LinuxVolumes::scan()
 {
     if (scan_.state() == QProcess::NotRunning)
-        scan_.start("lsblk", {"-Jlp", "-o", "NAME,TYPE,RM,HOTPLUG,LABEL,FSTYPE,MOUNTPOINT,PKNAME,TRAN", "-e", "7"});
+        scan_.start("lsblk", {"-Jlp", "-o", "NAME,TYPE,RM,HOTPLUG,LABEL,FSTYPE,MOUNTPOINT,PKNAME,TRAN,PARTTYPE", "-e", "7"});
+}
+
+void LinuxVolumes::mount(const LinuxVolume &volume, QWidget *owner)
+{
+    if (volume.mount.isEmpty())
+        runUDisks(volume, owner, true);
 }
 
 void LinuxVolumes::unmount(const LinuxVolume &volume, QWidget *owner)
 {
-    if (!volume.removable || volume.mount.isEmpty() || volume.mount == "/" || !volumes_.contains(volume))
+    if (volume.removable && !volume.mount.isEmpty() && volume.mount != "/")
+        runUDisks(volume, owner, false);
+}
+
+void LinuxVolumes::runUDisks(const LinuxVolume &volume, QWidget *owner, bool mounting)
+{
+    if (!volumes_.contains(volume) || pending_.contains(volume.device))
         return;
+    pending_.insert(volume.device);
     auto *process = new QProcess(this);
-    const auto finish = [this, process, window = QPointer<QWidget>(owner)](bool success) {
+    const auto finish = [this, process, volume, mounting, window = QPointer<QWidget>(owner)](bool success) {
+        if (success && mounting && window) {
+            // Resolve the actual path from the shared scan, independent of UDisks output language.
+            const auto open = [this, process, volume, window] {
+                for (const auto &item : volumes_) {
+                    if (item.device == volume.device && !item.mount.isEmpty()) {
+                        pending_.remove(volume.device);
+                        process->deleteLater();
+                        if (window)
+                            emit mounted(window, item.mount);
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (!open()) {
+                connect(this, &LinuxVolumes::changed, process, open);
+                QTimer::singleShot(6000, process, [this, process, volume, window] {
+                    pending_.remove(volume.device);
+                    process->deleteLater();
+                    if (window)
+                        QMessageBox::warning(window, "Mount failed", "Could not locate the mounted volume.");
+                });
+                scan();
+            }
+            return;
+        }
+        pending_.remove(volume.device);
         process->deleteLater();
         scan();
         if (!success && window) {
             QString reason = QString::fromLocal8Bit(process->readAllStandardError()).trimmed();
             if (reason.isEmpty())
                 reason = process->errorString();
-            QMessageBox::warning(window, "Unmount failed", reason);
+            QMessageBox::warning(window, mounting ? "Mount failed" : "Unmount failed", reason);
         }
     };
     connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
@@ -106,5 +151,5 @@ void LinuxVolumes::unmount(const LinuxVolume &volume, QWidget *owner)
     connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
         finish(!code && status == QProcess::NormalExit);
     });
-    process->start("udisksctl", {"unmount", "--block-device", volume.device});
+    process->start("udisksctl", {mounting ? "mount" : "unmount", "--block-device", volume.device});
 }

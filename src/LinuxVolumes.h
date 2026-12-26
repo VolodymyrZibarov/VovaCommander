@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QProcess>
+#include <QSet>
 
 struct LinuxVolume
 {
@@ -23,14 +24,18 @@ class LinuxVolumes final : public QObject
 public:
     static LinuxVolumes &instance();
     const QList<LinuxVolume> &volumes() const { return volumes_; }
+    void mount(const LinuxVolume &volume, QWidget *owner);
     void unmount(const LinuxVolume &volume, QWidget *owner);
 
 signals:
     void changed();
+    void mounted(QWidget *owner, const QString &path);
 
 private:
     LinuxVolumes();
     void scan();
+    void runUDisks(const LinuxVolume &volume, QWidget *owner, bool mounting);
+    QSet<QString> pending_;
     QProcess scan_;
     QList<LinuxVolume> volumes_{{{}, "/", "/", false}};
 };

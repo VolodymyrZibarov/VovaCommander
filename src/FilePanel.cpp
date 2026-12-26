@@ -939,6 +939,12 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
     layout->setSpacing(2);
     layout->addWidget(driveBar_);
     connect(driveBar_, &DriveBar::driveRequested, this, &FilePanel::driveRequested);
+#ifdef Q_OS_LINUX
+    connect(driveBar_, &DriveBar::homeRequested, this, [this] {
+        if (openDirectory(QDir::homePath()))
+            focusList();
+    });
+#endif
     pathRow_->setObjectName(QStringLiteral("panePathRow"));
     pathRow_->setFrameStyle(view_->frameStyle());
     pathRow_->setLineWidth(view_->lineWidth());

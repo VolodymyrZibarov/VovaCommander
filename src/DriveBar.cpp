@@ -105,9 +105,23 @@ DriveBar::DriveBar(QWidget *parent) : QWidget(parent), row_(new QHBoxLayout(this
 {
     row_->setContentsMargins(0, 0, 0, 0);
     row_->setSpacing(2);
+#ifdef Q_OS_LINUX
+    auto *home = new DriveButton(this);
+    home->setCheckable(false);
+    home->setText("~");
+    home->setAccessibleName("~");
+    home->setToolTip(QDir::homePath());
+    connect(home, &QToolButton::clicked, this, &DriveBar::homeRequested);
+    row_->addWidget(home);
+#endif
     row_->addStretch();
     refresh();
 #ifdef Q_OS_LINUX
+    connect(&LinuxVolumes::instance(), &LinuxVolumes::mounted, this,
+            [this](QWidget *owner, const QString &path) {
+        if (owner == this)
+            emit driveRequested(path);
+    });
     connect(&LinuxVolumes::instance(), &LinuxVolumes::changed, this, &DriveBar::refresh);
 #else
     auto *poll = new QTimer(this);
@@ -167,7 +181,12 @@ void DriveBar::refresh()
         button->setAccessibleName(volume.label);
         button->setToolTip(volume.device.isEmpty() ? "/" : volume.device + "  "
             + (volume.mount.isEmpty() ? "Unmounted" : volume.mount));
-        button->setEnabled(!volume.mount.isEmpty());
+        if (volume.mount.isEmpty()) {
+            button->setCheckable(false);
+            connect(button, &QToolButton::clicked, this, [this, volume] {
+                LinuxVolumes::instance().mount(volume, this);
+            });
+        }
         if (volume.removable && !volume.mount.isEmpty()) {
             button->setContextMenuPolicy(Qt::CustomContextMenu);
             connect(button, &QWidget::customContextMenuRequested, this, [this, button, volume](QPoint pos) {
@@ -188,6 +207,8 @@ void DriveBar::refresh()
         button->setProperty("mount", destination);
         row_->insertWidget(row_->count() - 1, button);
         buttons_.insert(path, button);
+        if (destination.isEmpty())
+            continue;
         connect(button, &QToolButton::clicked, this, [this, destination] {
             emit driveRequested(destination);
             updateButtons();
@@ -235,7 +256,7 @@ void DriveBar::showMenu()
 #endif
     QMenu menu(QStringLiteral("Select drive"), this);
     for (const auto &path : drives_) {
-        const auto *button = buttons_.value(path);
+        auto *button = buttons_.value(path);
         auto label = button->text();
         if (path.size() == 3 && path[1] == u':')
             label.prepend(u'&');
@@ -244,8 +265,7 @@ void DriveBar::showMenu()
         action->setChecked(button->isChecked());
         action->setEnabled(button->isEnabled());
         action->setToolTip(button->toolTip());
-        const QString destination = button->property("mount").toString();
-        connect(action, &QAction::triggered, button, [this, destination] { emit driveRequested(destination); });
+        connect(action, &QAction::triggered, button, &QToolButton::click);
     }
     menu.exec(mapToGlobal(QPoint(0, height())));
 }

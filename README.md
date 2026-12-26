@@ -88,7 +88,7 @@ Windows uses the Shell file list and Preferred DropEffect for moves. Linux publi
 
 Each pane highlights its current drive button with the application icon’s orange background (`#C5590B`) and white text.
 
-On Linux, both drive bars and the Alt+F1 and Alt+F2 menus show `/` and separate volumes for mounted disks and SD cards. Snap mounts are hidden. Right-click a mounted removable volume and choose **Unmount** to unmount just that volume. It stays visible but disabled until remounted or disconnected. The lists refresh automatically. Disk detection uses the system's `lsblk` utility and unmounting uses `udisksctl` (UDisks2).
+On Linux, click `~` to open your home folder in that pane. Both drive bars and the Alt+F1 and Alt+F2 menus show `/` followed by volumes in system partition order, including unmounted data partitions. Select an unmounted volume to mount it and open it in the chosen pane. Linux may ask for authorization. Right-click a mounted removable volume and choose **Unmount** to unmount just that volume. Click it again to remount it. The lists refresh automatically using `lsblk`. Mounting and unmounting use `udisksctl` (UDisks2).
 
 On Windows, open `..` or press Backspace at a UNC share root to list that PC's visible disk shares. Go up again to **Network** for PCs remembered from successful visits and connections reported by Windows. Enter opens a PC or share. Ctrl+R refreshes the list. You can also enter `\\server` directly. Hidden shares ending in `$` remain accessible by full path.
 

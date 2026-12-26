@@ -11,7 +11,7 @@
 
 ## Linux and shared desktop checks
 
-- [ ] On a real two-volume SD card, verify both drive bars and Alt+F1/Alt+F2 show root and both volumes without Snap mounts. Unmount one via its context menu. It should remain visible but disabled while the other stays accessible. Check remount, busy errors and removal.
+- [ ] On a real two-volume SD card, verify both drive bars and Alt+F1/Alt+F2 show root and both volumes without Snap mounts. Unmount one via its context menu. It should remain visible and clickable for remounting while the other stays accessible. Check remount, busy errors and removal.
 - [ ] Verify the cursor follows renamed files and folders across sort changes and stays on the same screen row when possible. Check name conflicts and cancellation. Verify Ctrl+Enter insertion and Delete versus F8 in both panes. Verify Shift+Delete separately and check editing focus.
 - [ ] On Linux check marked file drags to a native file manager, cancellation, internal copies and moves, and incoming drops. Repeat clipboard and drag checks on Wayland. Record desktop, session and target applications if problems persist.
 - [ ] Check mount navigation, default applications, F9 terminal launch and trash behavior across Linux desktops and distributions.

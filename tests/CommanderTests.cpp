@@ -654,6 +654,10 @@ cat <<END
 {"blockdevices":[
 {"name":"/dev/root","mountpoint":"/"},
 {"name":"/dev/loop1","type":"loop","mountpoint":"/snap/app/42"},
+{"name":"/dev/fixed1","type":"part","label":"sys","fstype":"ntfs"},
+{"name":"/dev/fixed2","type":"part","fstype":"ntfs","parttype":"de94bba4-06d1-4d40-a16a-bfd50179d6ac"},
+{"name":"/dev/fixed3","type":"part","label":"ssd","fstype":"ntfs"},
+{"name":"/dev/fixed4","type":"part","label":"hdd","fstype":"ntfs"},
 {"name":"/dev/testcard","rm":true},
 {"name":"/dev/testcard1","pkname":"/dev/testcard","label":"Boot","fstype":"vfat","mountpoint":$mount},
 {"name":"/dev/testcard2","pkname":"/dev/testcard","label":"Data","fstype":"ext4","mountpoint":"%2"}]}
@@ -662,6 +666,7 @@ END
         QVERIFY(script("udisksctl", R"sh(
 cd "$(dirname "$0")"
 if test "$*" = "unmount --block-device /dev/testcard1"; then touch unmounted; exit; fi
+if test "$*" = "mount --block-device /dev/testcard1"; then unlink unmounted; exit; fi
 echo "Device busy" >&2
 exit 1
 )sh"));
@@ -684,7 +689,13 @@ exit 1
             return nullptr;
         };
         QTRY_VERIFY(button("Boot") && button("Data"));
-        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 3);
+        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 7);
+        QVERIFY(button("sys") && button("ssd") && button("hdd"));
+        QTRY_VERIFY(button("sys")->x() < button("ssd")->x() && button("ssd")->x() < button("hdd")->x());
+        QVERIFY(button("~"));
+        button("~")->click();
+        QTRY_COMPARE(panes.first()->directory(), QDir::homePath());
+        QCOMPARE(panes.last()->directory(), temp.path());
         const auto orangeDrive = [](QToolButton *drive) {
             const auto image = drive->grab().toImage();
             return image.pixelColor(qRound(3 * image.devicePixelRatio()), image.height() / 2)
@@ -713,7 +724,7 @@ exit 1
             drive->customContextMenuRequested(QPoint(0, 0));
         };
         unmount(button("Boot"));
-        QTRY_VERIFY(button("Boot") && !button("Boot")->isEnabled());
+        QTRY_VERIFY(button("Boot") && button("Boot")->property("mount").toString().isEmpty());
         QVERIFY(button("Data")->isEnabled());
         QVERIFY(!orangeDrive(button("Boot")));
         QVERIFY(orangeDrive(button("Data")));
@@ -721,19 +732,22 @@ exit 1
         capture(&window, "volumes-small");
         for (auto *pane : panes) {
             auto *list = pane->findChild<DriveBar *>();
-            bool disabled = false;
+            bool enabled = false;
             QTimer::singleShot(80, list, [&] {
                 auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
                 if (!menu)
                     return;
                 for (auto *action : menu->actions())
                     if (action->text() == "Boot")
-                        disabled = !action->isEnabled();
+                        enabled = action->isEnabled();
                 menu->close();
             });
             list->showMenu();
-            QVERIFY(disabled);
+            QVERIFY(enabled);
         }
+        button("Boot")->click();
+        QTRY_COMPARE(panes.first()->directory(), card);
+        QCOMPARE(panes.last()->directory(), temp.path());
         bool busy = false;
         QTimer close;
         connect(&close, &QTimer::timeout, &window, [&] {
@@ -743,11 +757,15 @@ exit 1
             }
         });
         close.start(20);
+        button("sys")->click();
+        QTRY_VERIFY(busy);
+        QCOMPARE(panes.first()->directory(), card);
+        busy = false;
         unmount(button("Data"));
         QTRY_VERIFY(busy);
         QVERIFY(button("Data")->isEnabled());
         QVERIFY(QFile(temp.filePath("removed")).open(QIODevice::WriteOnly));
-        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 1);
+        QTRY_COMPARE(bar->findChildren<QToolButton *>().size(), 2);
     }
 #endif
 

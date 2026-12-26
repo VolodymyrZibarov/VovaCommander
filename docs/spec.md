@@ -62,7 +62,7 @@ Use **Pause**, **Resume** or **Cancel current** for the running job. Pausing tak
 
 Each pane highlights its current drive button with the application icon’s orange background (`#C5590B`) and white text.
 
-On Linux, both drive bars and the Alt+F1 and Alt+F2 menus show `/` and separate volumes for mounted disks and SD cards. Snap mounts are hidden. Right-click a mounted removable volume and choose **Unmount** to unmount just that volume. It stays visible but disabled until remounted or disconnected. The lists refresh automatically. Disk detection uses the system's `lsblk` utility and unmounting uses `udisksctl` (UDisks2).
+On Linux, click `~` to open your home folder in that pane. Both drive bars and the Alt+F1 and Alt+F2 menus show `/` followed by volumes in system partition order, including unmounted data partitions. Select an unmounted volume to mount it and open it in the chosen pane. Linux may ask for authorization. Right-click a mounted removable volume and choose **Unmount** to unmount just that volume. Click it again to remount it. The lists refresh automatically using `lsblk`. Mounting and unmounting use `udisksctl` (UDisks2).
 
 On Windows, drive buttons and the Alt+F1 and Alt+F2 menus show the letter and volume name. Unlabeled mapped drives use the share name when available. Labels load in the background. Narrow buttons shorten long names and keep the full label in the tooltip and menu. Ctrl+\ opens the active drive or share root. Each path row shows available and total space in decimal units. Startup restores the last normal window size. Position, maximization, splitter widths and sorting reset each launch. Each pane fits column widths to the current listing whenever it enters a folder or finishes calculating a folder size until the user resizes a column by dragging a header boundary. After that, the pane retains the manually adjusted column widths for the session. Resizing the window or moving the pane divider scales column widths proportionally.
 
@@ -187,6 +187,8 @@ Check that a fast same-volume move completes without a progress dialog. Use a de
 - Linux validation on other distributions and desktops, including mount navigation, default applications and trash behavior.
 
 ### Linux verification record
+
+2026-12-26 · Linux drive navigation. Verified the actual unmounted sys, ssd and hdd labels in partition order on X11. Inspected both window sizes in `build/pane-native`. Temporary fixtures covered home navigation, mount and unmount, busy errors, recovery partition filtering and removal. Physical mounting and desktop authorization remain untested.
 
 2026-12-21 · Version 0.5.1 built with Linux Qt 6.10.3 Release and refreshed the portable install. Confirmed the CMake project version and compiler definition. Tests and portable startup were skipped at the user’s request. Windows build and verification remain pending.
 

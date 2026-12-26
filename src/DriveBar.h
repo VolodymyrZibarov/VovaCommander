@@ -18,6 +18,9 @@ public:
 #endif
 
 signals:
+#ifdef Q_OS_LINUX
+    void homeRequested();
+#endif
     void driveRequested(const QString &path);
 
 private:
