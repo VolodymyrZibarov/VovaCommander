@@ -53,6 +53,7 @@
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QTreeView>
+#include <QValidator>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -396,6 +397,28 @@ bool matchesSearch(const QModelIndex &index, const QString &prefix)
     return !prefix.isEmpty() && name != QStringLiteral("..") && name.startsWith(prefix, Qt::CaseInsensitive);
 }
 
+class SearchValidator final : public QValidator
+{
+public:
+    explicit SearchValidator(QTreeView *view) : QValidator(view), view_(view) {}
+
+    State validate(QString &text, int &) const override
+    {
+        if (text.isEmpty())
+            return Acceptable;
+        const auto root = view_->rootIndex();
+        const auto *model = view_->model();
+        const int count = model->rowCount(root);
+        for (int row = 0; row < count; ++row)
+            if (matchesSearch(model->index(row, 0, root), text))
+                return Acceptable;
+        return Invalid;
+    }
+
+private:
+    QTreeView *view_;
+};
+
 class FileSelectionDelegate final : public QStyledItemDelegate
 {
 public:
@@ -455,6 +478,8 @@ public:
         item.state.setFlag(QStyle::State_Selected, searchCursor);
         const auto textRole = searchCursor ? QPalette::HighlightedText : QPalette::Text;
         if (marked) {
+            if (searchCursor)
+                item.palette.setColor(QPalette::Highlight, item.palette.color(QPalette::AlternateBase));
             item.palette.setColor(textRole, iconOrange);
         } else if (executable) {
             const auto backgroundRole = searchCursor ? QPalette::Highlight : QPalette::Base;
@@ -640,6 +665,8 @@ public:
     {
         if (index.isValid() && index.column() == attrColumn && role == Qt::DisplayRole)
             return attributes(mapToSource(index));
+        if (role == Qt::FontRole && index.column() == static_cast<int>(FilePanel::SortColumn::Size))
+            return sizeFont_;
         if (index.isValid() && role == Qt::TextAlignmentRole) {
             if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
                 return int(Qt::AlignLeft | Qt::AlignVCenter);
@@ -869,6 +896,7 @@ private:
     QPersistentModelIndex folder_;
     bool showParent_ = false;
     bool rowsVisible_ = true;
+    const QFont sizeFont_ = AppFonts::preview();
     QCollator names_;
 };
 
@@ -1000,6 +1028,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
             focusList();
     });
     connect(view_, &QTreeView::activated, this, &FilePanel::openItem);
+    searchEdit_->setValidator(new SearchValidator(view_));
     connect(searchEdit_, &QLineEdit::textChanged, this, [this] { selectSearchMatch(); });
     connect(searchEdit_, &QLineEdit::returnPressed, this, [this] {
         const QModelIndex match = view_->currentIndex();
@@ -1016,10 +1045,10 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
         if (!searchEdit_->text().isEmpty() && !matchesSearch(view_->currentIndex(), searchEdit_->text()))
             selectSearchMatch();
     });
-    connect(filteredModel_, &QAbstractItemModel::rowsInserted, this, &FilePanel::invalidateTotals);
-    connect(filteredModel_, &QAbstractItemModel::rowsRemoved, this, &FilePanel::invalidateTotals);
-    connect(filteredModel_, &QAbstractItemModel::modelReset, this, &FilePanel::invalidateTotals);
-    connect(filteredModel_, &QAbstractItemModel::dataChanged, this, &FilePanel::invalidateTotals);
+    connect(filteredModel_, &QAbstractItemModel::rowsInserted, this, &FilePanel::scheduleListingUpdate);
+    connect(filteredModel_, &QAbstractItemModel::rowsRemoved, this, &FilePanel::scheduleListingUpdate);
+    connect(filteredModel_, &QAbstractItemModel::modelReset, this, &FilePanel::scheduleListingUpdate);
+    connect(filteredModel_, &QAbstractItemModel::dataChanged, this, &FilePanel::scheduleListingUpdate);
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
             this, &FilePanel::selectionChanged);
     connect(view_->selectionModel(), &QItemSelectionModel::selectionChanged,
@@ -1037,7 +1066,6 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
                 }
                 if (runningFolderValid_) {
                     filteredModel_->setFolderSize(runningFolder_, stats);
-                    static_cast<FileTreeView *>(view_)->refreshAutoColumnWidths();
                 }
             } else {
                 filteredModel_->forgetFolderSize(runningFolder_);
@@ -1131,7 +1159,13 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
                 focusList();
                 return true;
             }
-            if (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down) {
+            const bool arrow = key->key() == Qt::Key_Up || key->key() == Qt::Key_Down;
+            const bool insert = key->key() == Qt::Key_Insert && key->modifiers() == Qt::NoModifier;
+            if (arrow || insert) {
+                const auto current = view_->currentIndex();
+                if ((insert || key->modifiers() == Qt::ShiftModifier)
+                    && matchesSearch(current, searchEdit_->text()) && !currentItem().filePath().isEmpty())
+                    view_->selectionModel()->select(current, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
                 selectSearchMatch(key->key() == Qt::Key_Up ? -1 : 1);
                 return true;
             }
@@ -1325,14 +1359,16 @@ void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
     }
 }
 
-void FilePanel::invalidateTotals()
+void FilePanel::scheduleListingUpdate()
 {
     // Coalesce model updates. Marking a row alone never rescans the listing.
-    if (totalsDirty_)
+    if (listingUpdatePending_)
         return;
-    totalsDirty_ = true;
+    listingUpdatePending_ = true;
     QTimer::singleShot(0, this, [this] {
-        totalsDirty_ = false;
+        listingUpdatePending_ = false;
+        if (!loadingDirectory_)
+            static_cast<FileTreeView *>(view_)->refreshAutoColumnWidths();
         totals_ = {};
         const auto root = view_->rootIndex();
         const int count = filteredModel_->rowCount(root);
@@ -1363,7 +1399,7 @@ void FilePanel::updateSelectionSummary()
         suffix.append(QStringLiteral(" (counting…)"));
     if (inArchive() && archive_->skipped())
         suffix += QStringLiteral("    Unsafe names skipped: %1").arg(archive_->skipped());
-    selectionSummary_->setCounts(prefix, bytes(marked) + u'/' + bytes(totals_), suffix);
+    selectionSummary_->setCounts(prefix, bytes(marked) + QStringLiteral(" / ") + bytes(totals_), suffix);
 }
 
 void FilePanel::closeSearch()
@@ -1650,7 +1686,7 @@ void FilePanel::loadLocalDirectory(const QString &directory, const QString &curs
 
 void FilePanel::finishDirectoryLoad()
 {
-    invalidateTotals();
+    scheduleListingUpdate();
     loadingDirectory_ = false;
     requestedDirectory_.clear();
     if (directoryProgress_) {
@@ -1756,7 +1792,7 @@ void FilePanel::switchListing(QAbstractItemModel *source, const QModelIndex &roo
     restoreMarks(marks);
     restoreCursor(cursor);
     view_->verticalScrollBar()->setValue(scroll);
-    invalidateTotals();
+    scheduleListingUpdate();
 }
 
 void FilePanel::freezeListing()
@@ -1895,7 +1931,7 @@ void FilePanel::showTemporary(QStandardItemModel *model, const QString &title, c
     pathLabel_->setToolTip(title);
     pathStack_->setCurrentWidget(pathLabel_);
     restoreCursor(cursor);
-    invalidateTotals();
+    scheduleListingUpdate();
     emit currentItemChanged();
     focusList();
 }
@@ -1922,7 +1958,7 @@ void FilePanel::leaveTemporary()
     restoreMarks(previousMarks_);
     previousMarks_.clear();
     restoreCursor(savedCursor_);
-    invalidateTotals();
+    scheduleListingUpdate();
     emit currentItemChanged();
     focusList();
 }

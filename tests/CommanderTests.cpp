@@ -57,6 +57,7 @@
 #include <QSplitter>
 #include <QStyleHints>
 #include <QTemporaryDir>
+#include <QHeaderView>
 #include <QTest>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -377,7 +378,7 @@ private slots:
         QCOMPARE(failure.data().toString(), QString("<read failed>"));
         QVERIFY(!(failure.flags() & Qt::ItemIsSelectable));
         QVERIFY(!failure.data(Qt::ToolTipRole).toString().isEmpty());
-        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
         QVERIFY(!userSettings().value("navigation/showFolderReadWarnings").toBool());
         QTRY_VERIFY(window.isActiveWindow());
         QTest::keyClick(view, Qt::Key_End);
@@ -403,7 +404,7 @@ private slots:
         QCOMPARE(QProcess::execute(QStringLiteral("icacls.exe"), {native, "/remove:d", account}), 0);
         QTest::keyClick(view, Qt::Key_R, Qt::ControlModifier);
         QTRY_COMPARE(view->model()->index(1, 0, view->rootIndex()).data().toString(), QString("inside"));
-        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/1    Folders 0/0    Bytes 0/0");
+        QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/1    Folders 0/0    Bytes 0 / 0");
         capture(&window, "read-recovered-small");
         QAction *settings = nullptr;
         for (auto *action : window.findChildren<QAction *>()) {
@@ -539,11 +540,52 @@ private slots:
         QTRY_VERIFY(rightRow->isVisible());
     }
 
+    void liveColumnWidths()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto panes = window.findChildren<FilePanel *>();
+        auto *automatic = panes.first()->findChild<QTreeView *>();
+        auto *manual = panes.last()->findChild<QTreeView *>();
+        QTRY_COMPARE(panes.first()->directory(), temp.path());
+        QTRY_COMPARE(panes.last()->directory(), temp.path());
+        QTRY_COMPARE(automatic->model()->rowCount(automatic->rootIndex()), 1);
+        QTRY_COMPARE(manual->model()->rowCount(manual->rootIndex()), 1);
+        const int initial = automatic->columnWidth(1);
+        auto *header = manual->header();
+        const QPoint edge(header->sectionViewportPosition(2) - 1, header->height() / 2);
+        const int before = manual->columnWidth(1);
+        QTest::mousePress(header->viewport(), Qt::LeftButton, {}, edge);
+        QTest::mouseMove(header->viewport(), edge + QPoint(20, 0));
+        QTest::mouseRelease(header->viewport(), Qt::LeftButton, {}, edge + QPoint(20, 0));
+        const int adjusted = manual->columnWidth(1);
+        QVERIFY(adjusted > before);
+
+        QFile file(temp.filePath("file.longextension"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QTRY_VERIFY(automatic->columnWidth(1) > initial);
+        QTRY_COMPARE(manual->model()->rowCount(manual->rootIndex()), 2);
+        QCOMPARE(manual->columnWidth(1), adjusted);
+        capture(&window, "live-columns");
+        QVERIFY(file.remove());
+        QTRY_COMPARE(automatic->columnWidth(1), initial);
+        QCOMPARE(manual->columnWidth(1), adjusted);
+    }
+
     void prefixSearchPosition()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         QVERIFY(QDir(temp.path()).mkdir("Documents"));
+        QVERIFY(QDir(temp.path()).mkdir("Music"));
+        QVERIFY(QFile(temp.filePath("dog.txt")).open(QIODevice::WriteOnly));
         userSettings().setValue("panes/left", temp.path());
         userSettings().setValue("panes/right", temp.path());
         CommanderWindow window;
@@ -554,7 +596,7 @@ private slots:
         QVERIFY(view);
         auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
         QVERIFY(panel);
-        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 4);
         auto *totals = panel->findChild<QLabel *>("paneTotals");
         QVERIFY(totals);
         const int top = view->y();
@@ -566,6 +608,23 @@ private slots:
         QVERIFY(edit->geometry().bottom() < totals->y());
         QCOMPARE(view->y(), top);
         QCOMPARE(panel->currentItem().fileName(), QString("Documents"));
+        QTest::keyClick(edit, Qt::Key_X);
+        QTest::keyClick(edit, Qt::Key_Z, Qt::AltModifier);
+        QCOMPARE(edit->text(), "d");
+        QTest::keyClick(edit, Qt::Key_O);
+        QCOMPARE(edit->text(), "do");
+        QTest::keyClick(edit, Qt::Key_Insert);
+        QCOMPARE(panel->currentItem().fileName(), "dog.txt");
+        QCOMPARE(panel->markedItems().size(), 1);
+        QTest::keyClick(edit, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(panel->currentItem().fileName(), "Documents");
+        QCOMPARE(panel->markedItems().size(), 2);
+        QTest::keyClick(edit, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(panel->currentItem().fileName(), "dog.txt");
+        QCOMPARE(panel->markedItems().size(), 1);
+        QCOMPARE(panel->markedItems().first().fileName(), "dog.txt");
+        QCOMPARE(edit->text(), "do");
+        QVERIFY(edit->hasFocus());
         capture(&window, "prefix-search");
         window.resize(880, 540);
         QTRY_VERIFY(edit->y() > view->geometry().bottom());
@@ -1123,7 +1182,7 @@ exit 1
             QTest::keyClick(input, Qt::Key_Return);
             QTRY_COMPARE(panel->directory(), unc);
             QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 2);
-            QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/1    Bytes 0/0");
+            QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/1    Bytes 0 / 0");
             QCOMPARE(opposite->directory(), root.path());
             QCOMPARE(line->directoryCommandPath(R"(cd\folder)"), unc.section(u'/', 0, 3) + "/folder");
             capture(&window, "cd-unc");
@@ -1861,13 +1920,15 @@ exit 1
         QTRY_COMPARE(panel->directory(), temp.path());
         panel->focusCreatedFolder(temp.path(), "program");
         QTRY_COMPARE(panel->currentItem().fileName(), "program");
+        const auto sizeFont = view->currentIndex().siblingAtColumn(2).data(Qt::FontRole).value<QFont>();
+        QCOMPARE(sizeFont.family(), AppFonts::preview().family());
         QTest::keyClick(view, Qt::Key_Space);
         auto *label = panel->findChild<QLabel *>("paneTotals");
-        QTRY_VERIFY(label->text().endsWith("Bytes 1 234 567 890/2 469 135 780"));
+        QTRY_VERIFY(label->text().endsWith("Bytes 1 234 567 890 / 2 469 135 780"));
         panel->focusCreatedFolder(temp.path(), "folder");
         QTRY_COMPARE(panel->currentItem().fileName(), "folder");
         QTest::keyClick(view, Qt::Key_Space);
-        QTRY_VERIFY(label->text().endsWith("Bytes 2 469 135 780/3 703 703 670"));
+        QTRY_VERIFY(label->text().endsWith("Bytes 2 469 135 780 / 3 703 703 670"));
         QTest::keyClick(view, Qt::Key_Q, Qt::ControlModifier);
         auto *preview = window.findChild<QPlainTextEdit *>();
         QVERIFY(preview);
@@ -1935,25 +1996,25 @@ exit 1
         QCOMPARE(labels.size(), 2);
         auto *other = labels.first() == label ? labels.last() : labels.first();
         QTRY_COMPARE(panel->directory(), root.path());
-        QTRY_COMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0/1 234");
-        QTRY_COMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        QTRY_COMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0 / 1 234");
+        QTRY_COMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
         QCoreApplication::processEvents();
         capture(&window, "totals");
         panel->focusCreatedFolder(root.path(), "report.txt");
         QTRY_COMPARE(panel->currentItem().fileName(), "report.txt");
         QTest::keyClick(view, Qt::Key_Space);
-        QCOMPARE(label->text(), "Files 1/1    Folders 0/2    Bytes 1 234/1 234");
+        QCOMPARE(label->text(), "Files 1/1    Folders 0/2    Bytes 1 234 / 1 234");
         panel->focusCreatedFolder(root.path(), "Documents");
         QTRY_COMPARE(panel->currentItem().fileName(), "Documents");
         QTest::keyClick(view, Qt::Key_Space);
-        QTRY_COMPARE(label->text(), "Files 1/1    Folders 1/2    Bytes 1 239/1 239");
+        QTRY_COMPARE(label->text(), "Files 1/1    Folders 1/2    Bytes 1 239 / 1 239");
         window.resize(880, 540);
         capture(&window, "totals-small");
         view->selectionModel()->clearSelection();
-        QCOMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0/1 239");
+        QCOMPARE(label->text(), "Files 0/1    Folders 0/2    Bytes 0 / 1 239");
         QVERIFY(file.remove());
-        QTRY_COMPARE(label->text(), "Files 0/0    Folders 0/2    Bytes 0/5");
-        QCOMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0/0");
+        QTRY_COMPARE(label->text(), "Files 0/0    Folders 0/2    Bytes 0 / 5");
+        QCOMPARE(other->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
         window.close();
         userSettings().clear();
     }
@@ -2331,7 +2392,7 @@ exit 1
         QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
         QCOMPARE(panel->markedItems().size(), 3);
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
-                     "Files 3/3    Folders 0/0    Bytes 15/15");
+                     "Files 3/3    Folders 0/0    Bytes 15 / 15");
         QTest::keyClick(view, Qt::Key_End);
         capture(&window, "results");
         window.resize(870, 490);
@@ -3835,11 +3896,11 @@ exit 1
         QVERIFY(panel->inArchive());
         QCOMPARE(view->model()->rowCount(view->rootIndex()), 3);
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
-                     "Files 0/1    Folders 0/1    Bytes 0/10    Unsafe names skipped: 1");
+                     "Files 0/1    Folders 0/1    Bytes 0 / 10    Unsafe names skipped: 1");
         QVERIFY(applyMask(view, Qt::Key_Plus, "*"));
         QCOMPARE(panel->markedItems().size(), 2);
         QTRY_COMPARE(panel->findChild<QLabel *>("paneTotals")->text(),
-                     "Files 1/1    Folders 1/1    Bytes 10/10    Unsafe names skipped: 1");
+                     "Files 1/1    Folders 1/1    Bytes 10 / 10    Unsafe names skipped: 1");
         QTRY_VERIFY(window.isActiveWindow());
         QVERIFY(applyMask(view, Qt::Key_Minus, "folder"));
         QCOMPARE(panel->markedItems().size(), 1);
@@ -3886,6 +3947,9 @@ exit 1
         QVERIFY(queue);
         std::function<void()> release;
         queue->submit(true, "Copy", "item", out, [&](auto, auto done) { release = done; });
+        // Keep the F5 shortcut in the archive pane while the placeholder job runs.
+        queue->hide();
+        QTRY_VERIFY(view->hasFocus());
         QString requested;
         QTimer::singleShot(100, &window, [&] {
             auto *prompt = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());

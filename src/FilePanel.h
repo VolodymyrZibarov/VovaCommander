@@ -97,7 +97,7 @@ private:
         bool incomplete = false;
     };
     void countRow(Totals &totals, const QModelIndex &index) const;
-    void invalidateTotals();
+    void scheduleListingUpdate();
     void updateSelectionSummary();
     void editPath();
     void selectSearchMatch(int direction = 0);
@@ -128,7 +128,7 @@ private:
     QTreeView *view_;
     ByteCountLabel *selectionSummary_;
     Totals totals_;
-    bool totalsDirty_ = false;
+    bool listingUpdatePending_ = false;
     QLabel *resultPath_;
     std::unique_ptr<ZipBrowser> archive_;
     QStandardItemModel *temporaryModel_ = nullptr;
