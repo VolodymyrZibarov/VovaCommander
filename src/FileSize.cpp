@@ -1,41 +1,8 @@
 #include "FileSize.h"
 
+#include "TextColors.h"
+
 #include <QPainter>
-#include <array>
-#include <cmath>
-
-namespace {
-
-double luminance(const QColor &color)
-{
-    const auto linear = [](double channel) {
-        return channel <= 0.04045 ? channel / 12.92 : std::pow((channel + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) + 0.0722 * linear(color.blueF());
-}
-
-std::array<QColor, 4> byteColors(const QColor &background)
-{
-    const double base = luminance(background);
-    const bool dark = base < 0.179;
-    std::array<QColor, 4> colors = dark
-        ? std::array<QColor, 4>{QColor("#b3b3b3"), QColor("#cccccc"), QColor("#ff8080"), QColor("#e8b954")}
-        : std::array<QColor, 4>{QColor("#5c5c5c"), QColor("#707070"), QColor("#cc4343"), QColor("#b58d38")};
-    // Blend toward white or black only as far as needed for small text.
-    for (auto &color : colors) {
-        const QColor original = color;
-        for (int step = 1; step <= 20; ++step) {
-            const double ink = luminance(color);
-            if ((qMax(ink, base) + 0.05) >= 4.5 * (qMin(ink, base) + 0.05))
-                break;
-            const auto blend = [=](int c) { return (c * (20 - step) + (dark ? 255 : 0) * step) / 20; };
-            color.setRgb(blend(original.red()), blend(original.green()), blend(original.blue()));
-        }
-    }
-    return colors;
-}
-
-} // namespace
 
 QList<QTextLayout::FormatRange> byteFormats(QStringView text, const QColor &background)
 {
@@ -43,7 +10,9 @@ QList<QTextLayout::FormatRange> byteFormats(QStringView text, const QColor &back
     static thread_local QColor lastBackground;
     static thread_local std::array<QColor, 4> colors;
     if (lastBackground != background) {
-        colors = byteColors(background);
+        colors = TextColors::forBackground<4>(background,
+            {QColor("#5c5c5c"), QColor("#707070"), QColor("#cc4343"), QColor("#b58d38")},
+            {QColor("#b3b3b3"), QColor("#cccccc"), QColor("#ff8080"), QColor("#e8b954")});
         lastBackground = background;
     }
     QList<QTextLayout::FormatRange> ranges;

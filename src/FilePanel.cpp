@@ -1,5 +1,6 @@
 #include "FilePanel.h"
 #include "AppColors.h"
+#include "TextColors.h"
 #include "AppFonts.h"
 #include "PaneIntegration.h"
 
@@ -102,6 +103,7 @@ const auto attributeSample = QStringLiteral("rahs");
 #endif
 constexpr int attrColumn = static_cast<int>(FilePanel::SortColumn::Attributes);
 constexpr int NetworkTargetRole = Qt::UserRole + 56;
+constexpr int ModifiedRole = Qt::UserRole + 58;
 constexpr int ExecutableRole = Qt::UserRole + 54;
 #ifdef Q_OS_LINUX
 constexpr int SymbolicLinkRole = Qt::UserRole + 55;
@@ -419,12 +421,48 @@ private:
     QTreeView *view_;
 };
 
+QColor modifiedColor(const QDateTime &modified, const QColor &background, QTimer &refresh)
+{
+    static thread_local QColor lastBackground;
+    static thread_local std::array<QColor, 9> colors;
+    if (background != lastBackground) {
+        colors = TextColors::forBackground<9>(background,
+            {QColor("#00734f"), QColor("#368000"), QColor("#677600"),
+             QColor("#926e00"), QColor("#796d3c"), QColor("#746f60"),
+             QColor("#707070"), QColor("#825f63"), QColor("#bc2638")},
+            {QColor("#4be6a1"), QColor("#99da51"), QColor("#d4d957"),
+             QColor("#ffcf50"), QColor("#e1d39a"), QColor("#d3d0be"),
+             QColor("#c0c0c0"), QColor("#cfb3b6"), QColor("#ff777f")});
+        lastBackground = background;
+    }
+
+    const auto now = QDateTime::currentDateTime();
+    const QDateTime boundaries[] = {
+        modified.addSecs(60), modified.addSecs(600), modified.addSecs(3600),
+        modified.addSecs(86400), modified.addSecs(7 * 86400),
+        modified.addMonths(1), modified.addYears(1), modified.addYears(10)
+    };
+    for (size_t i = 0; i < std::size(boundaries); ++i) {
+        if (now < boundaries[i]) {
+            // One timer per pane, armed for the next visible change.
+            const int delay = int(qMin<qint64>(now.msecsTo(boundaries[i]), 86400000));
+            if (!refresh.isActive() || delay < refresh.remainingTime())
+                refresh.start(delay);
+            return colors[i];
+        }
+    }
+    return colors.back();
+}
+
 class FileSelectionDelegate final : public QStyledItemDelegate
 {
 public:
     FileSelectionDelegate(FilePanel *panel, QTreeView *view, const QLineEdit *searchEdit)
         : QStyledItemDelegate(view), panel_(panel), view_(view), searchEdit_(searchEdit)
     {
+        dateRefresh_.setSingleShot(true);
+        dateRefresh_.setTimerType(Qt::PreciseTimer);
+        connect(&dateRefresh_, &QTimer::timeout, view, [view] { view->viewport()->update(); });
     }
 
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override
@@ -458,13 +496,16 @@ public:
             && index.siblingAtColumn(0) == view_->currentIndex().siblingAtColumn(0)
             && matchesSearch(index, searchEdit_->text());
         const bool sizeColumn = index.column() == static_cast<int>(FilePanel::SortColumn::Size);
-        const bool executable = !marked && index.data(ExecutableRole).toBool();
+        const auto column = static_cast<FilePanel::SortColumn>(index.column());
+        const bool nameOrExt = column == FilePanel::SortColumn::Name || column == FilePanel::SortColumn::Ext;
+        const bool dateColumn = column == FilePanel::SortColumn::Modified;
+        const bool executable = nameOrExt && !marked && index.data(ExecutableRole).toBool();
 #ifdef Q_OS_LINUX
         const bool linked = index.column() == 0 && index.data(SymbolicLinkRole).toBool();
 #else
         const bool linked = false;
 #endif
-        if (!marked && !searchCursor && !executable && !linked && !sizeColumn) {
+        if (!marked && !searchCursor && !executable && !linked && !sizeColumn && !dateColumn) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
@@ -477,29 +518,34 @@ public:
 #endif
         item.state.setFlag(QStyle::State_Selected, searchCursor);
         const auto textRole = searchCursor ? QPalette::HighlightedText : QPalette::Text;
-        if (marked) {
-            if (searchCursor)
-                item.palette.setColor(QPalette::Highlight, item.palette.color(QPalette::AlternateBase));
+        if (marked && searchCursor) {
+            item.palette.setColor(QPalette::Highlight, item.palette.color(QPalette::AlternateBase));
+            item.palette.setColor(textRole, item.palette.color(QPalette::Text));
+        }
+        const auto background = item.palette.color(searchCursor ? QPalette::Highlight : QPalette::Base);
+        if (dateColumn && !item.text.isEmpty()) {
+            const auto modified = index.data(ModifiedRole).toDateTime();
+            if (modified.isValid())
+                item.palette.setColor(textRole, modifiedColor(modified, background, dateRefresh_));
+        } else if (marked && nameOrExt) {
             item.palette.setColor(textRole, iconOrange);
         } else if (executable) {
-            const auto backgroundRole = searchCursor ? QPalette::Highlight : QPalette::Base;
-            const bool dark = item.palette.color(backgroundRole).lightness() < 128;
+            const bool dark = background.lightness() < 128;
             item.palette.setColor(textRole, QColor(dark ? "#79D98A" : "#176A32"));
         }
         QStyle *style = item.widget ? item.widget->style() : QApplication::style();
-        if (sizeColumn && !marked && !item.text.isEmpty() && item.text.front() != u'<') {
+        if (sizeColumn && !item.text.isEmpty() && item.text.front() != u'<') {
             const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, &item, item.widget) + 1;
             const QRect rect = style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget)
                                    .adjusted(margin, 0, -margin, 0);
             const QString text = item.text;
             item.text.clear();
             style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
-            const auto background = searchCursor ? QPalette::Highlight : QPalette::Base;
             const auto visible = item.fontMetrics.elidedText(text, item.textElideMode, rect.width());
             if (visible.isEmpty())
                 return;
             QTextLayout layout(visible, item.font, painter->device());
-            layout.setFormats(byteFormats(text, item.palette.color(background)));
+            layout.setFormats(byteFormats(text, background));
             layout.beginLayout();
             auto line = layout.createLine();
             line.setLineWidth(rect.width());
@@ -549,6 +595,7 @@ private:
     FilePanel *panel_;
     QTreeView *view_;
     const QLineEdit *searchEdit_;
+    mutable QTimer dateRefresh_;
 };
 
 bool hasParent(const QString &path)
@@ -673,6 +720,8 @@ public:
             if (index.column() == static_cast<int>(FilePanel::SortColumn::Size))
                 return int(Qt::AlignRight | Qt::AlignVCenter);
         }
+        if (index.isValid() && role == ModifiedRole)
+            return fileInfo(index).lastModified();
         if (index.isValid() && role == ExecutableRole) {
             const auto nameIndex = index.siblingAtColumn(0);
             const auto virtualFolder = nameIndex.data(VirtualFolderRole);
