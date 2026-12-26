@@ -11,8 +11,8 @@ QList<QTextLayout::FormatRange> byteFormats(QStringView text, const QColor &back
     static thread_local std::array<QColor, 4> colors;
     if (lastBackground != background) {
         colors = TextColors::forBackground<4>(background,
-            {QColor("#5c5c5c"), QColor("#707070"), QColor("#cc4343"), QColor("#b58d38")},
-            {QColor("#b3b3b3"), QColor("#cccccc"), QColor("#ff8080"), QColor("#e8b954")});
+            {QColor("#5c5c5c"), QColor("#707070"), QColor("#a35757"), QColor("#917339")},
+            {QColor("#b3b3b3"), QColor("#cccccc"), QColor("#dfa1a1"), QColor("#dbbd80")});
         lastBackground = background;
     }
     QList<QTextLayout::FormatRange> ranges;
