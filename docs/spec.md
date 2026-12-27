@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.5
+## Windows v0.6.0
 
 ### Distribution
 
@@ -427,3 +427,5 @@ Interactive space map (2026-12-27). MSVC x64 Qt 6.10.3 Release passed 12 focused
 Inspect used space (2026-12-27). Windows x64 MSVC Qt 6.10.3 Release passed seven focused Qt results and portable startup and normal shutdown with a system-only PATH. Verified Ctrl+I and F1 help, both drag buttons, off-screen panning and the four-map travel limit, centered 200-logical-pixel overviews in both orientations, Fit, pixel-identical wheel round trips and one-byte file selection. Inspected space-overview, space-overview-tall and space-shortcut under build/space-checks. Linux and release-wide tests were not run.
 
 Space map rendering (2026-12-27). The original map left 353 interior pixels uncovered on a fixture with 2,048 small files. The revised renderer left zero at both tested sizes. Verified area-weighted blending of 301 contributions per pixel across a block boundary at 0.8×, 1× and 2× device scale. Checked the outer selection edge and label dimensions within one device pixel after nested selections and zoom. Inspected default, resized and zoomed Qt captures under build/space-checks. MSVC x64 Qt 6.10.3 Release passed eight focused Qt results and system-only PATH portable startup and shutdown. Full-drive performance, Linux and release-wide tests were not exercised.
+
+Version 0.6.0 (2026-12-27). Windows x64 Release with MSVC and Qt 6.10.3 passed all 85 logged Qt results with no skips and CTest on the first run. Qt logged non-failing Windows dialog geometry warnings at 0.8 scale. Inspector tests also passed at the hosted workflow’s 0.6 scale. Verified portable startup and normal exit with a system-only PATH and the 0.6.0 title. Local packaging passed the extracted app, nativeZip, selectiveZip, paneTotals, ZIP integrity and SHA-256 checks. Linux was not tested.
