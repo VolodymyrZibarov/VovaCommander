@@ -11,6 +11,8 @@ struct SpaceNode
     SpaceNode *parent = nullptr;
     bool directory = false;
     bool removed = false;
+    quint8 ageBand = 0;
+    quint32 shade = 0;
     qint64 bytes = 0;
     qint64 removedBytes = 0;
     qint64 cumulative = 0;

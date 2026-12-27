@@ -1,6 +1,9 @@
 #include "SpaceTree.h"
+#include "TextColors.h"
 
+#include <QDateTime>
 #include <QDir>
+#include <chrono>
 #include <QFileInfo>
 #include <QStorageInfo>
 #include <algorithm>
@@ -51,7 +54,23 @@ qint64 SpaceTree::unknown() const
 
 namespace {
 
-void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &cancel, int &errors)
+// Use one clock sample for the snapshot and the file list's Date Modified cutoffs.
+// directory_entry caches the native modification time on Windows.
+using FileTime = std::filesystem::file_time_type;
+struct ScanClock
+{
+    FileTime fileTime = FileTime::clock::now();
+    QDateTime now = QDateTime::currentDateTime();
+
+    quint8 band(FileTime modified) const
+    {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(modified - fileTime);
+        return TextColors::modifiedBand(now.addMSecs(elapsed.count()), now);
+    }
+};
+
+void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &cancel,
+             int &errors, const ScanClock &clock)
 {
     std::error_code error;
     std::filesystem::directory_iterator it(QDir(path).filesystemPath(), error), end;
@@ -83,9 +102,10 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         auto node = std::make_unique<SpaceNode>();
         node->name = QFileInfo(it->path()).fileName();
         node->parent = &folder;
+        node->shade = quint32(qHashMulti(0, folder.shade, node->name));
         node->directory = directory;
         if (directory)
-            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, errors);
+            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, errors, clock);
         else {
             const auto bytes = it->file_size(failure);
             if (failure) {
@@ -93,6 +113,8 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
                 continue;
             }
             node->bytes = qint64(bytes);
+            const auto modified = it->last_write_time(failure);
+            node->ageBand = failure ? 6 : clock.band(modified);
         }
         if (node->bytes > 0)
             folder.children.push_back(std::move(node));
@@ -136,5 +158,5 @@ void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel)
         }
     }
 #endif
-    collect(root, root.name, cancel, errors);
+    collect(root, root.name, cancel, errors, ScanClock{});
 }

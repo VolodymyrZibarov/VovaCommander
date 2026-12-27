@@ -32,13 +32,17 @@ Alt+F7 shows filename and folder path in separate columns. A plain filename frag
 
 Choose **Commands > Analyze used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
 
-Hover over a block for its path and size. The center of a nested file larger than 10 × 10 pixels shows that file’s details. Left clicks still target the immediate child of the displayed folder. Double-click or press Enter to enter a folder. Use **Up** or Backspace to return.
+Roll the wheel to zoom around the pointer. Drag with the left button to pan. **Fit** or **0** restores the original map. The map stays grouped by folder. File colors use the same age cutoffs and palette as the Date Modified column, measured at scan time. Each file has its own diagonal shading.
 
-Right-click a block and choose **Reveal in active pane** to open the containing folder and place the cursor on the item shown in the tooltip. The analyzer stays open with its location and marks intact. Removed items, Free space and Unknown have no reveal action.
+Hover to see the file path, size and age. Click once to select the outermost block. Repeated clicks descend one folder at a time until the file is selected. Dashed outlines show the selected item and its parents. Click another branch to change the selection below the shared parent. Backspace selects the parent. The bottom field shows the selected path.
 
-Move with the arrows. Shift+arrows toggle the current mark and move. Insert toggles and advances in size order. Space and Ctrl+click toggle a mark. F8 or Delete moves marked items to the trash, or the current item when nothing is marked. Shift+Delete permanently deletes. Check the names in the confirmation, especially when deleting a folder and all its contents.
+Right-click inside the selection and choose **Reveal in active pane** to focus that file or folder in its containing directory. Elsewhere the command targets the file under the pointer. The analyzer stays open. Removed files, Free space and Unknown have no reveal action.
 
-The map keeps the original layout. Successful removals appear in red, including inside parent folders. The folder total excludes those bytes. Drive figures reflect the initial scan. Close and reopen the analyzer to include external changes or refresh drive space.
+Move among visible siblings with the arrows. Shift+arrows toggle the current mark and move. Insert toggles and advances in size order. Space and Ctrl+click toggle a mark. Marks are limited to one containing folder. Selecting an item with a different parent clears the previous marks.
+
+**F8** or **Delete** moves the marked items to the trash. With no marks it acts on the deepest selected folder or file. **Shift+Delete** permanently deletes. To act on just one file, right-click it and choose **Move file to trash** or **Permanently delete file**, even when a folder is selected. Before confirmation the map fits all targets into view, highlights them in orange and dims everything else. Check the highlighted area and path before confirming. Deleting a folder includes all of its current contents.
+
+The map retains its layout after deletion. Successful removals appear in red stripes. The total excludes those bytes. Drive figures reflect the initial scan. Reopen the analyzer to include external changes or refresh drive space.
 
 ### Compare files
 

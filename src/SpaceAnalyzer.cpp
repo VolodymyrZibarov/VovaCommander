@@ -1,7 +1,9 @@
 #include "SpaceAnalyzer.h"
 #include "SpaceTree.h"
 #include "FileSize.h"
+#include "TextColors.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
@@ -22,13 +24,13 @@ namespace {
 
 QString sizeText(qint64 bytes)
 {
-    return QLocale::c().formattedDataSize(bytes, 2);
+    return bytes == 1 ? QStringLiteral("1 byte") : QLocale::c().formattedDataSize(bytes, 2);
 }
 
 QString exact(qint64 bytes)
 {
     if (bytes < 1024)
-        return QStringLiteral("%1 bytes").arg(bytes);
+        return sizeText(bytes);
     return QStringLiteral("%1  (%2 bytes)").arg(sizeText(bytes), formatByteCount(bytes));
 }
 
@@ -52,29 +54,42 @@ struct Block
     SpaceNode *node;
 };
 
-struct Tile
+constexpr const char *ageLabels[] = {"<1 min", "<10 min", "<1 h", "<1 day", "<1 wk",
+                                     "<1 mo", "<1 yr", "<10 yr", "10 yr+"};
+
+QString ageKey(const QColor &background)
 {
-    QRect rect;
-    SpaceNode *node;
-    int group;
-};
+    const auto &colors = TextColors::modifiedPalette(background);
+    QString key = QStringLiteral("Modified&nbsp;&nbsp;");
+    for (size_t i = 0; i < std::size(ageLabels); ++i) {
+        key += QStringLiteral(" <span style='color:%1'>■</span>&nbsp;%2&nbsp;&nbsp;")
+                   .arg(colors[i].name(),
+                        QString::fromLatin1(ageLabels[i]).toHtmlEscaped().replace(u' ', QChar::Nbsp));
+    }
+    return key;
+}
 
 const QColor removedColor("#b54050");
 const QColor freeColor("#53606e");
 const QColor unknownColor("#886e52");
 
-void fill(QPainter &p, const QRect &rect, QColor base)
+void fill(QPainter &p, const QRect &rect, QColor base, QRectF area = {}, quint32 shade = 0)
 {
-    QLinearGradient gradient(rect.topLeft(), rect.bottomRight());
-    gradient.setColorAt(0, base.darker(135));
-    gradient.setColorAt(0.36, base.lighter(145));
-    gradient.setColorAt(0.58, base);
-    gradient.setColorAt(1, base.darker(175));
-    p.fillRect(rect, gradient);
-    if (rect.width() > 2 && rect.height() > 2) {
-        p.setPen(QColor(0, 0, 0, 85));
-        p.drawRect(rect.adjusted(0, 0, -1, -1));
+    if (area.isEmpty())
+        area = rect;
+    if (rect.width() <= 2 || rect.height() <= 2) {
+        p.fillRect(rect, base);
+        return;
     }
+    QLinearGradient gradient(area.topLeft(), area.bottomRight());
+    // Vary the lighting per file while preserving the date column's base color.
+    gradient.setColorAt(0, base.darker(130 + (shade & 63)));
+    gradient.setColorAt(0.2 + ((shade >> 6) & 65535) / 200000.0, base.lighter(108 + (shade >> 22) % 18));
+    gradient.setColorAt(0.58, base);
+    gradient.setColorAt(1, base.darker(150 + (shade >> 26)));
+    p.fillRect(rect, gradient);
+    p.setPen(QColor(0, 0, 0, 85));
+    p.drawRect(rect.adjusted(0, 0, -1, -1));
 }
 
 void caption(QPainter &p, const QRect &rect, const QString &name, qint64 bytes)
@@ -107,26 +122,26 @@ public:
         setMinimumSize(400, 190);
     }
 
+    QLabel *legend = nullptr;
     std::shared_ptr<SpaceTree> tree;
-    SpaceNode *folder = nullptr;
     std::function<void()> changed;
     QSet<SpaceNode *> marks;
+    QSet<SpaceNode *> preview;
     SpaceNode *current = nullptr;
+    double zoom = 1;
 
-    void navigate(SpaceNode *next, SpaceNode *focus = nullptr)
+    void start()
     {
         setEnabled(true);
-        folder = next;
-        current = focus;
-        marks.clear();
-        rebuild();
-        setFocus();
+        fit();
     }
 
-    void up()
+    void fit()
     {
-        if (folder && folder->parent)
-            navigate(folder->parent, folder);
+        zoom = 1;
+        offset = {};
+        rebuild();
+        setFocus();
     }
 
     void removed(const QSet<QString> &paths)
@@ -156,109 +171,167 @@ public:
 private:
     SpaceAnalyzer *dialog;
     QHash<SpaceNode *, QHash<QString, SpaceNode *>> lookup;
-    QList<Block> blocks;
-    QList<Tile> tiles;
-    QList<QRect> folders;
+
+    QList<Block> tiles;
+    QHash<SpaceNode *, QRectF> bounds;
     QRect freeRect, unknownRect;
+    QRectF filesArea;
     QPixmap background;
+    QPointF offset;
+    QPoint press;
+    QPointF pressOffset;
+    bool pressed = false;
+    bool dragging = false;
+
+    // Split only in the original, fitted coordinates. Project afterwards, so
+    // neither pixel rounding nor the viewport changes a split during zoom.
+    QRectF project(const QRectF &area) const
+    {
+        return {area.topLeft() * zoom - offset, area.size() * zoom};
+    }
+
+    QRect visible(const QRectF &area) const
+    {
+        // Clip before converting to integer coordinates at very high magnification.
+        return area.intersected(QRectF(rect())).toRect();
+    }
 
     using Iterator = std::vector<std::unique_ptr<SpaceNode>>::const_iterator;
 
-    void layoutRange(Iterator first, Iterator end, qint64 offset, QRectF area, int group)
+    static Iterator splitRange(Iterator first, Iterator end, qint64 offsetBytes)
     {
-        const QRect pixels = area.toRect();
+        const auto total = (*(end - 1))->cumulative - offsetBytes;
+        const auto middle = offsetBytes + total / 2;
+        auto mid = std::lower_bound(first, end - 1, middle,
+            [](const auto &node, qint64 value) { return node->cumulative < value; });
+        if (mid == first || (*mid)->cumulative - middle < middle - (*(mid - 1))->cumulative)
+            ++mid;
+        if (mid == end)
+            --mid;
+        return mid;
+    }
+
+    // Locate even a completely off-screen mark without laying out unrelated files.
+    QRectF worldRect(const SpaceNode *node) const
+    {
+        if (!node->parent)
+            return filesArea;
+        auto area = worldRect(node->parent);
+        auto first = node->parent->children.cbegin();
+        auto end = node->parent->children.cend();
+        qint64 start = 0;
+        while (end - first > 1) {
+            const auto mid = splitRange(first, end, start);
+            const auto split = (*(mid - 1))->cumulative;
+            const auto total = (*(end - 1))->cumulative - start;
+            const auto left = takePart(area, double(split - start) / total);
+            if (node->cumulative <= split) {
+                end = mid;
+                area = left;
+            } else {
+                first = mid;
+                start = split;
+            }
+        }
+        return area;
+    }
+
+    void layoutRange(Iterator first, Iterator end, qint64 offsetBytes, QRectF area)
+    {
+        const auto screen = project(area);
+        const auto pixels = visible(screen);
         if (first == end || pixels.isEmpty())
             return;
         if (end - first > 1) {
-            const auto total = (*(end - 1))->cumulative - offset;
-            auto mid = std::lower_bound(first, end - 1, offset + total / 2,
-                [](const auto &node, qint64 value) { return node->cumulative < value; });
-            if (mid == first || (*mid)->cumulative - offset - total / 2 <
-                                total / 2 - ((*(mid - 1))->cumulative - offset))
-                ++mid;
-            if (mid == end)
-                --mid;
+            const auto mid = splitRange(first, end, offsetBytes);
+            const auto total = (*(end - 1))->cumulative - offsetBytes;
             const auto split = (*(mid - 1))->cumulative;
-            const auto left = takePart(area, double(split - offset) / total);
-            layoutRange(first, mid, offset, left, group);
-            layoutRange(mid, end, split, area, group);
+            const auto left = takePart(area, double(split - offsetBytes) / total);
+            layoutRange(first, mid, offsetBytes, left);
+            layoutRange(mid, end, split, area);
             return;
         }
         auto *node = first->get();
-        if (group < 0) {
-            group = int(blocks.size());
-            blocks.append(Block{pixels, node});
-        }
-        if (node->directory) {
-            layoutRange(node->children.begin(), node->children.end(), 0, area, group);
-            if (pixels.width() >= 8 && pixels.height() >= 8 && (folders.isEmpty() || folders.last() != pixels))
-                folders.append(pixels);
-        } else
-            tiles.append(Tile{pixels, node, group});
+        bounds.insert(node, screen);
+        if (node->directory)
+            layoutRange(node->children.begin(), node->children.end(), 0, area);
+        else
+            tiles.append(Block{pixels, node});
     }
 
     void rebuild()
     {
-        if (!folder)
+        if (!isEnabled())
             return;
+        offset.setX(qBound(0.0, offset.x(), width() * (zoom - 1)));
+        offset.setY(qBound(0.0, offset.y(), height() * (zoom - 1)));
         background = {};
-        blocks.clear();
+        bounds.clear();
         tiles.clear();
-        folders.clear();
-        freeRect = unknownRect = {};
         QRectF area(rect());
-        if (folder == &tree->root && tree->wholeDrive()) {
+        if (tree->wholeDrive()) {
             const auto used = tree->capacity - tree->free;
             auto occupied = takePart(area, double(used) / tree->capacity);
-            freeRect = area.toRect();
+            freeRect = visible(project(area));
             area = takePart(occupied, used ? double(used - tree->unknown()) / used : 0);
-            unknownRect = occupied.toRect();
+            unknownRect = visible(project(occupied));
         }
-        layoutRange(folder->children.begin(), folder->children.end(), 0, area, -1);
-        QSet<SpaceNode *> visible;
-        for (const auto &block : std::as_const(blocks))
-            visible.insert(block.node);
-        marks.intersect(visible);
-        if (!visible.contains(current))
-            current = blocks.isEmpty() ? nullptr : blocks.first().node;
+        filesArea = area;
+        const auto &children = tree->root.children;
+        layoutRange(children.begin(), children.end(), 0, area);
         changed();
         update();
     }
 
-    void resizeEvent(QResizeEvent *) override { rebuild(); }
+    void resizeEvent(QResizeEvent *event) override
+    {
+        const auto old = event->oldSize();
+        if (!old.isEmpty()) {
+            offset.rx() *= double(width()) / old.width();
+            offset.ry() *= double(height()) / old.height();
+        }
+        rebuild();
+    }
+
+    void wheelEvent(QWheelEvent *event) override
+    {
+        if (pressed)
+            return;
+        const auto steps = event->angleDelta().y() ? event->angleDelta().y() / 120.0
+                                                    : event->pixelDelta().y() / 60.0;
+        if (!steps)
+            return;
+        QToolTip::hideText();
+        // A one-byte file can be a very thin strip beside a much larger sibling.
+        const auto weight = tree->wholeDrive() ? qMax(tree->capacity, tree->root.bytes) : tree->root.bytes;
+        const double maximum = qBound(16.0, double(weight), 0x1p40);
+        const auto next = qBound(1.0, zoom * std::exp2(steps / 2), maximum);
+        if (next == zoom)
+            return;
+        const auto anchor = event->position();
+        offset = (offset + anchor) * (next / zoom) - anchor;
+        zoom = next < 1.00000001 ? 1 : next;
+        rebuild();
+    }
 
     void paintBackground(QPainter &p) const
     {
         p.fillRect(rect(), QColor("#182637"));
-        if (!folder)
+        if (!isEnabled())
             return;
         if (tiles.isEmpty() && freeRect.isEmpty() && unknownRect.isEmpty()) {
             p.setPen(Qt::white);
             p.drawText(rect(), Qt::AlignCenter, tr("No file data to display"));
             return;
         }
+        const auto &colors = TextColors::modifiedPalette(palette().color(QPalette::Base));
         for (const auto &tile : tiles) {
-            static const QColor colors[] = {
-                QColor("#166eb2"), QColor("#158576"), QColor("#8052b2"), QColor("#c37821"),
-                QColor("#3061a2"), QColor("#659038"), QColor("#a54788"), QColor("#148ba8")
-            };
-            const auto color = colors[tile.group % 8].lighter(85 + int(qHash(tile.node->name, 0) % 36));
-            fill(p, tile.rect, tile.node->gone() ? removedColor : color);
-        }
-        // A second, broader highlight ties nested files into a visible directory.
-        for (const auto &r : folders) {
-            QLinearGradient shade(r.topLeft(), r.bottomRight());
-            shade.setColorAt(0, QColor(0, 0, 0, 80));
-            shade.setColorAt(0.4, QColor(255, 255, 255, 40));
-            shade.setColorAt(1, QColor(0, 0, 0, 100));
-            p.fillRect(r, shade);
-        }
-        for (const auto &block : blocks) {
-            const auto r = block.rect;
-            if (r.width() > 3 && r.height() > 3) {
-                p.setPen(QColor("#112031"));
-                p.drawRect(r.adjusted(0, 0, -1, -1));
-            }
+            const auto *node = tile.node;
+            const bool gone = node->gone();
+            fill(p, tile.rect, gone ? removedColor : colors[node->ageBand],
+                 bounds.value(tile.node), node->shade);
+            if (gone)
+                p.fillRect(tile.rect, QBrush(QColor(70, 0, 10, 140), Qt::BDiagPattern));
         }
         if (!freeRect.isEmpty()) {
             fill(p, freeRect, freeColor);
@@ -270,9 +343,23 @@ private:
         }
     }
 
+    void outline(QPainter &p, SpaceNode *node, int inset, QColor color, bool dashed) const
+    {
+        const auto area = bounds.value(node);
+        if (area.isEmpty())
+            return;
+        // Keep coincident ancestors legible, but never invent edges at the viewport.
+        const auto margin = qMin(double(inset), qMin(area.width(), area.height()) / 4);
+        const auto box = area.adjusted(margin, margin, -margin, -margin)
+            .intersected(QRectF(rect()).adjusted(-10, -10, 10, 10));
+        p.setPen(QPen(QColor(12, 20, 32, 210), dashed ? 3 : 5));
+        p.drawRect(box);
+        p.setPen(QPen(color, dashed ? 2 : 3, dashed ? Qt::DashLine : Qt::SolidLine));
+        p.drawRect(box);
+    }
+
     void paintEvent(QPaintEvent *) override
     {
-        // Cursor and mark changes should not redraw thousands of gradients.
         if (background.isNull() || background.devicePixelRatio() != devicePixelRatioF()) {
             background = QPixmap(size() * devicePixelRatioF());
             background.setDevicePixelRatio(devicePixelRatioF());
@@ -281,76 +368,93 @@ private:
         }
         QPainter p(this);
         p.drawPixmap(0, 0, background);
-        for (const auto &block : std::as_const(blocks)) {
-            const auto r = block.rect;
-            if (marks.contains(block.node) || current == block.node) {
-                p.save();
-                p.setClipRect(r);
-                if (marks.contains(block.node)) {
-                    p.setPen(QPen(QColor("#ffb632"), 4));
-                    p.drawRect(r.adjusted(2, 2, -2, -2));
-                }
-                if (current == block.node) {
-                    p.setPen(QPen(Qt::white, 2, Qt::DashLine));
-                    p.drawRect(r.adjusted(1, 1, -1, -1));
-                }
-                p.restore();
+        const auto &highlight = preview.isEmpty() ? marks : preview;
+        if (!preview.isEmpty())
+            p.fillRect(rect(), QColor(8, 15, 27, 145));
+        else if (current && !marks.contains(current))
+            p.fillRect(visible(bounds.value(current)), QColor(255, 255, 255, 52));
+        for (auto *node : highlight) {
+            auto target = visible(bounds.value(node));
+            if (target.isEmpty() && !preview.isEmpty()) {
+                // A very small sibling may round below a pixel when fitting all marks.
+                const auto center = project(worldRect(node)).center().toPoint();
+                p.fillRect(QRect(center - QPoint(2, 2), QSize(5, 5)), QColor("#ff981a"));
+                continue;
             }
+            if (target.isEmpty())
+                continue;
+            p.fillRect(target, QColor(255, 126, 0, preview.isEmpty() ? 125 : 192));
+            outline(p, node, 2, QColor("#ffb332"), false);
+        }
+        if (!preview.isEmpty())
+            return;
+        int inset = marks.contains(current) ? 6 : 2;
+        for (auto *node = current; node && node->parent; node = node->parent) {
+            outline(p, node, inset, node == current ? Qt::white : QColor("#ffe887"), true);
+            inset += 4;
         }
     }
 
-    SpaceNode *hit(QPoint point) const
+    SpaceNode *fileAt(QPoint point) const
     {
-        for (const auto &block : blocks)
-            if (block.rect.contains(point))
-                return block.node;
-        return nullptr;
-    }
-
-    SpaceNode *detailAt(QPoint point) const
-    {
-        for (const auto &tile : tiles) {
-            const auto r = tile.rect;
-            if (r.width() > 10 && r.height() > 10 &&
-                r.adjusted(r.width()/4, r.height()/4, -r.width()/4, -r.height()/4).contains(point))
+        for (const auto &tile : tiles)
+            if (tile.rect.contains(point))
                 return tile.node;
-        }
-        return hit(point);
+        return nullptr;
     }
 
     void contextMenuEvent(QContextMenuEvent *event) override
     {
-        auto *node = event->reason() == QContextMenuEvent::Keyboard ? current : detailAt(event->pos());
+        auto *node = current;
+        auto *file = current && !current->directory ? current : nullptr;
+        if (event->reason() != QContextMenuEvent::Keyboard) {
+            file = fileAt(event->pos());
+            if (!file || file->gone())
+                return;
+            if (!current || !visible(bounds.value(current)).contains(event->pos()))
+                node = file;
+        }
         if (!node || node->gone())
             return;
-
         auto *menu = new QMenu(this);
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->addAction(tr("Reveal in active pane"), this, [this, node] {
             if (!node->gone())
                 emit dialog->revealRequested(QFileInfo(node->path()));
         });
+        if (file) {
+            menu->addSeparator();
+            auto *trash = menu->addAction(tr("Move file to trash…"), this, [this, file] {
+                requestRemoval({file}, false);
+            });
+            trash->setEnabled(QFile::supportsMoveToTrash());
+            menu->addAction(tr("Permanently delete file…"), this, [this, file] {
+                requestRemoval({file}, true);
+            });
+        }
         menu->popup(event->globalPos());
     }
 
     bool event(QEvent *event) override
     {
-        if (event->type() != QEvent::ToolTip || !folder)
+        if (event->type() == QEvent::PaletteChange) {
+            background = {};
+            if (legend)
+                legend->setText(ageKey(palette().color(QPalette::Base)));
+        }
+        if (event->type() != QEvent::ToolTip || !isEnabled())
             return QWidget::event(event);
         auto *help = static_cast<QHelpEvent *>(event);
-        const auto point = help->pos();
-        QString text;
-        if (auto *node = detailAt(point)) {
-            text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
-            if (node->gone())
-                text += tr("\nRemoved");
-            else if (node->removedBytes)
-                text += tr("\nRemoved %1").arg(exact(node->removedBytes));
-        } else if (freeRect.contains(point))
-            text = tr("Free space\n%1").arg(exact(tree->free));
-        else if (unknownRect.contains(point))
-            text = tr("Unknown\n%1").arg(exact(tree->unknown()));
-        QToolTip::showText(help->globalPos(), text, this);
+        auto *node = fileAt(help->pos());
+        if (!node || pressed) {
+            QToolTip::hideText();
+            return true;
+        }
+        auto text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
+        text += tr("\nModified %1 ago").arg(QString::fromLatin1(ageLabels[node->ageBand]));
+        if (node->gone())
+            text += tr("\nRemoved");
+        QToolTip::showText(help->globalPos(), text, this, visible(bounds.value(node)));
         return true;
     }
 
@@ -362,57 +466,136 @@ private:
             marks.insert(current);
     }
 
-    void mousePressEvent(QMouseEvent *event) override
+    void select(SpaceNode *node, bool marking = false)
     {
-        if (!folder || event->button() != Qt::LeftButton)
-            return;
-        current = hit(event->pos());
-        if (event->modifiers() & Qt::ControlModifier)
+        // The normal removal workflow accepts siblings from one directory.
+        if (!current || !node || node->parent != current->parent)
+            marks.clear();
+        current = node;
+        if (marking)
             toggle();
         changed();
         update();
     }
 
-    void mouseDoubleClickEvent(QMouseEvent *event) override
+    SpaceNode *nextLevel(SpaceNode *file, bool marking) const
     {
-        auto *node = hit(event->pos());
-        if (event->button() == Qt::LeftButton && node && node->directory)
-            navigate(node);
+        if (!file)
+            return nullptr;
+        // Walk out from the hit file until the two paths meet, then select
+        // the next child of the deepest shared folder.
+        QSet<SpaceNode *> branch{&tree->root};
+        auto *level = marking && current ? current->parent : current;
+        for (; level; level = level->parent)
+            branch.insert(level);
+        while (file->parent && !branch.contains(file->parent))
+            file = file->parent;
+        return file;
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() != Qt::LeftButton)
+            return;
+        pressed = true;
+        dragging = false;
+        press = event->pos();
+        pressOffset = offset;
+        QToolTip::hideText();
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!pressed)
+            return;
+        const auto delta = event->pos() - press;
+        if (!dragging && delta.manhattanLength() < QApplication::startDragDistance())
+            return;
+        dragging = true;
+        setCursor(Qt::ClosedHandCursor);
+        offset = pressOffset - delta;
+        rebuild();
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (!pressed || event->button() != Qt::LeftButton)
+            return;
+        pressed = false;
+        unsetCursor();
+        if (dragging || (event->pos() - press).manhattanLength() >= QApplication::startDragDistance())
+            return;
+        const bool marking = event->modifiers() & Qt::ControlModifier;
+        select(nextLevel(fileAt(event->pos()), marking), marking);
+    }
+
+    void requestRemoval(QSet<SpaceNode *> targets, bool permanent)
+    {
+        if (!permanent && !QFile::supportsMoveToTrash())
+            return;
+        targets.removeIf([](SpaceNode *node) { return node->gone(); });
+        if (targets.isEmpty())
+            return;
+
+        const auto *parent = (*targets.cbegin())->parent;
+        QRectF extent;
+        QList<QFileInfo> items;
+        for (const auto *node : targets) {
+            if (!parent || node->parent != parent)
+                return;
+            extent |= worldRect(node);
+            items.append(QFileInfo(node->path()));
+        }
+        std::sort(items.begin(), items.end(), [](const auto &a, const auto &b) {
+            return a.fileName() < b.fileName();
+        });
+
+        preview = std::move(targets);
+        if (!QRectF(rect()).contains(project(extent))) {
+            const auto fitScale = qMin(width() / extent.width(), height() / extent.height());
+            zoom = qMax(1.0, qMin(zoom, 0.94 * fitScale));
+            offset = extent.center() * zoom - QRectF(rect()).center();
+            rebuild();
+        } else {
+            changed();
+        }
+        // The connected handler runs both confirmations synchronously.
+        repaint();
+        emit dialog->removeRequested(items, permanent);
+        preview.clear();
+        changed();
+        update();
     }
 
     void keyPressEvent(QKeyEvent *event) override
     {
         const auto key = event->key();
         const bool shift = event->modifiers() & Qt::ShiftModifier;
-        if (key == Qt::Key_Backspace)
-            return up();
-        if (!current && !blocks.isEmpty() && key >= Qt::Key_Left && key <= Qt::Key_Down) {
-            current = blocks.first().node;
-            changed();
-            update();
+        if (key == Qt::Key_Backspace && current)
+            return select(current->parent == &tree->root ? nullptr : current->parent);
+        if (key == Qt::Key_0)
+            return fit();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter)
             return;
-        }
-        if (!current && marks.isEmpty())
-            return QWidget::keyPressEvent(event);
-        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
-            if (current && current->directory)
-                navigate(current);
-            return;
-        }
-        if (key == Qt::Key_F8 || key == Qt::Key_Delete) {
-            const bool permanent = key == Qt::Key_Delete && shift;
-            if (!permanent && !QFile::supportsMoveToTrash())
-                return;
-            QList<QFileInfo> items;
-            for (const auto &child : folder->children) {
-                if ((marks.isEmpty() ? child.get() == current : marks.contains(child.get())) && !child->gone())
-                    items.append(QFileInfo(child->path()));
+        const bool arrow = key >= Qt::Key_Left && key <= Qt::Key_Down;
+        if (!current && (arrow || key == Qt::Key_Insert || key == Qt::Key_Space)) {
+            for (const auto &child : tree->root.children) {
+                if (bounds.contains(child.get())) {
+                    select(child.get());
+                    break;
+                }
             }
-            if (!items.isEmpty())
-                emit dialog->removeRequested(items, permanent);
+            if (arrow && !shift)
+                return;
+        }
+        if (!current)
+            return QWidget::keyPressEvent(event);
+        if (key == Qt::Key_F8 || key == Qt::Key_Delete) {
+            requestRemoval(marks.isEmpty() ? QSet<SpaceNode *>{current} : marks,
+                           key == Qt::Key_Delete && shift);
             return;
         }
-        if (key == Qt::Key_Space || key == Qt::Key_Insert || (key >= Qt::Key_Left && key <= Qt::Key_Down)) {
+        if (key == Qt::Key_Space || key == Qt::Key_Insert || arrow) {
             if (shift || key == Qt::Key_Space || key == Qt::Key_Insert)
                 toggle();
             if (key != Qt::Key_Space)
@@ -426,29 +609,39 @@ private:
 
     void moveCursor(int key)
     {
-        auto it = std::find_if(blocks.cbegin(), blocks.cend(), [this](const Block &b) { return b.node == current; });
-        if (it == blocks.cend())
-            return;
-        if (key == Qt::Key_Insert) {
-            if (++it != blocks.cend())
-                current = it->node;
-            return;
-        }
+        const auto origin = visible(bounds.value(current)).center();
         const bool horizontal = key == Qt::Key_Left || key == Qt::Key_Right;
         const int sign = key == Qt::Key_Left || key == Qt::Key_Up ? -1 : 1;
         double best = INFINITY;
-        for (const auto &block : blocks) {
-            const auto d = block.rect.center() - it->rect.center();
+        auto *next = current;
+        bool after = false;
+        for (const auto &child : current->parent->children) {
+            if (child.get() == current) {
+                after = true;
+                continue;
+            }
+            if (!bounds.contains(child.get()))
+                continue;
+            if (key == Qt::Key_Insert) {
+                if (after) {
+                    next = child.get();
+                    break;
+                }
+                continue;
+            }
+            const auto d = visible(bounds.value(child.get())).center() - origin;
             const int along = sign * (horizontal ? d.x() : d.y());
             const int across = horizontal ? d.y() : d.x();
             const double score = along + 2.0 * std::abs(across);
             if (along > 0 && score < best) {
-                current = block.node;
+                next = child.get();
                 best = score;
             }
         }
+        current = next;
     }
 };
+
 
 SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     : QDialog(parent), map_(new SpaceMap(this))
@@ -459,12 +652,15 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     auto *header = new QHBoxLayout;
     layout->addLayout(header);
-    auto *up = new QPushButton(tr("Up"), this);
-    up->setAutoDefault(false);
-    up->setEnabled(false);
-    up->setToolTip(tr("Parent folder (Backspace)"));
-    connect(up, &QPushButton::clicked, map_, &SpaceMap::up);
-    header->addWidget(up);
+    auto *fit = new QPushButton(tr("Fit"), this);
+    fit->setAutoDefault(false);
+    fit->setEnabled(false);
+    fit->setToolTip(tr("Reset zoom and pan (0)"));
+    connect(fit, &QPushButton::clicked, map_, &SpaceMap::fit);
+    header->addWidget(fit);
+    auto *scale = new QLabel("1×", this);
+    scale->setObjectName("spaceZoom");
+    header->addWidget(scale);
     auto *path = new QLineEdit(QDir::toNativeSeparators(directory), this);
     path->setReadOnly(true);
     header->addWidget(path, 1);
@@ -474,36 +670,60 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     auto *summary = new QLabel(tr("Collecting file sizes…"), this);
     summary->setWordWrap(true);
     layout->addWidget(summary);
+    auto *legend = new QLabel(ageKey(map_->palette().color(QPalette::Base)), this);
+    map_->legend = legend;
+    legend->setTextFormat(Qt::RichText);
+    legend->setWordWrap(true);
+    layout->addWidget(legend);
     auto *progress = new QProgressBar(this);
     progress->setRange(0, 0);
     layout->addWidget(progress);
     layout->addWidget(map_, 1);
+    auto *selection = new QHBoxLayout;
+    layout->addLayout(selection);
+    auto *selectedPath = new QLineEdit(this);
+    selectedPath->setReadOnly(true);
+    selectedPath->setObjectName("spaceSelection");
+    selectedPath->setPlaceholderText(tr("Click a block to select it, then click again to select a child"));
+    selection->addWidget(selectedPath, 1);
     auto *status = new QLabel(this);
     status->setTextFormat(Qt::PlainText);
-    status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    layout->addWidget(status);
-    auto *hint = new QLabel(tr("Enter to open folder   ·   Backspace to go up   ·   Insert, Shift+arrows or Ctrl+click to mark   ·   F8 / Delete to trash   ·   Shift+Delete to delete permanently"), this);
+    selection->addWidget(status);
+    auto *hint = new QLabel(tr("Wheel to zoom   ·   Drag to pan   ·   Backspace for parent   ·   "
+                               "Ctrl+click or Insert to mark   ·   F8 / Delete to trash"), this);
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
     auto tree = std::make_shared<SpaceTree>();
     map_->tree = tree;
     map_->changed = [=] {
-        const auto *folder = map_->folder;
-        up->setEnabled(folder->parent);
-        path->setText(QDir::toNativeSeparators(folder->path()));
-        const auto removed = folder->gone() ? folder->bytes : folder->removedBytes;
+        const auto *folder = &tree->root;
+        fit->setEnabled(map_->zoom > 1);
+        const auto factor = map_->zoom >= 1000 ? formatByteCount(qRound64(map_->zoom))
+                                               : QString::number(map_->zoom, 'g', 4);
+        scale->setText(factor + u'×');
+        const auto removed = folder->removedBytes;
         auto text = tr("Files   %1").arg(exact(folder->bytes - removed));
         if (removed)
-            text += tr("     Removed (red)   %1").arg(sizeText(removed));
+            text += tr("     Removed (striped)   %1").arg(sizeText(removed));
         if (tree->errors)
             text += tr("     Unreadable entries   %1").arg(tree->errors);
-        if (folder == &tree->root && tree->wholeDrive() && tree->unknown())
+        if (tree->wholeDrive() && tree->unknown())
             text += tr("     Unknown   %1").arg(sizeText(tree->unknown()));
-        if (folder == &tree->root && tree->wholeDrive() && folder->bytes > tree->capacity - tree->free)
+        if (tree->wholeDrive() && folder->bytes > tree->capacity - tree->free)
             text += tr("     Logical sizes exceed drive usage by %1").arg(sizeText(folder->bytes - (tree->capacity - tree->free)));
         summary->setText(text);
         QString details;
+        if (!map_->preview.isEmpty()) {
+            const auto *node = *map_->preview.cbegin();
+            selectedPath->setText(QDir::toNativeSeparators(
+                map_->preview.size() == 1 ? node->path() : node->parent->path()));
+            qint64 bytes = 0;
+            for (auto *target : map_->preview)
+                bytes += target->bytes - target->removedBytes;
+            status->setText(tr("For removal   %1   ·   %2").arg(map_->preview.size()).arg(sizeText(bytes)));
+            return;
+        }
         if (!map_->marks.isEmpty()) {
             qint64 bytes = 0;
             for (auto *node : map_->marks)
@@ -511,15 +731,17 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
             details = tr("%1 marked (%2)     ").arg(map_->marks.size()).arg(sizeText(bytes));
         }
         if (auto *node = map_->current) {
-            details += node->name + QStringLiteral("   ");
+            selectedPath->setText(QDir::toNativeSeparators(node->path()));
             if (node->gone())
                 details += tr("Removed   %1").arg(sizeText(node->bytes));
             else if (node->removedBytes)
                 details += tr("%1 remaining of %2").arg(sizeText(node->bytes - node->removedBytes), sizeText(node->bytes));
             else
                 details += sizeText(node->bytes);
+        } else {
+            selectedPath->clear();
         }
-        status->setText(status->fontMetrics().elidedText(details, Qt::ElideMiddle, status->width()));
+        status->setText(details);
     };
 
     auto cancel = std::make_shared<std::atomic_bool>(false);
@@ -531,7 +753,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
             ? tr("%1   %2 free / %3 total").arg(QDir::toNativeSeparators(tree->volume), sizeText(tree->free), sizeText(tree->capacity))
             : tr("Drive capacity unavailable"));
         layout->activate();
-        map_->navigate(&tree->root);
+        map_->start();
     });
     watcher->setFuture(QtConcurrent::run([directory, tree, cancel] { tree->scan(directory, *cancel); }));
 }

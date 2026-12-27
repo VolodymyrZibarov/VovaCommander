@@ -433,35 +433,16 @@ private:
 
 QColor modifiedColor(const QDateTime &modified, const QColor &background, QTimer &refresh)
 {
-    static thread_local QColor lastBackground;
-    static thread_local std::array<QColor, 9> colors;
-    if (background != lastBackground) {
-        colors = TextColors::forBackground<9>(background,
-            {QColor("#00734f"), QColor("#368000"), QColor("#677600"),
-             QColor("#926e00"), QColor("#796d3c"), QColor("#746f60"),
-             QColor("#707070"), QColor("#825f63"), QColor("#bc2638")},
-            {QColor("#4be6a1"), QColor("#99da51"), QColor("#d4d957"),
-             QColor("#ffcf50"), QColor("#e1d39a"), QColor("#d3d0be"),
-             QColor("#c0c0c0"), QColor("#cfb3b6"), QColor("#ff777f")});
-        lastBackground = background;
-    }
-
     const auto now = QDateTime::currentDateTime();
-    const QDateTime boundaries[] = {
-        modified.addSecs(60), modified.addSecs(600), modified.addSecs(3600),
-        modified.addSecs(86400), modified.addSecs(7 * 86400),
-        modified.addMonths(1), modified.addYears(1), modified.addYears(10)
-    };
-    for (size_t i = 0; i < std::size(boundaries); ++i) {
-        if (now < boundaries[i]) {
-            // One timer per pane, armed for the next visible change.
-            const int delay = int(qMin<qint64>(now.msecsTo(boundaries[i]), 86400000));
-            if (!refresh.isActive() || delay < refresh.remainingTime())
-                refresh.start(delay);
-            return colors[i];
-        }
+    QDateTime next;
+    const auto band = TextColors::modifiedBand(modified, now, &next);
+    if (next.isValid()) {
+        // One timer per pane, armed for the next visible change.
+        const int delay = int(qMin<qint64>(now.msecsTo(next), 86400000));
+        if (!refresh.isActive() || delay < refresh.remainingTime())
+            refresh.start(delay);
     }
-    return colors.back();
+    return TextColors::modifiedPalette(background)[band];
 }
 
 class FileSelectionDelegate final : public QStyledItemDelegate

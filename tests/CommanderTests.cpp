@@ -225,8 +225,10 @@ private slots:
         if (driveInfo.unknown() * map->width() < driveInfo.capacity ||
             driveInfo.free * map->width() < driveInfo.capacity)
             QSKIP("Drive has less than one pixel of used or free space");
-        QVERIFY(hover(0).contains("Unknown"));
-        QVERIFY(hover(map->width()-1).contains("Free space"));
+        QVERIFY(hover(0).isEmpty());
+        QVERIFY(hover(map->width()-1).isEmpty());
+        const auto image = map->grab().toImage();
+        QVERIFY(image.pixelColor(2, 100) != image.pixelColor(image.width()-3, 100));
     }
 
     void spaceFolderLinks()
@@ -1886,6 +1888,49 @@ exit 1
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
     }
 
+    void spaceTinyFile()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile large(temp.filePath("large"));
+        QFile tiny(temp.filePath("tiny"));
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        QVERIFY(large.resize(1024 * 1024));
+        large.close();
+        QVERIFY(tiny.open(QIODevice::WriteOnly));
+        QCOMPARE(tiny.write("x"), 1);
+        tiny.close();
+        SpaceAnalyzer dialog(temp.path(), nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        QVERIFY(map);
+        QTRY_VERIFY(map->isEnabled());
+        const auto fit = map->grab().toImage();
+        const auto zoom = [&](int steps) {
+            const QPoint anchor(map->width() - 1, map->height()/2);
+            QWheelEvent event(anchor, map->mapToGlobal(anchor), {}, QPoint(0, 120 * steps),
+                              Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(map, &event);
+        };
+        // Keep panning to the right edge where the one-byte strip lives.
+        for (int i = 0; i < 5; ++i) {
+            zoom(8);
+            const auto point = map->rect().center();
+            QTest::mousePress(map, Qt::LeftButton, {}, point);
+            QTest::mouseMove(map, point - QPoint(80, 0));
+            QTest::mouseRelease(map, Qt::LeftButton, {}, point - QPoint(80, 0));
+        }
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->rect().center());
+        auto *selection = dialog.findChild<QLineEdit *>("spaceSelection");
+        QVERIFY(selection);
+        QCOMPARE(QDir::fromNativeSeparators(selection->text()), tiny.fileName());
+        QCoreApplication::processEvents();
+        capture(&dialog, "space-tiny");
+        QTest::keyClick(map, Qt::Key_Backspace);
+        zoom(-40);
+        QCOMPARE(map->grab().toImage(), fit);
+    }
+
     void spaceAnalysis()
     {
         QTemporaryDir temp;
@@ -1895,7 +1940,10 @@ exit 1
         QVERIFY(root.mkdir("Photos"));
         const auto write = [&](QString name, int bytes) {
             QFile f(root.filePath(name));
-            return f.open(QIODevice::WriteOnly) && f.resize(bytes);
+            if (!f.open(QIODevice::WriteOnly) || !f.resize(bytes))
+                return false;
+            const int days[] = {0, 1, 3, 12, 150, 500, 3800};
+            return f.setFileTime(QDateTime::currentDateTime().addDays(-days[bytes % 7]), QFileDevice::FileModificationTime);
         };
         QVERIFY(write("Music/Live/show.wav", 5000));
         QVERIFY(write("Music/demo.wav", 2500));
@@ -1911,6 +1959,15 @@ exit 1
         tree.volume = temp.path();
         QVERIFY(tree.wholeDrive());
         QCOMPARE(tree.unknown(), 1550);
+        auto *photosFolder = tree.root.children.at(1).get();
+        QSet<int> bands;
+        QSet<quint32> shades;
+        for (const auto &photo : photosFolder->children) {
+            bands.insert(photo->ageBand);
+            shades.insert(photo->shade);
+        }
+        QCOMPARE(shades.size(), 100);
+        QVERIFY(bands.contains(0) && bands.contains(8));
         auto *music = tree.root.children.front().get();
         music->children.front()->markRemoved();
         QCOMPARE(tree.root.removedBytes, 5000);
@@ -1959,13 +2016,87 @@ exit 1
         };
         const QPoint center(map->width()/4, map->height()/3);
         QVERIFY(tip(center).contains(root.filePath("Music/Live/show.wav")));
-        QVERIFY(tip({6, 6}).startsWith(root.filePath("Music") + "\n"));
+        QVERIFY(tip({6, 6}).contains(root.filePath("Music/Live/show.wav")));
+        auto *selection = dialog->findChild<QLineEdit *>("spaceSelection");
+        auto *scale = dialog->findChild<QLabel *>("spaceZoom");
+        QVERIFY(selection && scale);
+        const auto selected = [&] { return QDir::fromNativeSeparators(selection->text()); };
+        const auto wheel = [&](QPoint point, int steps) {
+            QWheelEvent event(point, map->mapToGlobal(point), {}, QPoint(0, 120 * steps),
+                              Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(map, &event);
+        };
+        const auto initial = map->grab().toImage();
+        const QPoint photos(3*map->width()/4, map->height()/4);
+        const auto photoTip = tip(photos);
+        QVERIFY(photoTip.contains("Photos/"));
+        wheel(photos, 4);
+        QCOMPARE(scale->text(), "4×");
+        QCOMPARE(tip(photos), photoTip);
+        capture(dialog, "space-zoom");
+        const QPoint drag(-320, 160);
+        const QPoint start(map->width()/2, map->height()/3);
+        QTest::mousePress(map, Qt::LeftButton, {}, start);
+        QTest::mouseMove(map, start + drag);
+        QTest::mouseRelease(map, Qt::LeftButton, {}, start + drag);
+        QVERIFY(selected().isEmpty());
+        QCOMPARE(tip(photos + drag), photoTip);
+        QVERIFY(tip(photos) != photoTip);
+        wheel(photos, -6);
+        QCOMPARE(scale->text(), "1×");
+        QCOMPARE(map->grab().toImage(), initial);
+        wheel(photos, 100);
+        const auto maximum = scale->text();
+        wheel(photos, 10);
+        QCOMPARE(scale->text(), maximum);
+        QTest::keyClick(map, Qt::Key_0);
+        QCOMPARE(map->grab().toImage(), initial);
+        QTest::mouseClick(map, Qt::LeftButton, {}, center);
+        QCOMPARE(selected(), root.filePath("Music"));
         QTest::keyClick(map, Qt::Key_Right, Qt::ShiftModifier);
         QVERIFY(contains("1 marked"));
         QTest::keyClick(map, Qt::Key_Insert);
         QVERIFY(contains("2 marked"));
+        QTimer cancelRemoval;
+        QString previewPath, previewName;
+        QString previewCapture = "space-preview-multiple";
+        connect(&cancelRemoval, &QTimer::timeout, &cancelRemoval, [&] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            previewName = box->informativeText();
+            previewPath = selected();
+            capture(dialog, previewCapture);
+            box->button(QMessageBox::Cancel)->click();
+        });
+        cancelRemoval.start(20);
+        wheel(center, 8);
+        QCOMPARE(scale->text(), "16×");
+        QTest::keyClick(map, Qt::Key_Delete);
+        QCOMPARE(previewPath, temp.path());
+        QCOMPARE(scale->text(), "1×");
+        QVERIFY(contains("2 marked"));
         QTest::mouseClick(map, Qt::LeftButton, Qt::ControlModifier, center);
         QVERIFY(contains("1 marked"));
+        QTest::mouseClick(map, Qt::LeftButton, {}, center);
+        QCOMPARE(selected(), root.filePath("Music/Live"));
+        QVERIFY(!contains("marked"));
+        previewCapture = "space-preview-folder";
+        QTest::keyClick(map, Qt::Key_Delete);
+        QCOMPARE(previewName, "Live");
+        QCOMPARE(previewPath, root.filePath("Music/Live"));
+        QTest::mouseClick(map, Qt::LeftButton, {}, {center.x(), 5*map->height()/6});
+        QCOMPARE(selected(), root.filePath("Music/demo.wav"));
+        QTest::mouseClick(map, Qt::LeftButton, {}, center);
+        QCOMPARE(selected(), root.filePath("Music/Live"));
+        QTest::mouseClick(map, Qt::LeftButton, {}, center);
+        QCOMPARE(selected(), root.filePath("Music/Live/show.wav"));
+        capture(dialog, "space-chain");
+        previewCapture = "space-preview-file";
+        QTest::keyClick(map, Qt::Key_Delete, Qt::ShiftModifier);
+        QCOMPARE(previewName, "show.wav");
+        QCOMPARE(previewPath, root.filePath("Music/Live/show.wav"));
+        QTest::keyClick(map, Qt::Key_Space);
         const auto popup = [&](QPoint pos) {
             QContextMenuEvent event(QContextMenuEvent::Mouse, pos, map->mapToGlobal(pos));
             QApplication::sendEvent(map, &event);
@@ -1974,7 +2105,7 @@ exit 1
         const auto reveal = [&](QPoint pos) {
             auto *menu = popup(pos);
             QVERIFY(menu);
-            QCOMPARE(menu->actions().size(), 1);
+            QCOMPARE(menu->actions().size(), 4);
             auto *action = menu->actions().first();
             QCOMPARE(action->text(), "Reveal in active pane");
             capture(menu, "space-reveal-menu");
@@ -1998,6 +2129,21 @@ exit 1
         dialog->raise();
         dialog->activateWindow();
         QTRY_VERIFY(map->hasFocus());
+        QTest::keyClick(map, Qt::Key_Backspace);
+        QTest::keyClick(map, Qt::Key_Backspace);
+        QCOMPARE(selected(), root.filePath("Music"));
+        QTest::keyClick(map, Qt::Key_Space);
+        auto *fileMenu = popup(center);
+        QVERIFY(fileMenu);
+        auto *trash = fileMenu->actions().at(2);
+        QCOMPARE(trash->text(), "Move file to trash…");
+        previewCapture = "space-preview-context";
+        QTest::mouseClick(fileMenu, Qt::LeftButton, {}, fileMenu->actionGeometry(trash).center());
+        cancelRemoval.stop();
+        QCOMPARE(previewName, "show.wav");
+        QCOMPARE(previewPath, root.filePath("Music/Live/show.wav"));
+        QCOMPARE(selected(), root.filePath("Music"));
+        QVERIFY(contains("1 marked"));
         reveal({6, 6});
         QTRY_VERIFY(otherView->hasFocus());
         QTRY_COMPARE(other->currentItem().absoluteFilePath(), root.filePath("Music"));
@@ -2011,9 +2157,9 @@ exit 1
         dialog->activateWindow();
         QTRY_VERIFY(map->hasFocus());
         QVERIFY(write("Music/new.wav", 123456));
-        QTest::mouseDClick(map, Qt::LeftButton, {}, center);
-        QTRY_VERIFY(path->text().endsWith("Music"));
-        QVERIFY(contains("7 500 bytes"));
+        QTest::mouseClick(map, Qt::LeftButton, {}, center);
+        QCOMPARE(selected(), root.filePath("Music/Live"));
+        QVERIFY(contains("14 450 bytes"));
         QTest::keyClick(map, Qt::Key_Insert);
         QVERIFY(contains("1 marked"));
 
@@ -2034,7 +2180,7 @@ exit 1
         poll.stop();
         QCOMPARE(prompts, 4);
         QTRY_VERIFY(!root.exists("Music/Live"));
-        QTRY_VERIFY(contains("2 500 bytes"));
+        QTRY_VERIFY(contains("9 450 bytes"));
         QTRY_VERIFY(map->hasFocus());
         QVERIFY(root.exists("Music/demo.wav"));
         QVERIFY(root.exists("Music/new.wav"));
@@ -2045,6 +2191,19 @@ exit 1
         dialog->resize(650, 440);
         QCoreApplication::processEvents();
         capture(dialog, "space-removed");
+        const QPoint demo(2*map->width()/5, 5*map->height()/6);
+        QVERIFY(tip(demo).contains("demo.wav"));
+        auto *removeMenu = popup(demo);
+        QVERIFY(removeMenu);
+        auto *permanent = removeMenu->actions().last();
+        QCOMPARE(permanent->text(), "Permanently delete file…");
+        poll.start(20);
+        QTest::mouseClick(removeMenu, Qt::LeftButton, {}, removeMenu->actionGeometry(permanent).center());
+        poll.stop();
+        QCOMPARE(prompts, 5);
+        QTRY_VERIFY(!root.exists("Music/demo.wav"));
+        QTRY_VERIFY(contains("6 950 bytes"));
+        QVERIFY(root.exists("Music/new.wav"));
         dialog->close();
     }
 
