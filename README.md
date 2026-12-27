@@ -28,11 +28,11 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
 
-### Analyze used space
+### Inspect used space
 
-Choose **Commands > Analyze used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
+Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
 
-Roll the wheel to zoom around the pointer. Drag with the left button to pan. **Fit** or **0** restores the original map. The map stays grouped by folder. File colors use the same age cutoffs and palette as the Date Modified column, measured at scan time. Each file has its own diagonal shading.
+Roll the wheel to zoom around the pointer. Drag with the left or middle mouse button to pan, even completely past the map. The workspace is four times the map’s width and height. Zooming all the way out centers the map with its longer side at 200 pixels. **Fit** or **0** restores the original map. The map stays grouped by folder. File colors use the same age cutoffs and palette as the Date Modified column, measured at scan time. Each file has its own diagonal shading.
 
 Hover to see the file path, size and age. Click once to select the outermost block. Repeated clicks descend one folder at a time until the file is selected. Dashed outlines show the selected item and its parents. Click another branch to change the selection below the shared parent. Backspace selects the parent. The bottom field shows the selected path.
 
@@ -144,7 +144,9 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 
 | Key | Command |
 | --- | --- |
-| Ctrl+M | Multi-rename selected items |\n| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
+| Ctrl+I | Inspect used space in the active folder or drive |
+| Ctrl+M | Multi-rename selected items |
+| Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
 | Ctrl+A | Select all files and folders |
 | Num + / Num - | Select / deselect files and folders by wildcard, such as *.txt |
 | Num * | Invert file selection |

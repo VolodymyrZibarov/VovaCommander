@@ -136,6 +136,8 @@ public:
         fit();
     }
 
+    bool isFitted() const { return zoom == 1 && offset.isNull(); }
+
     void fit()
     {
         zoom = 1;
@@ -180,7 +182,7 @@ private:
     QPointF offset;
     QPoint press;
     QPointF pressOffset;
-    bool pressed = false;
+    Qt::MouseButton panButton = Qt::NoButton;
     bool dragging = false;
 
     // Split only in the original, fitted coordinates. Project afterwards, so
@@ -259,12 +261,27 @@ private:
             tiles.append(Block{pixels, node});
     }
 
+    static double minimumZoom(QSize viewport)
+    {
+        return 200.0 / qMax(viewport.width(), viewport.height());
+    }
+
+    double boundedOffset(double position, double length) const
+    {
+        // The map occupies the middle quarter of each workspace axis.
+        // Center axes on which the viewport covers the entire workspace.
+        const double map = length * zoom;
+        const double center = (map - length) / 2;
+        const double travel = qMax(0.0, (4 * map - length) / 2);
+        return qBound(center - travel, position, center + travel);
+    }
+
     void rebuild()
     {
         if (!isEnabled())
             return;
-        offset.setX(qBound(0.0, offset.x(), width() * (zoom - 1)));
-        offset.setY(qBound(0.0, offset.y(), height() * (zoom - 1)));
+        offset.setX(boundedOffset(offset.x(), width()));
+        offset.setY(boundedOffset(offset.y(), height()));
         background = {};
         bounds.clear();
         tiles.clear();
@@ -287,15 +304,20 @@ private:
     {
         const auto old = event->oldSize();
         if (!old.isEmpty()) {
-            offset.rx() *= double(width()) / old.width();
-            offset.ry() *= double(height()) / old.height();
+            if (zoom <= minimumZoom(old) || zoom < minimumZoom(size())) {
+                zoom = minimumZoom(size());
+                offset = QRectF(rect()).center() * (zoom - 1);
+            } else {
+                offset.rx() *= double(width()) / old.width();
+                offset.ry() *= double(height()) / old.height();
+            }
         }
         rebuild();
     }
 
     void wheelEvent(QWheelEvent *event) override
     {
-        if (pressed)
+        if (panButton != Qt::NoButton)
             return;
         const auto steps = event->angleDelta().y() ? event->angleDelta().y() / 120.0
                                                     : event->pixelDelta().y() / 60.0;
@@ -305,12 +327,14 @@ private:
         // A one-byte file can be a very thin strip beside a much larger sibling.
         const auto weight = tree->wholeDrive() ? qMax(tree->capacity, tree->root.bytes) : tree->root.bytes;
         const double maximum = qBound(16.0, double(weight), 0x1p40);
-        const auto next = qBound(1.0, zoom * std::exp2(steps / 2), maximum);
-        if (next == zoom)
-            return;
+        const auto minimum = minimumZoom(size());
+        const auto next = qBound(minimum, zoom * std::exp2(steps / 2), maximum);
         const auto anchor = event->position();
-        offset = (offset + anchor) * (next / zoom) - anchor;
-        zoom = next < 1.00000001 ? 1 : next;
+        if (next == minimum)
+            offset = QRectF(rect()).center() * (minimum - 1);
+        else
+            offset = (offset + anchor) * (next / zoom) - anchor;
+        zoom = qFuzzyCompare(next, 1.0) ? 1.0 : next;
         rebuild();
     }
 
@@ -319,7 +343,7 @@ private:
         p.fillRect(rect(), QColor("#182637"));
         if (!isEnabled())
             return;
-        if (tiles.isEmpty() && freeRect.isEmpty() && unknownRect.isEmpty()) {
+        if (tree->root.children.empty() && !tree->wholeDrive()) {
             p.setPen(Qt::white);
             p.drawText(rect(), Qt::AlignCenter, tr("No file data to display"));
             return;
@@ -446,7 +470,7 @@ private:
             return QWidget::event(event);
         auto *help = static_cast<QHelpEvent *>(event);
         auto *node = fileAt(help->pos());
-        if (!node || pressed) {
+        if (!node || panButton != Qt::NoButton) {
             QToolTip::hideText();
             return true;
         }
@@ -495,9 +519,10 @@ private:
 
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (event->button() != Qt::LeftButton)
+        if (panButton != Qt::NoButton ||
+            (event->button() != Qt::LeftButton && event->button() != Qt::MiddleButton))
             return;
-        pressed = true;
+        panButton = event->button();
         dragging = false;
         press = event->pos();
         pressOffset = offset;
@@ -506,7 +531,7 @@ private:
 
     void mouseMoveEvent(QMouseEvent *event) override
     {
-        if (!pressed)
+        if (panButton == Qt::NoButton)
             return;
         const auto delta = event->pos() - press;
         if (!dragging && delta.manhattanLength() < QApplication::startDragDistance())
@@ -519,11 +544,12 @@ private:
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (!pressed || event->button() != Qt::LeftButton)
+        if (event->button() != panButton)
             return;
-        pressed = false;
+        panButton = Qt::NoButton;
         unsetCursor();
-        if (dragging || (event->pos() - press).manhattanLength() >= QApplication::startDragDistance())
+        if (event->button() == Qt::MiddleButton || dragging ||
+            (event->pos() - press).manhattanLength() >= QApplication::startDragDistance())
             return;
         const bool marking = event->modifiers() & Qt::ControlModifier;
         select(nextLevel(fileAt(event->pos()), marking), marking);
@@ -553,7 +579,7 @@ private:
         preview = std::move(targets);
         if (!QRectF(rect()).contains(project(extent))) {
             const auto fitScale = qMin(width() / extent.width(), height() / extent.height());
-            zoom = qMax(1.0, qMin(zoom, 0.94 * fitScale));
+            zoom = qMin(zoom, qMax(1.0, 0.94 * fitScale));
             offset = extent.center() * zoom - QRectF(rect()).center();
             rebuild();
         } else {
@@ -646,7 +672,7 @@ private:
 SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     : QDialog(parent), map_(new SpaceMap(this))
 {
-    setWindowTitle(tr("Analyze used space"));
+    setWindowTitle(tr("Inspect used space"));
     setWindowFlag(Qt::WindowMaximizeButtonHint);
     resize(940, 640);
     auto *layout = new QVBoxLayout(this);
@@ -689,7 +715,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     auto *status = new QLabel(this);
     status->setTextFormat(Qt::PlainText);
     selection->addWidget(status);
-    auto *hint = new QLabel(tr("Wheel to zoom   ·   Drag to pan   ·   Backspace for parent   ·   "
+    auto *hint = new QLabel(tr("Wheel to zoom   ·   Left or middle drag to pan   ·   Backspace for parent   ·   "
                                "Ctrl+click or Insert to mark   ·   F8 / Delete to trash"), this);
     hint->setWordWrap(true);
     layout->addWidget(hint);
@@ -698,7 +724,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     map_->tree = tree;
     map_->changed = [=] {
         const auto *folder = &tree->root;
-        fit->setEnabled(map_->zoom > 1);
+        fit->setEnabled(!map_->isFitted());
         const auto factor = map_->zoom >= 1000 ? formatByteCount(qRound64(map_->zoom))
                                                : QString::number(map_->zoom, 'g', 4);
         scale->setText(factor + u'×');

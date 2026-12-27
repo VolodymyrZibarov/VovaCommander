@@ -1888,6 +1888,79 @@ exit 1
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
     }
 
+    void spaceViewport()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile file(temp.filePath("map.dat"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(4096));
+        file.close();
+        SpaceAnalyzer dialog(temp.path(), nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        auto *path = dialog.findChild<QLineEdit *>("spaceSelection");
+        auto *fit = dialog.findChild<QPushButton *>();
+        QVERIFY(map && path && fit);
+        QTRY_VERIFY(map->hasFocus());
+        const auto original = map->grab().toImage();
+        const auto pan = [&](Qt::MouseButton button, int distance) {
+            const QPoint start((map->width() - distance)/2, map->height()/2);
+            const auto end = start + QPoint(distance, 0);
+            QTest::mousePress(map, button, {}, start);
+            QTest::mouseMove(map, end);
+            QTest::mouseRelease(map, button, {}, end);
+        };
+        const auto zoomOut = [&] {
+            const QPoint anchor(8, 8);
+            QWheelEvent event(anchor, map->mapToGlobal(anchor), {}, QPoint(0, -2400),
+                              Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(map, &event);
+        };
+        const auto checkOverview = [&] {
+            const auto image = map->grab().toImage();
+            const auto outside = image.pixel(0, 0);
+            QRect content;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixel(x, y) != outside)
+                        content |= QRect(x, y, 1, 1);
+            QVERIFY((content.center() - image.rect().center()).manhattanLength() <= 2);
+            QVERIFY(qAbs(qMax(content.width(), content.height()) - 200*image.devicePixelRatio()) <= 2);
+        };
+        QTest::mouseClick(map, Qt::MiddleButton);
+        QVERIFY(path->text().isEmpty());
+        for (auto button : {Qt::MiddleButton, Qt::LeftButton}) {
+            const int distance = map->width()*3/4;
+            for (int i = 0; i < 3; ++i)
+                pan(button, distance);
+            QVERIFY(path->text().isEmpty());
+            QVERIFY(fit->isEnabled());
+            const auto blank = map->grab().toImage();
+            QCOMPARE(blank.pixel(0, 0), blank.pixel(blank.rect().center()));
+            // The 4x workspace stops the map at 1.5 widths from fit.
+            pan(button, -distance);
+            const auto edge = map->grab().toImage();
+            QCOMPARE(edge.pixel(0, 0), blank.pixel(0, 0));
+            QVERIFY(edge.pixel(edge.width()-10, 10) != blank.pixel(0, 0));
+            pan(button, distance);
+            zoomOut();
+            checkOverview();
+            QCoreApplication::processEvents();
+            auto *scale = dialog.findChild<QLabel *>("spaceZoom");
+            QVERIFY(scale && scale->width() >= scale->sizeHint().width());
+            capture(&dialog, "space-overview");
+            QTest::mouseClick(fit, Qt::LeftButton);
+            QCOMPARE(map->grab().toImage(), original);
+        }
+        zoomOut();
+        dialog.resize(490, 740);
+        QCoreApplication::processEvents();
+        QVERIFY(map->height() > map->width());
+        checkOverview();
+        capture(&dialog, "space-overview-tall");
+    }
+
     void spaceTinyFile()
     {
         QTemporaryDir temp;
@@ -1902,12 +1975,13 @@ exit 1
         tiny.close();
         SpaceAnalyzer dialog(temp.path(), nullptr);
         dialog.show();
+        QVERIFY(dialog.findChild<QProgressBar *>()->isVisible());
         auto *map = dialog.findChild<QWidget *>("spaceMap");
         QVERIFY(map);
         QTRY_VERIFY(map->isEnabled());
         const auto fit = map->grab().toImage();
         const auto zoom = [&](int steps) {
-            const QPoint anchor(map->width() - 1, map->height()/2);
+            const QPoint anchor(map->width() - 4, map->height()/2);
             QWheelEvent event(anchor, map->mapToGlobal(anchor), {}, QPoint(0, 120 * steps),
                               Qt::NoButton, {}, Qt::NoScrollPhase, false);
             QApplication::sendEvent(map, &event);
@@ -1917,8 +1991,8 @@ exit 1
             zoom(8);
             const auto point = map->rect().center();
             QTest::mousePress(map, Qt::LeftButton, {}, point);
-            QTest::mouseMove(map, point - QPoint(80, 0));
-            QTest::mouseRelease(map, Qt::LeftButton, {}, point - QPoint(80, 0));
+            QTest::mouseMove(map, point - QPoint(60, 0));
+            QTest::mouseRelease(map, Qt::LeftButton, {}, point - QPoint(60, 0));
         }
         QTest::mouseClick(map, Qt::LeftButton, {}, map->rect().center());
         auto *selection = dialog.findChild<QLineEdit *>("spaceSelection");
@@ -1927,7 +2001,7 @@ exit 1
         QCoreApplication::processEvents();
         capture(&dialog, "space-tiny");
         QTest::keyClick(map, Qt::Key_Backspace);
-        zoom(-40);
+        QTest::keyClick(map, Qt::Key_0);
         QCOMPARE(map->grab().toImage(), fit);
     }
 
@@ -1987,15 +2061,16 @@ exit 1
         QTRY_COMPARE(panel->directory(), temp.path());
         QAction *analyze = nullptr;
         for (auto *action : window.findChildren<QAction *>())
-            if (action->text() == "Analyze used space...")
+            if (action->text() == "Inspect used space...")
                 analyze = action;
         QVERIFY(analyze && analyze->isEnabled());
-        analyze->trigger();
+        QCOMPARE(analyze->shortcut(), QKeySequence(Qt::ControlModifier | Qt::Key_I));
+        QTest::keyClick(window.windowHandle(), Qt::Key_I, Qt::ControlModifier);
         auto *dialog = window.findChild<SpaceAnalyzer *>();
         QVERIFY(dialog);
         auto *map = dialog->findChild<QWidget *>("spaceMap");
         QVERIFY(map);
-        QVERIFY(dialog->findChild<QProgressBar *>()->isVisible());
+        QCOMPARE(dialog->windowTitle(), "Inspect used space");
         QTRY_VERIFY(map->hasFocus());
         auto *path = dialog->findChild<QLineEdit *>();
         QCOMPARE(QDir::fromNativeSeparators(path->text()), temp.path());
@@ -2034,6 +2109,9 @@ exit 1
         QCOMPARE(scale->text(), "4×");
         QCOMPARE(tip(photos), photoTip);
         capture(dialog, "space-zoom");
+        wheel(photos, -4);
+        QCOMPARE(map->grab().toImage(), initial);
+        wheel(photos, 4);
         const QPoint drag(-320, 160);
         const QPoint start(map->width()/2, map->height()/3);
         QTest::mousePress(map, Qt::LeftButton, {}, start);
@@ -2042,8 +2120,9 @@ exit 1
         QVERIFY(selected().isEmpty());
         QCOMPARE(tip(photos + drag), photoTip);
         QVERIFY(tip(photos) != photoTip);
-        wheel(photos, -6);
+        wheel(photos, -4);
         QCOMPARE(scale->text(), "1×");
+        QTest::keyClick(map, Qt::Key_0);
         QCOMPARE(map->grab().toImage(), initial);
         wheel(photos, 100);
         const auto maximum = scale->text();
@@ -2236,6 +2315,11 @@ exit 1
                 return;
             title = dialog->windowTitle();
             if (auto *tree = dialog->findChild<QTreeWidget *>()) {
+                const auto inspect = tree->findItems("Ctrl+I", Qt::MatchExactly);
+                if (inspect.size() == 1 && inspect.first()->text(1).contains("Inspect used space"))
+                    capture(dialog, "space-shortcut");
+                else
+                    title.clear();
                 const auto rows = tree->findItems("F8 / Delete", Qt::MatchExactly);
                 if (!rows.isEmpty())
                     tree->scrollToItem(rows.first(), QAbstractItemView::PositionAtCenter);
