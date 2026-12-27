@@ -152,6 +152,7 @@ public:
         header()->setStretchLastSection(false);
         header()->setSectionResizeMode(QHeaderView::Interactive);
         header()->viewport()->installEventFilter(this);
+        verticalScrollBar()->installEventFilter(this);
         connect(header(), &QHeaderView::sectionResized, this, [this] {
             if (!headerInteraction_ || applyingColumnWidths_ || columnFractions_.isEmpty())
                 return;
@@ -221,6 +222,10 @@ public:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == verticalScrollBar() && event->type() == QEvent::Show) {
+            // A newly loaded listing can fit before the scrollbar takes its share of the viewport.
+            QTimer::singleShot(0, this, &FileTreeView::refreshAutoColumnWidths);
+        }
         if (object == window() && (event->type() == QEvent::Resize || event->type() == QEvent::WindowStateChange)
             && updateAttributeVisibility()) {
             // The main window receives its resize before the pane layout settles.

@@ -579,6 +579,43 @@ private slots:
         QCOMPARE(manual->columnWidth(1), adjusted);
     }
 
+    void sizeColumnAfterNavigation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("empty"));
+        for (int i = 0; i < 80; ++i) {
+            QFile file(temp.filePath(QString::number(i) + ".dat"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            if (i == 0)
+                QVERIFY(file.resize(123456789));
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.filePath("empty"));
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_VERIFY(view->verticalScrollBar()->isVisible());
+        capture(&window, "sizes-initial");
+        QVERIFY(panel->openDirectory(temp.filePath("empty")));
+        QTRY_VERIFY(!view->verticalScrollBar()->isVisible());
+        QVERIFY(panel->openDirectory(temp.path(), "0.dat"));
+        QTRY_COMPARE(panel->currentItem().fileName(), "0.dat");
+        QTRY_VERIFY(view->verticalScrollBar()->isVisible());
+        const QPersistentModelIndex size = view->currentIndex().siblingAtColumn(2);
+        QCOMPARE(size.data().toString(), "123 456 789");
+        QTRY_VERIFY(view->columnWidth(2) >= view->sizeHintForIndex(size).width());
+        capture(&window, "sizes-return");
+        window.resize(1350, 720);
+        capture(&window, "sizes-wide");
+    }
+
     void prefixSearchPosition()
     {
         QTemporaryDir temp;
