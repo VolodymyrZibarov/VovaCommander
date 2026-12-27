@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.5.4
+## Windows v0.5.5
 
 ### Distribution
 
@@ -395,3 +395,5 @@ Size column after navigation (2026-12-27). The new sizeColumnAfterNavigation tes
 Background icons (2026-12-27). In a standalone Qt model benchmark with 100 temporary files, the first native run took 110 ms to list and 530 ms including icon pixmaps. Generic runs took 16 and 19 ms including pixmaps. These are model timings, not full application startup or folder navigation times. Windows x64 MSVC Qt 6.10.3 Release passed all 78 logged tests, CTest and portable startup and shutdown with a system-only PATH. Checked native icon replacement after navigation and inspected default and wide captures in `build/async-icons`. Added a missing-handle guard after an icon warning. An intermittent wildcardSelection focus failure passed in isolation and on rerun. Linux remains unverified.
 
 Active folder title (2026-12-27). Windows x64 MSVC Release with Qt 6.10.3 passed 79 logged tests and CTest. The first run lost focus in activePaneLayout, which passed in isolation and on both full reruns. Inspected the widget capture in `build/title-captures` and verified the native portable title `E:\ - VC 0.5.4` and normal exit with system-only PATH. Tests cover pane switching, navigation and Windows, UNC, ZIP and Linux path formatting. Linux desktop verification remains pending.
+
+Version 0.5.5 (2026-12-27). Built Windows x64 Release with MSVC and Qt 6.10.3 and refreshed the portable `install` folder. Skipped local tests and the desktop smoke test at the user's request.
