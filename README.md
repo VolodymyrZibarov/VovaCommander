@@ -18,7 +18,7 @@ Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5
 
 ### Quick View
 
-The Size column uses the same fixed-width font as Quick View and Compare. On Windows, all three use Cascadia Mono Medium at the system fixed-font size. If unavailable, they use Consolas or the system fixed font. Controls and the other columns keep the Windows UI font, with semibold file and folder rows.
+The Size and Date Modified columns use the same fixed-width font as Quick View and Compare. On Windows, they use Cascadia Mono Medium at the system fixed-font size. If unavailable, they use Consolas or the system fixed font. Controls and the other columns keep the Windows UI font, with semibold file and folder rows.
 
 Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while Quick View scans a folder. The counting message disappears when the scan finishes. The scan skips symbolic links and junctions, including broken links. Unreadable folders appear below the totals with one path per line. Scroll horizontally to see long paths. Moving the cursor cancels the previous preview.
 

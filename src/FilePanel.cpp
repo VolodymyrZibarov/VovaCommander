@@ -185,7 +185,8 @@ public:
                 ? fontMetrics().horizontalAdvance(attributeSample) + 12 : sizeHintForColumn(column);
             int preferred = qMax(header()->sectionSizeHint(column), contentWidth);
             if (column == static_cast<int>(FilePanel::SortColumn::Modified))
-                preferred = qMax(preferred, fontMetrics().horizontalAdvance(QStringLiteral("0000-00-00 00:00:00")) + 12);
+                preferred = qMax(preferred, QFontMetrics(AppFonts::preview()).horizontalAdvance(
+                    QStringLiteral("0000-00-00 00:00:00")) + 12);
             widths.append(qMax(header()->minimumSectionSize(), preferred));
             if (column != 0 && !isColumnHidden(column))
                 otherWidth += widths.last();
@@ -712,8 +713,9 @@ public:
     {
         if (index.isValid() && index.column() == attrColumn && role == Qt::DisplayRole)
             return attributes(mapToSource(index));
-        if (role == Qt::FontRole && index.column() == static_cast<int>(FilePanel::SortColumn::Size))
-            return sizeFont_;
+        if (role == Qt::FontRole && (index.column() == static_cast<int>(FilePanel::SortColumn::Size)
+                                    || index.column() == static_cast<int>(FilePanel::SortColumn::Modified)))
+            return fixedFont_;
         if (index.isValid() && role == Qt::TextAlignmentRole) {
             if (index.column() == static_cast<int>(FilePanel::SortColumn::Ext))
                 return int(Qt::AlignLeft | Qt::AlignVCenter);
@@ -945,7 +947,7 @@ private:
     QPersistentModelIndex folder_;
     bool showParent_ = false;
     bool rowsVisible_ = true;
-    const QFont sizeFont_ = AppFonts::preview();
+    const QFont fixedFont_ = AppFonts::preview();
     QCollator names_;
 };
 

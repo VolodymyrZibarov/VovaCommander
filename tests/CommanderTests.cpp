@@ -2008,6 +2008,9 @@ exit 1
         capture(&window, "totals");
         panel->focusCreatedFolder(root.path(), "report.txt");
         QTRY_COMPARE(panel->currentItem().fileName(), "report.txt");
+        const auto sizeFont = view->currentIndex().siblingAtColumn(2).data(Qt::FontRole).value<QFont>();
+        QCOMPARE(sizeFont.family(), AppFonts::preview().family());
+        QCOMPARE(view->currentIndex().siblingAtColumn(3).data(Qt::FontRole).value<QFont>(), sizeFont);
         QTest::keyClick(view, Qt::Key_Space);
         QCOMPARE(label->text(), "Files 1/1    Folders 0/2    Bytes 1 234 / 1 234");
         panel->focusCreatedFolder(root.path(), "Documents");
