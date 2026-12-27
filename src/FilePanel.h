@@ -52,6 +52,7 @@ public:
     void sortFiles(SortColumn column);
     void editItemName();
     QString directory() const;
+    QString location() const;
     QString directoryAtCursor() const;
     void refreshNetworkDirectory();
     void refresh();
@@ -76,6 +77,7 @@ signals:
     void clipboardRequested(QKeySequence::StandardKey action);
     void selectionChanged();
     void currentItemChanged();
+    void locationChanged();
     void directoryChanged(const QString &directory);
     void driveRequested(const QString &drive);
     void insertNameRequested();

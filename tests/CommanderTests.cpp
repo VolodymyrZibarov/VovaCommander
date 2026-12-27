@@ -1,4 +1,5 @@
 #include "CommanderWindow.h"
+#include "FileNames.h"
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #elif defined(Q_OS_LINUX)
@@ -143,6 +144,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY(settings_.isValid());
+        QApplication::setApplicationVersion(QStringLiteral(VOVACOMMANDER_VERSION));
         qApp->installEventFilter(&selection_);
         QStandardPaths::setTestModeEnabled(true);
         QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -615,6 +617,41 @@ private slots:
         }
     }
 #endif
+
+    void activeFolderTitle()
+    {
+        QCOMPARE(shortFolderPath("D:/"), "D:/");
+        QCOMPARE(shortFolderPath("D:/Projects"), "D:/Projects");
+        QCOMPARE(shortFolderPath("D:/Projects/2026"), "D:/Projects/2026");
+        QCOMPARE(shortFolderPath("D:/Projects/2026/VovaCommander"), "2026/VovaCommander");
+        QCOMPARE(shortFolderPath("/"), "/");
+        QCOMPARE(shortFolderPath("/home"), "/home");
+        QCOMPARE(shortFolderPath("/home/gogan"), "/home/gogan");
+        QCOMPARE(shortFolderPath("/home/gogan/SB"), "gogan/SB");
+        QCOMPARE(shortFolderPath("//"), "Network");
+        QCOMPARE(shortFolderPath("//host/share/"), "//host/share");
+        QCOMPARE(shortFolderPath("//host/share/data"), "//host/share/data");
+        QCOMPARE(shortFolderPath("//host/share/a/b/c"), "b/c");
+        QCOMPARE(shortFolderPath("/home/alex/data.zip/docs/"), "data.zip/docs");
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkpath("Projects/2026/VovaCommander"));
+        userSettings().setValue("panes/left", temp.filePath("Projects/2026/VovaCommander"));
+        userSettings().setValue("panes/right", temp.filePath("Projects/2026"));
+        userSettings().remove("window/size");
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        const auto suffix = QStringLiteral(" - VC " VOVACOMMANDER_VERSION);
+        QTRY_COMPARE(window.windowTitle(), QDir::toNativeSeparators("2026/VovaCommander") + suffix);
+        capture(&window, "active-folder-title");
+        QTest::keyClick(window.windowHandle(), Qt::Key_Tab);
+        QTRY_COMPARE(window.windowTitle(), QDir::toNativeSeparators("Projects/2026") + suffix);
+        QTest::keyClick(window.windowHandle(), Qt::Key_Backspace);
+        QTRY_COMPARE(window.windowTitle(), QDir(temp.path()).dirName() + QDir::separator() + "Projects" + suffix);
+    }
 
     void sizeColumnAfterNavigation()
     {

@@ -32,6 +32,7 @@ private:
     void swapDirectories();
     void runCommand(const QString &command);
     void refreshNetworkPanels();
+    void updateWindowTitle();
     void setActivePanel(FilePanel *panel);
     void updateQuickView();
     void toggleQuickView();

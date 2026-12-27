@@ -1522,6 +1522,11 @@ void FilePanel::setActive(bool active)
         "QLabel { background-color: %1; color: #ffffff; }").arg(iconOrange.name()) : QString());
 }
 
+QString FilePanel::location() const
+{
+    return archive_ ? archive_->currentPath() : directory_;
+}
+
 QString FilePanel::directory() const
 {
     return directory_;
@@ -1847,8 +1852,10 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     pathStack_->setCurrentWidget(pathLabel_);
     driveBar_->setDirectory(directory_);
     finishDirectoryLoad();
-    if (changed)
+    if (changed) {
         emit directoryChanged(directory_);
+        emit locationChanged();
+    }
 }
 
 void FilePanel::unmarkTransferred(const QSet<QString> &paths)
@@ -2024,6 +2031,7 @@ void FilePanel::leaveTemporary()
     temporaryModel_->deleteLater();
     temporaryModel_ = nullptr;
     archive_.reset();
+    emit locationChanged();
     static_cast<FileTreeView *>(view_)->setDateColumnHidden(false);
     resultPath_->hide();
     const QModelIndex root = localModel_ ? localModel_->index(directory_) : QModelIndex();
@@ -2079,6 +2087,7 @@ void FilePanel::showArchiveFolder(const QString &cursor)
     for (const auto &entry : archive_->children())
         add(entry);
     showTemporary(model, QDir::toNativeSeparators(path), cursor);
+    emit locationChanged();
 }
 
 void FilePanel::showResults(const QList<QFileInfo> &files)

@@ -8,6 +8,8 @@ To verify a download, run `Get-FileHash .\VovaCommander-0.5.4-windows-x64.zip` i
 
 VovaCommander is an open-source, classic two-pane file manager built with Qt Widgets. Version 0.5.4 targets Windows x64 and can also be built locally on Linux.
 
+The window title follows the active pane. A Windows drive root appears as `D:\ - VC 0.5.4`. It keeps the full path through two folder levels, as in `D:\Projects\2026 - VC 0.5.4` or `/home/gogan - VC 0.5.4`. Deeper folders show just the parent and current folder, as in `2026\VovaCommander - VC 0.5.4` or `gogan/SB - VC 0.5.4`.
+
 ### ZIP archives
 
 Press Enter or double-click a ZIP to browse it in the current pane. The reader checks that the archive is seekable and reads the directory without unpacking the files. Enter opens a subfolder. To open a file, extract it with F5 first. Backspace or the parent row goes up one level. Escape leaves the archive. Startup always restores the containing filesystem folder.

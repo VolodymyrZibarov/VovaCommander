@@ -169,7 +169,6 @@ CommanderWindow::CommanderWindow()
       quickView_(new QuickView(this)),
       commandLine_(new CommandLine(this))
 {
-    setWindowTitle(QStringLiteral("Vova Commander v%1").arg(QApplication::applicationVersion()));
     setStyleSheet(QStringLiteral(
         "QMenu::item { padding: 4px 16px 4px 9px; margin: 1px 4px; border-radius: 3px; }"
         "QMenu::item:selected:enabled, QMenuBar::item:selected:enabled {"
@@ -204,6 +203,10 @@ CommanderWindow::CommanderWindow()
     connect(commandLine_, &CommandLine::insertNameRequested, this, insertName);
     for (FilePanel *panel : {leftPanel_, rightPanel_}) {
         rememberDrivePath(panel->directory());
+        connect(panel, &FilePanel::locationChanged, this, [this, panel] {
+            if (panel == activePanel_)
+                updateWindowTitle();
+        });
         connect(panel, &FilePanel::directoryChanged, this, &CommanderWindow::rememberDrivePath);
         connect(panel, &FilePanel::driveRequested, this, [this, panel](const QString &drive) {
             changeDrive(panel, drive);
@@ -507,11 +510,18 @@ void CommanderWindow::focusActivePanel()
     activePanel_->focusList();
 }
 
+void CommanderWindow::updateWindowTitle()
+{
+    const auto folder = QDir::toNativeSeparators(shortFolderPath(activePanel_->location()));
+    setWindowTitle(QStringLiteral("%1 - VC %2").arg(folder, QApplication::applicationVersion()));
+}
+
 void CommanderWindow::setActivePanel(FilePanel *panel)
 {
     if (activePanel_ == panel)
         return;
     activePanel_ = panel;
+    updateWindowTitle();
     commandLine_->setDirectory(panel->directory());
     leftPanel_->setActive(panel == leftPanel_);
     rightPanel_->setActive(panel == rightPanel_);

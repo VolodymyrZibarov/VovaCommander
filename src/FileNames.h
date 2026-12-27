@@ -4,6 +4,19 @@
 #include <QRegularExpression>
 #include <QSet>
 
+inline QString shortFolderPath(QString path)
+{
+    if (path == u"//")
+        return QStringLiteral("Network");
+    if (path.size() == 3 && path.endsWith(u":/") && path.front().isLetter())
+        return path;
+    if (path.size() > 1 && path.endsWith(u'/'))
+        path.chop(1);
+    // A UNC share root (//server/share) already contains three separators.
+    const int rootSeparators = path.startsWith(u"//") ? 3 : 0;
+    return path.count(u'/') <= rootSeparators + 2 ? path : path.section(u'/', -2);
+}
+
 inline QStringView fileExtension(QStringView name)
 {
     if (name.startsWith(u"lib")) {
