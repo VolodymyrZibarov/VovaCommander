@@ -180,7 +180,7 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
 {
     if (!state)
         state = std::make_shared<OperationState>();
-    auto progress = std::make_shared<TransferProgress>();
+    auto progress = std::make_shared<TransferProgress>(bool(state->itemsCompleted));
     auto *dialog = new TransferDialog(owner, title, countFormat, progress, state);
     auto *watcher = startTask<Result>(owner, {}, [progress, state, work = std::move(work)](const auto &canceled) {
         return work(*progress, [&] {

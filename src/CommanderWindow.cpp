@@ -16,6 +16,8 @@
 #include <QPushButton>
 #include "QuickView.h"
 #include "Terminal.h"
+#include "SpaceAnalyzer.h"
+#include <QPointer>
 #include "UserSettings.h"
 #include <QPlainTextEdit>
 #include <QLabel>
@@ -287,6 +289,14 @@ CommanderWindow::CommanderWindow()
         operations_->showNormal();
         operations_->raise();
         operations_->activateWindow();
+    });
+    analyzeAction_ = commandMenu->addAction(QStringLiteral("Analyze used space..."), this, [this] {
+        auto *dialog = new SpaceAnalyzer(activePanel_->directory(), this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &SpaceAnalyzer::removeRequested, this, [this, dialog](const auto &items, bool permanently) {
+            confirmRemoval(items, permanently, dialog);
+        });
+        dialog->show();
     });
     multiRenameAction_ = commandMenu->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
@@ -567,6 +577,7 @@ void CommanderWindow::updateActions()
     const bool writable = activePanel_->fileSystemView();
     if (attributesAction_)
         attributesAction_->setEnabled(writable && count > 0);
+    analyzeAction_->setEnabled(writable && !activePanel_->directory().isEmpty());
     multiRenameAction_->setEnabled(writable && count > 0);
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
@@ -952,10 +963,14 @@ void CommanderWindow::deleteItems(bool permanently)
 {
     if (!activePanel_->fileSystemView())
         return;
-    const QList<QFileInfo> items = activePanel_->selectedItems();
+    confirmRemoval(activePanel_->selectedItems(), permanently);
+}
+
+void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permanently, SpaceAnalyzer *analyzer)
+{
     if (items.isEmpty())
         return;
-
+    QWidget *owner = analyzer ? static_cast<QWidget *>(analyzer) : this;
     const QString title = permanently ? QStringLiteral("Permanently delete") : QStringLiteral("Move to trash");
     const QString prompt = permanently
         ? QStringLiteral("Permanently delete %1 selected item(s)? This bypasses the Recycle Bin.")
@@ -963,7 +978,8 @@ void CommanderWindow::deleteItems(bool permanently)
     QMessageBox confirmation(
         QMessageBox::Question, title,
         prompt.arg(items.size()),
-        QMessageBox::Yes | QMessageBox::Cancel, this);
+        QMessageBox::Yes | QMessageBox::Cancel, owner);
+    confirmation.setTextFormat(Qt::PlainText);
     confirmation.setDefaultButton(QMessageBox::Yes);
     confirmation.setEscapeButton(QMessageBox::Cancel);
     QStringList names;
@@ -985,7 +1001,7 @@ void CommanderWindow::deleteItems(bool permanently)
         QMessageBox warning(QMessageBox::Warning, title,
                             permanently ? QStringLiteral("Permanently delete this folder and all its contents?")
                                         : QStringLiteral("Move this folder and all its contents to the trash?"),
-                            QMessageBox::Yes | QMessageBox::Cancel, this);
+                            QMessageBox::Yes | QMessageBox::Cancel, owner);
         warning.setTextFormat(Qt::PlainText);
         warning.setInformativeText(QStringLiteral("The folder “%1” is not empty.").arg(item.fileName()));
         warning.setDefaultButton(QMessageBox::Yes);
@@ -994,12 +1010,21 @@ void CommanderWindow::deleteItems(bool permanently)
             return;
     }
 
+    QPointer<SpaceAnalyzer> view(analyzer);
     operations_->submit(queued, title, queueSource(items), {}, [=](auto state, auto done) {
+        if (view) {
+            state->itemsCompleted = [view](const QSet<QString> &paths) {
+                if (view)
+                    view->markRemoved(paths);
+            };
+        }
         startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
             reportFailures(this, title, QStringLiteral("deleted"), failures);
-        }, [this, done] {
+        }, [this, done, view, state] {
             updateActions();
             refreshNetworkPanels();
+            if (view && !state->background)
+                view->activateWindow();
             done();
         }, state);
     });

@@ -28,6 +28,16 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
 
+### Analyze used space
+
+Choose **Commands > Analyze used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
+
+Hover over a block for its path and size. The center of a nested file larger than 10 × 10 pixels shows that file’s details. Clicks still target the immediate child of the displayed folder. Double-click or press Enter to enter a folder. Use **Up** or Backspace to return.
+
+Move with the arrows. Shift+arrows toggle the current mark and move. Insert toggles and advances in size order. Space and Ctrl+click toggle a mark. F8 or Delete moves marked items to the trash, or the current item when nothing is marked. Shift+Delete permanently deletes. Check the names in the confirmation, especially when deleting a folder and all its contents.
+
+The map keeps the original layout. Successful removals appear in red, including inside parent folders. The folder total excludes those bytes. Drive figures reflect the initial scan. Close and reopen the analyzer to include external changes or refresh drive space.
+
 ### Compare files
 
 Mark two to five UTF-8 text files in the active pane and choose **Commands > Compare files**. Each column shows one file with its original line numbers. Scroll all columns together or use **Previous** and **Next** to step through changed lines. A shaded cell without a number marks a missing line. Drag a column boundary to adjust its width or hover over a line to see its full text.

@@ -28,6 +28,9 @@ struct Progress
 class TransferProgress
 {
 public:
+    explicit TransferProgress(bool trackRemovals = false) : trackRemovals(trackRemovals) {}
+    const bool trackRemovals;
+
     void completeItem(const QString &path)
     {
         const QMutexLocker lock(&mutex_);

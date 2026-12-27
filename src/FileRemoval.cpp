@@ -157,6 +157,8 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         }
         return file.errorString();
     }) && !skipped;
+    if (removed && progress.trackRemovals)
+        progress.completeItem(entry.path);
     progress.update([&](Progress &state) {
         state.fileBusy = false;
         state.fileFinished = removed;

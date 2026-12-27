@@ -24,6 +24,18 @@ Opening or editing an archived file, Ctrl+C and Ctrl+V show a reminder to use F5
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
 
+### Analyze used space
+
+Choose **Commands > Analyze used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
+
+Hover over a block for its path and size. The center of a nested file larger than 10 × 10 pixels shows that file’s details. Clicks still target the immediate child of the displayed folder. Double-click or press Enter to enter a folder. Use **Up** or Backspace to return.
+
+Move with the arrows. Shift+arrows toggle the current mark and move. Insert toggles and advances in size order. Space and Ctrl+click toggle a mark. F8 or Delete moves marked items to the trash, or the current item when nothing is marked. Shift+Delete permanently deletes. Check the names in the confirmation, especially when deleting a folder and all its contents.
+
+The map keeps the original layout. Successful removals appear in red, including inside parent folders. The folder total excludes those bytes. Drive figures reflect the initial scan. Close and reopen the analyzer to include external changes or refresh drive space.
+
+Collection runs in the background with an indeterminate progress bar. Closing cancels collection. Empty files and folders have no area. Unreadable entries are counted where detected. Navigation and resizing reuse the sorted tree. Deletion uses the normal confirmation, queue, safety checks and error reports. Only completed removals update the snapshot, including individual files removed before a partial failure.
+
 ### Compare files
 
 Mark two to five UTF-8 text files in the active pane and choose **Commands > Compare files**. Each column shows one file with its original line numbers. Scroll all columns together or use **Previous** and **Next** to step through changed lines. A shaded cell without a number marks a missing line. Drag a column boundary to adjust its width or hover over a line to see its full text.
@@ -397,3 +409,6 @@ Background icons (2026-12-27). In a standalone Qt model benchmark with 100 tempo
 Active folder title (2026-12-27). Windows x64 MSVC Release with Qt 6.10.3 passed 79 logged tests and CTest. The first run lost focus in activePaneLayout, which passed in isolation and on both full reruns. Inspected the widget capture in `build/title-captures` and verified the native portable title `E:\ - VC 0.5.4` and normal exit with system-only PATH. Tests cover pane switching, navigation and Windows, UNC, ZIP and Linux path formatting. Linux desktop verification remains pending.
 
 Version 0.5.5 (2026-12-27). Built Windows x64 Release with MSVC and Qt 6.10.3 and refreshed the portable `install` folder. Skipped local tests and the desktop smoke test at the user's request.
+
+
+Space analyzer (2026-12-27). Windows x64 MSVC Qt 6.10.3 Release passed the 12 logged results for the focused analyzer, link, deletion, failure-report and queue run. An initial full run before the testing policy changed and an isolated retry exposed startup before pane restoration. The command now requires a nonempty directory and the test waits for restoration. A temporary substituted drive reproduced missing capacity in Qt. The Windows fallback passed the Free and Unknown tooltip checks. Verified a skipped junction, nested hover targets, keyboard and mouse marking, canceled trash prompts, permanent removal of a temporary nonempty folder, keyboard focus return and unchanged snapshot geometry. Inspected default, resized and drive captures in `build/space-checks`. Portable startup and normal exit passed with a system-only PATH. Live trash, a full physical drive scan and Linux remain unverified. Full-suite rerun and CTest are reserved for release preparation.

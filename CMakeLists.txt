@@ -65,6 +65,10 @@ set(commander_sources
     src/PaneIntegration.h
     src/QuickView.cpp
     src/QuickView.h
+    src/SpaceAnalyzer.cpp
+    src/SpaceAnalyzer.h
+    src/SpaceTree.cpp
+    src/SpaceTree.h
     src/Terminal.cpp
     src/Terminal.h
     src/UserSettings.h

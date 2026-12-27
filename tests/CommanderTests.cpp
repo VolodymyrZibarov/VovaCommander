@@ -1,5 +1,9 @@
 #include "CommanderWindow.h"
 #include "FileNames.h"
+#include "SpaceAnalyzer.h"
+#include "SpaceTree.h"
+#include <QToolTip>
+#include <QHelpEvent>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #elif defined(Q_OS_LINUX)
@@ -170,12 +174,59 @@ private slots:
         QVERIFY(!scan(ScanLinks::Skip).externalLinks);
         QVERIFY(scan(ScanLinks::DetectExternal).externalLinks);
         QCOMPARE(scan(ScanLinks::FollowExternal).folders, 1);
+        QFile outside(root.filePath("outside/data"));
+        QVERIFY(outside.open(QIODevice::WriteOnly));
+        QVERIFY(outside.resize(12345));
+        outside.close();
+        SpaceTree tree;
+        tree.scan(root.filePath("tree"), std::atomic_bool(false));
+        QCOMPARE(tree.root.bytes, 0);
+        QVERIFY(outside.remove());
         QVERIFY(root.rmdir("outside"));
         const auto stats = scan(ScanLinks::Skip);
         QVERIFY(!stats.incomplete);
         QCOMPARE(stats.folders, 0);
         QCOMPARE(stats.files, 0);
         QVERIFY(root.rmdir("tree/link"));
+    }
+
+    void spaceDriveRoot()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QString drive;
+        for (int letter = 'Z'; letter >= 'T'; --letter) {
+            const auto candidate = QString(QChar(letter)) + ":";
+            if (QProcess::execute("subst.exe", {candidate, QDir::toNativeSeparators(temp.path())}) == 0) {
+                drive = candidate;
+                break;
+            }
+        }
+        if (drive.isEmpty())
+            QSKIP("No temporary drive available");
+        const auto unmap = qScopeGuard([&] { QProcess::execute("subst.exe", {drive, "/D"}); });
+        SpaceAnalyzer dialog(drive + "/", nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        QVERIFY(map);
+        QTRY_VERIFY(map->isEnabled());
+        capture(&dialog, "space-drive");
+        const auto hover = [&](int x) {
+            QPoint point(x, map->height()/2);
+            QHelpEvent event(QEvent::ToolTip, point, map->mapToGlobal(point));
+            QApplication::sendEvent(map, &event);
+            const auto text = QToolTip::text();
+            QToolTip::hideText();
+            return text;
+        };
+        SpaceTree driveInfo;
+        driveInfo.scan(drive + "/", std::atomic_bool(false));
+        QVERIFY(driveInfo.wholeDrive());
+        if (driveInfo.unknown() * map->width() < driveInfo.capacity ||
+            driveInfo.free * map->width() < driveInfo.capacity)
+            QSKIP("Drive has less than one pixel of used or free space");
+        QVERIFY(hover(0).contains("Unknown"));
+        QVERIFY(hover(map->width()-1).contains("Free space"));
     }
 
     void spaceFolderLinks()
@@ -1834,6 +1885,124 @@ exit 1
         QVERIFY(yesDefault);
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
     }
+
+    void spaceAnalysis()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("Music/Live"));
+        QVERIFY(root.mkdir("Photos"));
+        const auto write = [&](QString name, int bytes) {
+            QFile f(root.filePath(name));
+            return f.open(QIODevice::WriteOnly) && f.resize(bytes);
+        };
+        QVERIFY(write("Music/Live/show.wav", 5000));
+        QVERIFY(write("Music/demo.wav", 2500));
+        QVERIFY(write("notes.txt", 1000));
+        for (int i = 0; i < 100; ++i)
+            QVERIFY(write(QString("Photos/%1.jpg").arg(i), 10 + i));
+        SpaceTree tree;
+        tree.scan(temp.path(), std::atomic_bool(false));
+        QCOMPARE(tree.root.bytes, 14450);
+        QCOMPARE(tree.errors, 0);
+        tree.capacity = 20000;
+        tree.free = 4000;
+        tree.volume = temp.path();
+        QVERIFY(tree.wholeDrive());
+        QCOMPARE(tree.unknown(), 1550);
+        auto *music = tree.root.children.front().get();
+        music->children.front()->markRemoved();
+        QCOMPARE(tree.root.removedBytes, 5000);
+        music->markRemoved();
+        QCOMPARE(tree.root.removedBytes, 7500);
+        QVERIFY(music->children.back()->gone());
+
+        userSettings().setValue("panes/left", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        QAction *analyze = nullptr;
+        for (auto *action : window.findChildren<QAction *>())
+            if (action->text() == "Analyze used space...")
+                analyze = action;
+        QVERIFY(analyze && analyze->isEnabled());
+        analyze->trigger();
+        auto *dialog = window.findChild<SpaceAnalyzer *>();
+        QVERIFY(dialog);
+        auto *map = dialog->findChild<QWidget *>("spaceMap");
+        QVERIFY(map);
+        QVERIFY(dialog->findChild<QProgressBar *>()->isVisible());
+        QTRY_VERIFY(map->hasFocus());
+        auto *path = dialog->findChild<QLineEdit *>();
+        QCOMPARE(QDir::fromNativeSeparators(path->text()), temp.path());
+        const auto contains = [&](QString value) {
+            for (auto *label : dialog->findChildren<QLabel *>())
+                if (label->text().contains(value))
+                    return true;
+            return false;
+        };
+        QVERIFY(contains("14 450 bytes"));
+        capture(dialog, "space-default");
+        const auto tip = [&](QPoint point) {
+            QHelpEvent event(QEvent::ToolTip, point, map->mapToGlobal(point));
+            QApplication::sendEvent(map, &event);
+            const auto text = QToolTip::text();
+            QToolTip::hideText();
+            return QDir::fromNativeSeparators(text);
+        };
+        const QPoint center(map->width()/4, map->height()/3);
+        QVERIFY(tip(center).contains(root.filePath("Music/Live/show.wav")));
+        QVERIFY(tip({6, 6}).startsWith(root.filePath("Music") + "\n"));
+        QTest::keyClick(map, Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(contains("1 marked"));
+        QTest::keyClick(map, Qt::Key_Insert);
+        QVERIFY(contains("2 marked"));
+        QTest::mouseClick(map, Qt::LeftButton, Qt::ControlModifier, center);
+        QVERIFY(contains("1 marked"));
+        QVERIFY(write("Music/new.wav", 123456));
+        QTest::mouseDClick(map, Qt::LeftButton, {}, center);
+        QTRY_VERIFY(path->text().endsWith("Music"));
+        QVERIFY(contains("7 500 bytes"));
+        QTest::keyClick(map, Qt::Key_Insert);
+        QVERIFY(contains("1 marked"));
+
+        QTimer poll;
+        int prompts = 0;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                ++prompts;
+                box->button(prompts <= 2 ? QMessageBox::Cancel : QMessageBox::Yes)->click();
+            }
+        });
+        poll.start(20);
+        QTest::keyClick(map, Qt::Key_F8);
+        QTest::keyClick(map, Qt::Key_Delete);
+        QCOMPARE(prompts, 2);
+        QVERIFY(root.exists("Music/Live/show.wav"));
+        QTest::keyClick(map, Qt::Key_Delete, Qt::ShiftModifier);
+        poll.stop();
+        QCOMPARE(prompts, 4);
+        QTRY_VERIFY(!root.exists("Music/Live"));
+        QTRY_VERIFY(contains("2 500 bytes"));
+        QTRY_VERIFY(map->hasFocus());
+        QVERIFY(root.exists("Music/demo.wav"));
+        QVERIFY(root.exists("Music/new.wav"));
+        QTest::keyClick(map, Qt::Key_Backspace);
+        QTRY_VERIFY(contains("9 450 bytes"));
+        QVERIFY(tip(center).contains("Removed"));
+        dialog->resize(650, 440);
+        QCoreApplication::processEvents();
+        capture(dialog, "space-removed");
+        dialog->close();
+    }
+
 
     void deleteShortcut()
     {

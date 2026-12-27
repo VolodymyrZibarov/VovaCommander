@@ -16,6 +16,7 @@ class CommandLine;
 class QFileInfo;
 class QStackedWidget;
 class QuickView;
+class SpaceAnalyzer;
 
 class CommanderWindow final : public QMainWindow
 {
@@ -50,6 +51,8 @@ private:
     void createFolder();
     void deleteItems(bool permanently);
 
+    void confirmRemoval(const QList<QFileInfo> &items, bool permanently, SpaceAnalyzer *analyzer = nullptr);
+
     quint64 clipboardRevision_ = 0;
     FilePanel *leftPanel_;
     FilePanel *rightPanel_;
@@ -64,6 +67,7 @@ private:
     QAction *attributesAction_ = nullptr;
     QAction *multiRenameAction_;
     QAction *compareAction_;
+    QAction *analyzeAction_;
     QAction *newFolderAction_;
     QAction *renameAction_;
     QAction *editAction_;
