@@ -1,5 +1,6 @@
 #include "SpaceAnalyzer.h"
 #include "SpaceTree.h"
+#include "SpacePixels.h"
 #include "FileSize.h"
 #include "TextColors.h"
 
@@ -69,6 +70,7 @@ QString ageKey(const QColor &background)
     return key;
 }
 
+constexpr int flatSize = 4;
 const QColor removedColor("#b54050");
 const QColor freeColor("#53606e");
 const QColor unknownColor("#886e52");
@@ -77,18 +79,19 @@ void fill(QPainter &p, const QRect &rect, QColor base, QRectF area = {}, quint32
 {
     if (area.isEmpty())
         area = rect;
-    if (rect.width() <= 2 || rect.height() <= 2) {
+    const auto detail = qBound(0.0, (qMin(area.width(), area.height()) - flatSize) / 9, 1.0);
+    if (!detail) {
         p.fillRect(rect, base);
         return;
     }
     QLinearGradient gradient(area.topLeft(), area.bottomRight());
     // Vary the lighting per file while preserving the date column's base color.
-    gradient.setColorAt(0, base.darker(130 + (shade & 63)));
-    gradient.setColorAt(0.2 + ((shade >> 6) & 65535) / 200000.0, base.lighter(108 + (shade >> 22) % 18));
+    gradient.setColorAt(0, base.darker(100 + qRound(detail * (30 + (shade & 63)))));
+    gradient.setColorAt(0.2 + ((shade >> 6) & 65535) / 200000.0, base.lighter(100 + qRound(detail * (8 + (shade >> 22) % 18))));
     gradient.setColorAt(0.58, base);
-    gradient.setColorAt(1, base.darker(150 + (shade >> 26)));
+    gradient.setColorAt(1, base.darker(100 + qRound(detail * (50 + (shade >> 26)))));
     p.fillRect(rect, gradient);
-    p.setPen(QColor(0, 0, 0, 85));
+    p.setPen(QColor(0, 0, 0, qRound(85 * detail)));
     p.drawRect(rect.adjusted(0, 0, -1, -1));
 }
 
@@ -164,10 +167,8 @@ public:
             if (node)
                 node->markRemoved();
         }
-        background = {};
         marks.removeIf([](SpaceNode *node) { return node->gone(); });
-        changed();
-        update();
+        rebuild();
     }
 
 private:
@@ -175,6 +176,8 @@ private:
     QHash<SpaceNode *, QHash<QString, SpaceNode *>> lookup;
 
     QList<Block> tiles;
+    SpacePixels smallFiles;
+    std::array<QColor, 9> colors;
     QHash<SpaceNode *, QRectF> bounds;
     QRect freeRect, unknownRect;
     QRectF filesArea;
@@ -194,8 +197,11 @@ private:
 
     QRect visible(const QRectF &area) const
     {
-        // Clip before converting to integer coordinates at very high magnification.
-        return area.intersected(QRectF(rect())).toRect();
+        // Round shared edges, never a tile's width independently of its origin.
+        const auto clipped = area.intersected(QRectF(rect()));
+        const int x = qRound(clipped.left());
+        const int y = qRound(clipped.top());
+        return {x, y, qRound(clipped.right()) - x, qRound(clipped.bottom()) - y};
     }
 
     using Iterator = std::vector<std::unique_ptr<SpaceNode>>::const_iterator;
@@ -241,8 +247,7 @@ private:
     void layoutRange(Iterator first, Iterator end, qint64 offsetBytes, QRectF area)
     {
         const auto screen = project(area);
-        const auto pixels = visible(screen);
-        if (first == end || pixels.isEmpty())
+        if (first == end || !screen.intersects(QRectF(rect())))
             return;
         if (end - first > 1) {
             const auto mid = splitRange(first, end, offsetBytes);
@@ -254,11 +259,17 @@ private:
             return;
         }
         auto *node = first->get();
-        bounds.insert(node, screen);
+        // A file can contribute color even if no pixel center hits it.
+        if (!node->directory && qMin(screen.width(), screen.height()) <= flatSize)
+            smallFiles.add(screen, (node->gone() ? removedColor : colors[node->ageBand]).rgb());
+        const auto pixels = visible(screen);
+        if (!pixels.isEmpty()) {
+            bounds.insert(node, screen);
+            if (!node->directory)
+                tiles.append(Block{pixels, node});
+        }
         if (node->directory)
             layoutRange(node->children.begin(), node->children.end(), 0, area);
-        else
-            tiles.append(Block{pixels, node});
     }
 
     static double minimumZoom(QSize viewport)
@@ -285,6 +296,8 @@ private:
         background = {};
         bounds.clear();
         tiles.clear();
+        colors = TextColors::modifiedPalette(palette().color(QPalette::Base));
+        smallFiles.reset(size(), devicePixelRatioF());
         QRectF area(rect());
         if (tree->wholeDrive()) {
             const auto used = tree->capacity - tree->free;
@@ -348,15 +361,19 @@ private:
             p.drawText(rect(), Qt::AlignCenter, tr("No file data to display"));
             return;
         }
-        const auto &colors = TextColors::modifiedPalette(palette().color(QPalette::Base));
         for (const auto &tile : tiles) {
+            const auto area = bounds.value(tile.node);
+            if (qMin(area.width(), area.height()) <= flatSize)
+                continue;
             const auto *node = tile.node;
             const bool gone = node->gone();
-            fill(p, tile.rect, gone ? removedColor : colors[node->ageBand],
-                 bounds.value(tile.node), node->shade);
+            // Underpaint the fractional boundary shared with the small-file layer.
+            const auto clipped = area.intersected(QRectF(rect())).toAlignedRect();
+            fill(p, clipped, gone ? removedColor : colors[node->ageBand], area, node->shade);
             if (gone)
                 p.fillRect(tile.rect, QBrush(QColor(70, 0, 10, 140), Qt::BDiagPattern));
         }
+        smallFiles.paint(p);
         if (!freeRect.isEmpty()) {
             fill(p, freeRect, freeColor);
             caption(p, freeRect, tr("Free space"), tree->free);
@@ -367,19 +384,45 @@ private:
         }
     }
 
-    void outline(QPainter &p, SpaceNode *node, int inset, QColor color, bool dashed) const
+    void outline(QPainter &p, SpaceNode *node, QColor color, bool dashed = false) const
     {
         const auto area = bounds.value(node);
         if (area.isEmpty())
             return;
-        // Keep coincident ancestors legible, but never invent edges at the viewport.
-        const auto margin = qMin(double(inset), qMin(area.width(), area.height()) / 4);
+        // One fixed stroke position for a node, regardless of depth or marks.
+        const auto margin = qMin(1.5, qMin(area.width(), area.height()) / 4);
         const auto box = area.adjusted(margin, margin, -margin, -margin)
             .intersected(QRectF(rect()).adjusted(-10, -10, 10, 10));
-        p.setPen(QPen(QColor(12, 20, 32, 210), dashed ? 3 : 5));
+        QPen border(QColor(15, 18, 22, 220), 3);
+        QPen line(color, 2);
+        if (dashed) {
+            // Leave the parent's gold visible in the gaps on a shared edge.
+            border.setDashPattern({3, 2});
+            line.setDashPattern({4.5, 3});
+        }
+        p.setPen(border);
         p.drawRect(box);
-        p.setPen(QPen(color, dashed ? 2 : 3, dashed ? Qt::DashLine : Qt::SolidLine));
+        p.setPen(line);
         p.drawRect(box);
+    }
+
+    void selectionLabel(QPainter &p) const
+    {
+        const auto area = visible(bounds.value(current));
+        if (area.isEmpty())
+            return;
+        const auto text = QDir::toNativeSeparators(current->path());
+        constexpr int flags = Qt::TextWrapAnywhere | Qt::AlignLeft | Qt::AlignTop;
+        const auto textBox = p.fontMetrics().boundingRect(rect().adjusted(12, 0, -12, 0), flags, text);
+        const auto label = textBox.size() + QSize(12, 6);
+        const int x = qBound(4, area.right() - label.width() - 5, width() - label.width() - 4);
+        int y = area.top() + 6;
+        if (area.height() < label.height() + 12 && area.top() > label.height() + 6)
+            y = area.top() - label.height() - 4;
+        const QRect box(QPoint(x, qMax(4, qMin(y, height() - label.height() - 4))), label);
+        p.fillRect(box, QColor("#494949"));
+        p.setPen(Qt::white);
+        p.drawText(box.adjusted(6, 3, -6, -3), flags, text);
     }
 
     void paintEvent(QPaintEvent *) override
@@ -392,6 +435,7 @@ private:
         }
         QPainter p(this);
         p.drawPixmap(0, 0, background);
+        p.setRenderHint(QPainter::Antialiasing);
         const auto &highlight = preview.isEmpty() ? marks : preview;
         if (!preview.isEmpty())
             p.fillRect(rect(), QColor(8, 15, 27, 145));
@@ -408,15 +452,14 @@ private:
             if (target.isEmpty())
                 continue;
             p.fillRect(target, QColor(255, 126, 0, preview.isEmpty() ? 125 : 192));
-            outline(p, node, 2, QColor("#ffb332"), false);
+            outline(p, node, QColor("#ff9922"));
         }
-        if (!preview.isEmpty())
+        if (!preview.isEmpty() || !current)
             return;
-        int inset = marks.contains(current) ? 6 : 2;
-        for (auto *node = current; node && node->parent; node = node->parent) {
-            outline(p, node, inset, node == current ? Qt::white : QColor("#ffe887"), true);
-            inset += 4;
-        }
+        for (auto *node = current->parent; node && node->parent; node = node->parent)
+            outline(p, node, QColor("#b18b0d"));
+        outline(p, current, current->directory ? QColor("#ffdf16") : QColor(Qt::white), true);
+        selectionLabel(p);
     }
 
     SpaceNode *fileAt(QPoint point) const
@@ -461,10 +504,11 @@ private:
 
     bool event(QEvent *event) override
     {
-        if (event->type() == QEvent::PaletteChange) {
-            background = {};
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::DevicePixelRatioChange) {
             if (legend)
                 legend->setText(ageKey(palette().color(QPalette::Base)));
+            if (tree && isEnabled())
+                rebuild();
         }
         if (event->type() != QEvent::ToolTip || !isEnabled())
             return QWidget::event(event);

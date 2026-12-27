@@ -2,6 +2,7 @@
 #include "FileNames.h"
 #include "SpaceAnalyzer.h"
 #include "SpaceTree.h"
+#include "SpacePixels.h"
 #include <QToolTip>
 #include <QHelpEvent>
 #ifdef Q_OS_WIN
@@ -1959,6 +1960,121 @@ exit 1
         QVERIFY(map->height() > map->width());
         checkOverview();
         capture(&dialog, "space-overview-tall");
+    }
+
+    void spacePixelMix()
+    {
+        for (double ratio : {0.8, 1.0, 2.0}) {
+            SpacePixels pixels;
+            pixels.reset({96, 64}, ratio);
+            QImage image(QSize(96, 64) * ratio, QImage::Format_RGB32);
+            image.setDevicePixelRatio(ratio);
+            image.fill(Qt::black);
+            // Split pixels on either side of an internal block boundary.
+            for (int x : {31, 32}) {
+                pixels.add(QRectF(x/ratio, 1/ratio, .25/ratio, 1/ratio), qRgb(200, 0, 0));
+                for (int i = 0; i < 300; ++i)
+                    pixels.add(QRectF((x + .25 + i/400.0)/ratio, 1/ratio, .0025/ratio, 1/ratio),
+                               qRgb(0, 100, 240));
+            }
+            QPainter painter(&image);
+            pixels.paint(painter);
+            painter.end();
+            QCOMPARE(image.pixelColor(31, 1), QColor(50, 75, 180));
+            QCOMPARE(image.pixelColor(32, 1), QColor(50, 75, 180));
+            QCOMPARE(image.pixelColor(33, 1), QColor(Qt::black));
+        }
+    }
+
+    void spaceRendering()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("Projects/Source/Assets/Images"));
+        QVERIFY(root.mkdir("Cache"));
+        const auto create = [&](const QString &path, int bytes) {
+            QFile file(root.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.resize(bytes);
+        };
+        QVERIFY(create("Projects/Source/Assets/Images/large.png", 320000));
+        QVERIFY(create("Projects/Source/Assets/other.bin", 140000));
+        QVERIFY(create("Projects/Source/data.bin", 170000));
+        QVERIFY(create("Projects/archive.zip", 240000));
+        for (int i = 0; i < 2048; ++i)
+            QVERIFY(create(QString("Cache/%1").arg(i), 1 + i % 37));
+
+        SpaceAnalyzer dialog(temp.path(), nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        auto *path = dialog.findChild<QLineEdit *>("spaceSelection");
+        QVERIFY(map && path);
+        QTRY_VERIFY(map->isEnabled());
+        const auto gaps = [&] {
+            const auto image = map->grab().toImage();
+            int count = 0;
+            for (int y = 1; y < image.height()-1; ++y)
+                for (int x = 1; x < image.width()-1; ++x)
+                    if (image.pixelColor(x, y) == QColor("#182637"))
+                        ++count;
+            return count;
+        };
+        capture(&dialog, "space-dense");
+        QCOMPARE(gaps(), 0);
+        const QPoint point(30, 55);
+        const auto click = [&](const QString &name) {
+            QTest::mouseClick(map, Qt::LeftButton, {}, point);
+            QCOMPARE(QDir::fromNativeSeparators(path->text()), root.filePath(name));
+            QCoreApplication::processEvents();
+        };
+        const auto outerEdge = [&] {
+            const auto image = map->grab().toImage();
+            int edge = -1;
+            for (int y = image.height()/2; y < image.height()/2 + 30; ++y) {
+                for (int x = image.width()-1; x > edge; --x) {
+                    const auto c = image.pixelColor(x, y);
+                    if (c.red() > c.green() && c.green() > 80 && c.blue() < 110)
+                        edge = x;
+                }
+            }
+            return edge;
+        };
+        const auto labelSize = [&] {
+            const auto image = map->grab().toImage();
+            QRect box;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixel(x, y) == qRgb(73, 73, 73))
+                        box |= QRect(x, y, 1, 1);
+            return box.size();
+        };
+        click("Projects");
+        const int edge = outerEdge();
+        QVERIFY(edge > 0);
+        capture(&dialog, "space-outer");
+        click("Projects/Source");
+        click("Projects/Source/Assets");
+        click("Projects/Source/Assets/Images");
+        capture(&dialog, "space-folder");
+        click("Projects/Source/Assets/Images/large.png");
+        QVERIFY(qAbs(outerEdge() - edge) <= 1);
+        const auto label = labelSize();
+        QVERIFY(!label.isEmpty());
+        capture(&dialog, "space-file");
+        QWheelEvent wheel(point, map->mapToGlobal(point), {}, QPoint(0, 480),
+                          Qt::NoButton, {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(map, &wheel);
+        const auto zoomedLabel = labelSize();
+        QVERIFY(qAbs(zoomedLabel.width() - label.width()) <= 1);
+        QVERIFY(qAbs(zoomedLabel.height() - label.height()) <= 1);
+        capture(&dialog, "space-file-zoomed");
+        QTest::keyClick(map, Qt::Key_0);
+        dialog.resize(480, 410);
+        QCoreApplication::processEvents();
+        capture(&dialog, "space-file-small");
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(map, Qt::Key_Backspace);
+        QCOMPARE(gaps(), 0);
     }
 
     void spaceTinyFile()
