@@ -75,7 +75,8 @@ set(commander_sources
 )
 
 if(WIN32)
-    list(APPEND commander_sources src/FileAttributes.cpp src/FileAttributes.h)
+    list(APPEND commander_sources src/FileAttributes.cpp src/FileAttributes.h
+        src/WindowsFileIcons.cpp src/WindowsFileIcons.h)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND commander_sources src/LinuxFileAttributes.cpp src/LinuxVolumes.cpp src/LinuxVolumes.h)
 endif()

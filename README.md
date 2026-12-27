@@ -100,6 +100,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 ## First milestone
 
+- Local Windows folders open with generic file and folder icons. Windows icons load in the background for visible rows, so you can browse while they appear.
 - Browse independent directories with drive buttons, demi-bold list items and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it in a borderless field with the same theme background and icon-orange selection as the inline rename editor. Only the space indicator stays orange during editing. When the field loses focus, it returns to its path label. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up. On Linux, Enter or double-click runs an extensionless file directly if you have execute permission. The program starts in the active folder. Without execute permission, the file opens with its default application.
 - The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.

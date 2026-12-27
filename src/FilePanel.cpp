@@ -13,6 +13,9 @@
 #include "NetworkTask.h"
 #include "UserSettings.h"
 #include "ZipBrowser.h"
+#ifdef Q_OS_WIN
+#include "WindowsFileIcons.h"
+#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -179,9 +182,10 @@ public:
         if (available <= 0 || !header()->count())
             return;
 
-        QList<int> widths;
+        // Name takes the remaining space. Measuring it would request off-screen icons.
+        QList<int> widths{0};
         int otherWidth = 0;
-        for (int column = 0; column < header()->count(); ++column) {
+        for (int column = 1; column < header()->count(); ++column) {
             const int contentWidth = column == attrColumn
                 ? fontMetrics().horizontalAdvance(attributeSample) + 12 : sizeHintForColumn(column);
             int preferred = qMax(header()->sectionSizeHint(column), contentWidth);
@@ -189,7 +193,7 @@ public:
                 preferred = qMax(preferred, QFontMetrics(AppFonts::preview()).horizontalAdvance(
                     QStringLiteral("0000-00-00 00:00:00")) + 12);
             widths.append(qMax(header()->minimumSectionSize(), preferred));
-            if (column != 0 && !isColumnHidden(column))
+            if (!isColumnHidden(column))
                 otherWidth += widths.last();
         }
         // Give filenames the remaining space after fitting the metadata columns.
@@ -670,11 +674,17 @@ DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &ca
 class PanelFileModel final : public QSortFilterProxyModel
 {
 public:
-    explicit PanelFileModel(QObject *parent)
-        : QSortFilterProxyModel(parent)
+    explicit PanelFileModel(QTreeView *view)
+        : QSortFilterProxyModel(view)
+#ifdef Q_OS_WIN
+        , icons_(view)
+#endif
     {
         names_.setCaseSensitivity(Qt::CaseInsensitive);
         names_.setNumericMode(true);
+#ifdef Q_OS_WIN
+        connect(this, &QAbstractItemModel::modelAboutToBeReset, this, [this] { icons_.reset(); });
+#endif
     }
 
     void setRowsVisible(bool visible)
@@ -716,6 +726,15 @@ public:
 
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override
     {
+#ifdef Q_OS_WIN
+        if (role == Qt::DecorationRole && index.isValid() && index.column() == 0
+            && qobject_cast<QFileSystemModel *>(sourceModel())
+            && index.data(QFileSystemModel::FileNameRole).toString() != u"..") {
+            const auto icon = icons_.icon(index);
+            if (!icon.isNull())
+                return icon;
+        }
+#endif
         if (index.isValid() && index.column() == attrColumn && role == Qt::DisplayRole)
             return attributes(mapToSource(index));
         if (role == Qt::FontRole && (index.column() == static_cast<int>(FilePanel::SortColumn::Size)
@@ -953,6 +972,9 @@ private:
     bool showParent_ = false;
     bool rowsVisible_ = true;
     const QFont fixedFont_ = AppFonts::preview();
+#ifdef Q_OS_WIN
+    mutable WindowsFileIcons icons_;
+#endif
     QCollator names_;
 };
 
@@ -986,7 +1008,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       view_(new FileTreeView(this)),
       selectionSummary_(new ByteCountLabel(this)),
       networkModel_(new QStandardItemModel(this)),
-      filteredModel_(new PanelFileModel(this)),
+      filteredModel_(new PanelFileModel(view_)),
       folderSizeWatcher_(new QFutureWatcher<DirectoryStats>(this))
 {
     pathEdit_->setAccessibleName(QStringLiteral("%1 directory path").arg(name));
@@ -1714,6 +1736,9 @@ void FilePanel::loadLocalDirectory(const QString &directory, const QString &curs
                                    quint64 request)
 {
     auto *model = new LocalFileModel(this);
+#ifdef Q_OS_WIN
+    useGenericIcons(model);
+#endif
     model->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
     connect(model, &QFileSystemModel::directoryLoaded, this,
             [this, model, directory, cursorName, historyDestination, request](const QString &path) {

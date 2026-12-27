@@ -27,6 +27,7 @@
 #include "ZipBrowser.h"
 
 #include <QClipboard>
+#include <QAbstractProxyModel>
 #include <QCompleter>
 #include <QMimeData>
 #include <QDesktopServices>
@@ -578,6 +579,42 @@ private slots:
         QTRY_COMPARE(automatic->columnWidth(1), initial);
         QCOMPARE(manual->columnWidth(1), adjusted);
     }
+
+#ifdef Q_OS_WIN
+    void nativeIconsAfterNavigation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("child"));
+        for (const auto *name : {"one.txt", "child/two.txt"}) {
+            QFile file(temp.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        auto *proxy = qobject_cast<QAbstractProxyModel *>(view->model());
+        QVERIFY(panel && proxy);
+        QTRY_COMPARE(panel->directory(), temp.path());
+        for (bool child : {true, false}) {
+            const auto name = child ? "two.txt" : "one.txt";
+            QVERIFY(panel->openDirectory(child ? temp.filePath("child") : temp.path(), name));
+            QTRY_COMPARE(panel->currentItem().fileName(), name);
+            const QPersistentModelIndex row = view->currentIndex();
+            const auto fallback = proxy->mapToSource(row).data(Qt::DecorationRole).value<QIcon>();
+            QVERIFY(!fallback.isNull());
+            QTRY_VERIFY(row.data(Qt::DecorationRole).value<QIcon>().cacheKey() != fallback.cacheKey());
+            QVERIFY(!row.data(Qt::DecorationRole).value<QIcon>().isNull());
+            capture(&window, child ? "icons-child" : "icons-return");
+        }
+    }
+#endif
 
     void sizeColumnAfterNavigation()
     {
