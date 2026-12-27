@@ -47,6 +47,7 @@
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace {
 
@@ -293,6 +294,14 @@ CommanderWindow::CommanderWindow()
     analyzeAction_ = commandMenu->addAction(QStringLiteral("Analyze used space..."), this, [this] {
         auto *dialog = new SpaceAnalyzer(activePanel_->directory(), this);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &SpaceAnalyzer::revealRequested, this, [this, dialog](const QFileInfo &item) {
+            // Allow the file list to come in front of the still-open analyzer.
+            dialog->windowHandle()->setTransientParent(nullptr);
+            raise();
+            activateWindow();
+            activePanel_->revealFile(item);
+            focusActivePanel();
+        });
         connect(dialog, &SpaceAnalyzer::removeRequested, this, [this, dialog](const auto &items, bool permanently) {
             confirmRemoval(items, permanently, dialog);
         });

@@ -14,6 +14,7 @@ public:
     void markRemoved(const QSet<QString> &paths);
 
 signals:
+    void revealRequested(const QFileInfo &item);
     void removeRequested(const QList<QFileInfo> &items, bool permanently);
 
 private:

@@ -1966,6 +1966,50 @@ exit 1
         QVERIFY(contains("2 marked"));
         QTest::mouseClick(map, Qt::LeftButton, Qt::ControlModifier, center);
         QVERIFY(contains("1 marked"));
+        const auto popup = [&](QPoint pos) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, map->mapToGlobal(pos));
+            QApplication::sendEvent(map, &event);
+            return qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        };
+        const auto reveal = [&](QPoint pos) {
+            auto *menu = popup(pos);
+            QVERIFY(menu);
+            QCOMPARE(menu->actions().size(), 1);
+            auto *action = menu->actions().first();
+            QCOMPARE(action->text(), "Reveal in active pane");
+            capture(menu, "space-reveal-menu");
+            QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(action).center());
+            QTRY_VERIFY(window.isActiveWindow());
+            QVERIFY(dialog->isVisible());
+            QVERIFY(contains("1 marked"));
+            QCOMPARE(QDir::fromNativeSeparators(path->text()), temp.path());
+        };
+        reveal(center);
+        QTRY_VERIFY(view->hasFocus());
+        QTRY_COMPARE(panel->currentItem().absoluteFilePath(), root.filePath("Music/Live/show.wav"));
+        QVERIFY(panel->markedItems().isEmpty());
+        capture(&window, "space-reveal-file");
+        QTest::keyClick(view, Qt::Key_Tab);
+        QTRY_VERIFY(!view->hasFocus());
+        auto *otherView = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(otherView);
+        auto *other = qobject_cast<FilePanel *>(otherView->parentWidget());
+        QVERIFY(other && other != panel);
+        dialog->raise();
+        dialog->activateWindow();
+        QTRY_VERIFY(map->hasFocus());
+        reveal({6, 6});
+        QTRY_VERIFY(otherView->hasFocus());
+        QTRY_COMPARE(other->currentItem().absoluteFilePath(), root.filePath("Music"));
+        QVERIFY(other->markedItems().isEmpty());
+        QCOMPARE(panel->currentItem().absoluteFilePath(), root.filePath("Music/Live/show.wav"));
+        capture(&window, "space-reveal-folder");
+        // Leave the watched folder before the deletion checks below.
+        panel->revealFile(QFileInfo(root.filePath("Music")));
+        QTRY_COMPARE(panel->currentItem().absoluteFilePath(), root.filePath("Music"));
+        dialog->raise();
+        dialog->activateWindow();
+        QTRY_VERIFY(map->hasFocus());
         QVERIFY(write("Music/new.wav", 123456));
         QTest::mouseDClick(map, Qt::LeftButton, {}, center);
         QTRY_VERIFY(path->text().endsWith("Music"));
@@ -1997,6 +2041,7 @@ exit 1
         QTest::keyClick(map, Qt::Key_Backspace);
         QTRY_VERIFY(contains("9 450 bytes"));
         QVERIFY(tip(center).contains("Removed"));
+        QVERIFY(!popup(center));
         dialog->resize(650, 440);
         QCoreApplication::processEvents();
         capture(dialog, "space-removed");

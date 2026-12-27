@@ -8,6 +8,7 @@
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
@@ -306,6 +307,32 @@ private:
         return nullptr;
     }
 
+    SpaceNode *detailAt(QPoint point) const
+    {
+        for (const auto &tile : tiles) {
+            const auto r = tile.rect;
+            if (r.width() > 10 && r.height() > 10 &&
+                r.adjusted(r.width()/4, r.height()/4, -r.width()/4, -r.height()/4).contains(point))
+                return tile.node;
+        }
+        return hit(point);
+    }
+
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        auto *node = event->reason() == QContextMenuEvent::Keyboard ? current : detailAt(event->pos());
+        if (!node || node->gone())
+            return;
+
+        auto *menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->addAction(tr("Reveal in active pane"), this, [this, node] {
+            if (!node->gone())
+                emit dialog->revealRequested(QFileInfo(node->path()));
+        });
+        menu->popup(event->globalPos());
+    }
+
     bool event(QEvent *event) override
     {
         if (event->type() != QEvent::ToolTip || !folder)
@@ -313,15 +340,7 @@ private:
         auto *help = static_cast<QHelpEvent *>(event);
         const auto point = help->pos();
         QString text;
-        if (auto *node = hit(point)) {
-            for (const auto &tile : tiles) {
-                const auto r = tile.rect;
-                if (r.width() > 10 && r.height() > 10 &&
-                    r.adjusted(r.width()/4, r.height()/4, -r.width()/4, -r.height()/4).contains(point)) {
-                    node = tile.node;
-                    break;
-                }
-            }
+        if (auto *node = detailAt(point)) {
             text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
             if (node->gone())
                 text += tr("\nRemoved");

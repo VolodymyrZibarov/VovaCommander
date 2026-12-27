@@ -28,7 +28,9 @@ Alt+F7 shows filename and folder path in separate columns. A plain filename frag
 
 Choose **Commands > Analyze used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
 
-Hover over a block for its path and size. The center of a nested file larger than 10 × 10 pixels shows that file’s details. Clicks still target the immediate child of the displayed folder. Double-click or press Enter to enter a folder. Use **Up** or Backspace to return.
+Hover over a block for its path and size. The center of a nested file larger than 10 × 10 pixels shows that file’s details. Left clicks still target the immediate child of the displayed folder. Double-click or press Enter to enter a folder. Use **Up** or Backspace to return.
+
+Right-click a block and choose **Reveal in active pane** to open the containing folder and place the cursor on the item shown in the tooltip. The analyzer stays open with its location and marks intact. Removed items, Free space and Unknown have no reveal action.
 
 Move with the arrows. Shift+arrows toggle the current mark and move. Insert toggles and advances in size order. Space and Ctrl+click toggle a mark. F8 or Delete moves marked items to the trash, or the current item when nothing is marked. Shift+Delete permanently deletes. Check the names in the confirmation, especially when deleting a folder and all its contents.
 
@@ -412,3 +414,5 @@ Version 0.5.5 (2026-12-27). Built Windows x64 Release with MSVC and Qt 6.10.3 an
 
 
 Space analyzer (2026-12-27). Windows x64 MSVC Qt 6.10.3 Release passed the 12 logged results for the focused analyzer, link, deletion, failure-report and queue run. An initial full run before the testing policy changed and an isolated retry exposed startup before pane restoration. The command now requires a nonempty directory and the test waits for restoration. A temporary substituted drive reproduced missing capacity in Qt. The Windows fallback passed the Free and Unknown tooltip checks. Verified a skipped junction, nested hover targets, keyboard and mouse marking, canceled trash prompts, permanent removal of a temporary nonempty folder, keyboard focus return and unchanged snapshot geometry. Inspected default, resized and drive captures in `build/space-checks`. Portable startup and normal exit passed with a system-only PATH. Live trash, a full physical drive scan and Linux remain unverified. Full-suite rerun and CTest are reserved for release preparation.
+
+Reveal in active pane (2026-12-27). Windows x64 MSVC Qt 6.10.3 Release passed spaceAnalysis and searchList plus portable startup and shutdown with a system-only PATH. Verified the nested file in the left pane, the containing block’s folder after switching to the right pane, no added marks, preserved analyzer state and no reveal menu on removed files. Inspected space-reveal-menu, space-reveal-file and space-reveal-folder captures under build/space-checks. The initial test warned when deleting a watched fixture. Leaving that folder before deletion cleared the warning. Linux untested.
