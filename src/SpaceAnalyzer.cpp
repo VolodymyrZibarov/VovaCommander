@@ -412,7 +412,11 @@ private:
 
     QString details(const SpaceNode *node) const
     {
-        auto text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
+        auto text = QDir::toNativeSeparators(node->path()) + u'\n';
+        if (node->showAllocation())
+            text += tr("Size: %1\nAllocated: %2").arg(exact(node->logicalBytes), exact(node->bytes));
+        else
+            text += exact(node->logicalBytes);
         if (node->modified.isValid())
             text += tr("\nModified %1").arg(node->modified.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
         if (node->gone())
@@ -771,7 +775,7 @@ public:
         const auto previous = userSettings().value(scanKey(directory)).toMap();
         const auto files = previous.value("files").toLongLong();
         const auto folders = previous.value("folders").toLongLong();
-        const auto bytes = previous.value("bytes").toLongLong();
+        const auto bytes = previous.value("allocated", -1).toLongLong();
         QElapsedTimer elapsed;
         elapsed.start();
         auto refresh = [=, &scan] {
@@ -784,7 +788,7 @@ public:
             const auto found = scan.files.load();
             const auto visited = scan.folders.load();
             const auto size = scan.bytes.load();
-            counts->setText(tr("Files  %1     Folders  %2     Found  %3")
+            counts->setText(tr("Files  %1     Folders  %2     Allocated  %3")
                 .arg(formatByteCount(found), formatByteCount(visited), sizeText(size)));
             const auto ms = elapsed.elapsed();
             const auto seconds = ms / 1000;
@@ -798,13 +802,14 @@ public:
             if (repeat || used > 0) {
                 const double fraction = repeat ? double(found + visited) / (files + folders)
                                                : double(size) / used;
-                // The directory may have grown or logical bytes may exceed disk usage.
+                // The directory may have grown or shared blocks may be counted more than once.
                 const int percent = int(qBound(0.0, 100 * fraction, 99.0));
                 bar->setRange(0, 100);
                 bar->setValue(percent);
                 reference->setText(repeat
-                    ? tr("%1% estimated     Last scan    Files  %2     Folders  %3     Size  %4")
-                        .arg(percent).arg(formatByteCount(files), formatByteCount(folders), sizeText(bytes))
+                    ? tr("%1% estimated     Last scan    Files  %2     Folders  %3")
+                        .arg(percent).arg(formatByteCount(files), formatByteCount(folders))
+                        + (bytes >= 0 ? tr("     Allocated  %1").arg(sizeText(bytes)) : QString())
                     : tr("%1% estimated     Drive space used: %2").arg(percent).arg(sizeText(used)));
             }
         };
@@ -879,7 +884,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
                                                : QString::number(map_->zoom, 'g', 4);
         scale->setText(factor + u'×');
         const auto removed = folder->removedBytes;
-        auto text = tr("Files   %1").arg(exact(folder->bytes - removed));
+        auto text = tr("Allocated   %1").arg(exact(folder->bytes - removed));
         if (removed)
             text += tr("     Removed (striped)   %1").arg(sizeText(removed));
         if (tree->errors)
@@ -887,7 +892,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
         if (tree->wholeDrive() && tree->unknown())
             text += tr("     Unknown   %1").arg(sizeText(tree->unknown()));
         if (tree->wholeDrive() && folder->bytes > tree->capacity - tree->free)
-            text += tr("     Logical sizes exceed drive usage by %1").arg(sizeText(folder->bytes - (tree->capacity - tree->free)));
+            text += tr("     Counted allocations exceed drive usage by %1").arg(sizeText(folder->bytes - (tree->capacity - tree->free)));
         summary->setText(text);
         QString details;
         if (!map_->preview.isEmpty()) {
@@ -913,7 +918,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
             else if (node->removedBytes)
                 details += tr("%1 remaining of %2").arg(sizeText(node->bytes - node->removedBytes), sizeText(node->bytes));
             else
-                details += sizeText(node->bytes);
+                details += sizeText(node->showAllocation() ? node->bytes : node->logicalBytes);
         } else {
             selectedPath->clear();
         }
@@ -931,7 +936,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
             auto settings = userSettings();
             for (const auto &totals : tree->slowFolders) {
                 settings.setValue(scanKey(totals.path), QVariantMap{
-                    {"files", totals.files}, {"folders", totals.folders}, {"bytes", totals.bytes}});
+                    {"files", totals.files}, {"folders", totals.folders}, {"allocated", totals.bytes}});
             }
             tree->slowFolders.clear();
         }

@@ -18,11 +18,14 @@ struct SpaceNode
     bool removed = false;
     quint8 ageBand = 0;
     quint32 shade = 0;
-    qint64 bytes = 0;
+    int blockSize = 4096;
+    qint64 bytes = 0; // Allocated bytes determine the map area.
+    qint64 logicalBytes = 0;
     qint64 removedBytes = 0;
     qint64 cumulative = 0;
     std::vector<std::unique_ptr<SpaceNode>> children;
 
+    bool showAllocation() const { return qAbs(bytes - logicalBytes) >= blockSize; }
     QString path() const;
     void markRemoved();
     bool gone() const;

@@ -1890,6 +1890,82 @@ exit 1
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
     }
 
+    void spaceAllocation()
+    {
+        SpaceNode node;
+        node.blockSize = 8192;
+        node.bytes = 8192;
+        node.logicalBytes = 1;
+        QVERIFY(!node.showAllocation());
+        node.logicalBytes = 16383;
+        QVERIFY(!node.showAllocation());
+        node.logicalBytes = 16384;
+        QVERIFY(node.showAllocation());
+        node.bytes = 24576;
+        QVERIFY(node.showAllocation());
+#ifdef Q_OS_LINUX
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile hole(temp.filePath("unallocated"));
+        QVERIFY(hole.open(QIODevice::WriteOnly));
+        QVERIFY(hole.resize(1234567890));
+        hole.close();
+        QFile partial(temp.filePath("partly-sparse"));
+        QVERIFY(partial.open(QIODevice::WriteOnly));
+        QCOMPARE(partial.write("x"), 1);
+        QVERIFY(partial.resize(1024 * 1024));
+        partial.close();
+        QFile ordinary(temp.filePath("ordinary"));
+        QVERIFY(ordinary.open(QIODevice::WriteOnly));
+        QCOMPARE(ordinary.write("x"), 1);
+        ordinary.close();
+        QVERIFY(QFile::link(ordinary.fileName(), temp.filePath("link")));
+
+        SpaceTree tree;
+        tree.scan(temp.path(), std::atomic_bool(false));
+        QCOMPARE(tree.errors, 0);
+        QCOMPARE(tree.progress.files.load(), 3);
+        QCOMPARE(tree.root.children.size(), 2u);
+        const auto &small = *tree.root.children[0];
+        const auto &sparse = *tree.root.children[1];
+        QCOMPARE(small.name, "ordinary");
+        QCOMPARE(small.logicalBytes, 1);
+        QCOMPARE(small.bytes, small.blockSize);
+        QVERIFY(!small.showAllocation());
+        QCOMPARE(sparse.name, "partly-sparse");
+        QCOMPARE(sparse.bytes, small.bytes);
+        QCOMPARE(sparse.logicalBytes, 1024 * 1024);
+        QVERIFY(sparse.showAllocation());
+        QCOMPARE(tree.root.bytes, 2 * small.bytes);
+        QCOMPARE(tree.progress.bytes.load(), tree.root.bytes);
+        QCOMPARE(tree.root.logicalBytes, 1024 * 1024 + 1);
+
+        SpaceAnalyzer dialog(temp.path(), nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        QTRY_VERIFY(map->isEnabled());
+        const auto tooltip = [&](QPoint point) {
+            QHelpEvent event(QEvent::ToolTip, point, map->mapToGlobal(point));
+            QApplication::sendEvent(map, &event);
+            const auto text = QToolTip::text();
+            QToolTip::hideText();
+            return text;
+        };
+        const auto first = tooltip({10, 10});
+        QVERIFY(first.contains("1 byte"));
+        QVERIFY(!first.contains("Allocated:"));
+        const QPoint point(map->width() * 3 / 4, map->height() / 2);
+        const auto second = tooltip(point);
+        QVERIFY(second.contains("Size: 1.00 MiB"));
+        QVERIFY(second.contains("Allocated: " + QLocale::c().formattedDataSize(sparse.bytes, 2)));
+        QTest::mouseClick(map, Qt::LeftButton, {}, point);
+        QCoreApplication::processEvents();
+        capture(&dialog, "space-allocated");
+        dialog.resize(520, 420);
+        capture(&dialog, "space-allocated-small");
+#endif
+    }
+
     void spaceScanProgress()
     {
         QTemporaryDir temp;
@@ -1898,7 +1974,7 @@ exit 1
         const QDir child(temp.filePath("child"));
         QFile data(child.filePath("data"));
         QVERIFY(data.open(QIODevice::WriteOnly));
-        QCOMPARE(data.write("abc"), 3);
+        QCOMPARE(data.write(QByteArray(4096, 'x')), 4096);
         data.close();
         QFile zero(child.filePath("boundary/zero"));
         QVERIFY(zero.open(QIODevice::WriteOnly));
@@ -1942,14 +2018,14 @@ exit 1
                     return true;
             return false;
         };
-        QVERIFY(contains("Last scan    Files  2     Folders  1     Size  3 bytes"));
+        QVERIFY(contains("Last scan    Files  2     Folders  1     Allocated  4.00 KiB"));
         // Sample the worker totals before the queued completion switches to the map.
         repeat.findChild<QFutureWatcherBase *>()->waitForFinished();
         auto *timer = repeat.findChild<QTimer *>("spaceRefresh");
         QVERIFY(timer);
         QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
         QCOMPARE(repeat.findChild<QProgressBar *>()->value(), 66);
-        QVERIFY(contains("Found  3 bytes"));
+        QVERIFY(contains("Allocated  4.00 KiB"));
         capture(&repeat, "scan-progress");
         repeat.resize(460, 320);
         capture(&repeat, "scan-progress-small");
@@ -1999,7 +2075,7 @@ exit 1
         QVERIFY(temp.isValid());
         QFile file(temp.filePath("map.dat"));
         QVERIFY(file.open(QIODevice::WriteOnly));
-        QVERIFY(file.resize(4096));
+        QCOMPARE(file.write(QByteArray(4096, 'x')), 4096);
         file.close();
         SpaceAnalyzer dialog(temp.path(), nullptr);
         dialog.show();
@@ -2099,14 +2175,14 @@ exit 1
         QVERIFY(root.mkdir("Cache"));
         const auto create = [&](const QString &path, int bytes) {
             QFile file(root.filePath(path));
-            return file.open(QIODevice::WriteOnly) && file.resize(bytes);
+            return file.open(QIODevice::WriteOnly) && file.write(QByteArray(bytes, 'x')) == bytes;
         };
-        QVERIFY(create("Projects/Source/Assets/Images/large.png", 320000));
-        QVERIFY(create("Projects/Source/Assets/other.bin", 140000));
-        QVERIFY(create("Projects/Source/data.bin", 170000));
-        QVERIFY(create("Projects/archive.zip", 240000));
+        QVERIFY(create("Projects/Source/Assets/Images/large.png", 8 * 1024 * 1024));
+        QVERIFY(create("Projects/Source/Assets/other.bin", 3 * 1024 * 1024));
+        QVERIFY(create("Projects/Source/data.bin", 4 * 1024 * 1024));
+        QVERIFY(create("Projects/archive.zip", 6 * 1024 * 1024));
         for (int i = 0; i < 2048; ++i)
-            QVERIFY(create(QString("Cache/%1").arg(i), 1 + i % 37));
+            QVERIFY(create(QString("Cache/%1").arg(i), 2048 + i % 37));
 
         SpaceAnalyzer dialog(temp.path(), nullptr);
         dialog.show();
@@ -2196,10 +2272,10 @@ exit 1
         QFile large(temp.filePath("large"));
         QFile tiny(temp.filePath("tiny"));
         QVERIFY(large.open(QIODevice::WriteOnly));
-        QVERIFY(large.resize(1024 * 1024));
+        QCOMPARE(large.write(QByteArray(8 * 1024 * 1024, 'x')), 8 * 1024 * 1024);
         large.close();
         QVERIFY(tiny.open(QIODevice::WriteOnly));
-        QCOMPARE(tiny.write("x"), 1);
+        QCOMPARE(tiny.write(QByteArray(2048, 'x')), 2048);
         tiny.close();
         SpaceAnalyzer dialog(temp.path(), nullptr);
         dialog.show();
@@ -2214,7 +2290,7 @@ exit 1
                               Qt::NoButton, {}, Qt::NoScrollPhase, false);
             QApplication::sendEvent(map, &event);
         };
-        // Keep panning to the right edge where the one-byte strip lives.
+        // Keep panning to the right edge where the one-block strip lives.
         for (int i = 0; i < 5; ++i) {
             zoom(8);
             const auto point = map->rect().center();
@@ -2242,21 +2318,21 @@ exit 1
         QVERIFY(root.mkdir("Photos"));
         const auto write = [&](QString name, int bytes) {
             QFile f(root.filePath(name));
-            if (!f.open(QIODevice::WriteOnly) || !f.resize(bytes))
+            if (!f.open(QIODevice::WriteOnly) || f.write(QByteArray(bytes, 'x')) != bytes || !f.flush())
                 return false;
             const int days[] = {0, 1, 3, 12, 150, 500, 3800};
             return f.setFileTime(QDateTime::currentDateTime().addDays(-days[bytes % 7]), QFileDevice::FileModificationTime);
         };
-        QVERIFY(write("Music/Live/show.wav", 5000));
-        QVERIFY(write("Music/demo.wav", 2500));
-        QVERIFY(write("notes.txt", 1000));
+        QVERIFY(write("Music/Live/show.wav", 100 * 4096));
+        QVERIFY(write("Music/demo.wav", 50 * 4096));
+        QVERIFY(write("notes.txt", 40 * 4096));
         for (int i = 0; i < 100; ++i)
-            QVERIFY(write(QString("Photos/%1.jpg").arg(i), 10 + i));
+            QVERIFY(write(QString("Photos/%1.jpg").arg(i), 2048 + i));
         SpaceTree tree;
         tree.scan(temp.path(), std::atomic_bool(false));
-        QCOMPARE(tree.root.bytes, 14450);
+        QCOMPARE(tree.root.bytes, 290 * 4096);
         QCOMPARE(tree.errors, 0);
-        tree.capacity = 20000;
+        tree.capacity = tree.root.bytes + 5550;
         tree.free = 4000;
         tree.volume = temp.path();
         QVERIFY(tree.wholeDrive());
@@ -2272,9 +2348,9 @@ exit 1
         QVERIFY(bands.contains(0) && bands.contains(8));
         auto *music = tree.root.children.front().get();
         music->children.front()->markRemoved();
-        QCOMPARE(tree.root.removedBytes, 5000);
+        QCOMPARE(tree.root.removedBytes, 100 * 4096);
         music->markRemoved();
-        QCOMPARE(tree.root.removedBytes, 7500);
+        QCOMPARE(tree.root.removedBytes, 150 * 4096);
         QVERIFY(music->children.back()->gone());
 
         userSettings().setValue("panes/left", temp.path());
@@ -2308,7 +2384,7 @@ exit 1
                     return true;
             return false;
         };
-        QVERIFY(contains("14 450 bytes"));
+        QVERIFY(contains(formatByteCount(290 * 4096) + " bytes"));
         capture(dialog, "space-default");
         const auto tip = [&](QPoint point) {
             QHelpEvent event(QEvent::ToolTip, point, map->mapToGlobal(point));
@@ -2321,7 +2397,7 @@ exit 1
         const auto show = root.filePath("Music/Live/show.wav");
         const auto tooltip = tip(center);
         QVERIFY(tooltip.contains(show));
-        QVERIFY(tooltip.contains("5 000 bytes"));
+        QVERIFY(tooltip.contains(formatByteCount(100 * 4096) + " bytes"));
         QVERIFY(tooltip.contains("Modified " + QFileInfo(show).lastModified().toString("yyyy-MM-dd HH:mm:ss")));
         QVERIFY(!tooltip.contains(" ago"));
         QVERIFY(tip({6, 6}).contains(root.filePath("Music/Live/show.wav")));
@@ -2471,7 +2547,7 @@ exit 1
         QVERIFY(write("Music/new.wav", 123456));
         QTest::mouseClick(map, Qt::LeftButton, {}, center);
         QCOMPARE(selected(), root.filePath("Music/Live"));
-        QVERIFY(contains("14 450 bytes"));
+        QVERIFY(contains(formatByteCount(290 * 4096) + " bytes"));
         QTest::keyClick(map, Qt::Key_Insert);
         QVERIFY(contains("1 marked"));
 
@@ -2492,12 +2568,12 @@ exit 1
         poll.stop();
         QCOMPARE(prompts, 4);
         QTRY_VERIFY(!root.exists("Music/Live"));
-        QTRY_VERIFY(contains("9 450 bytes"));
+        QTRY_VERIFY(contains(formatByteCount(190 * 4096) + " bytes"));
         QTRY_VERIFY(map->hasFocus());
         QVERIFY(root.exists("Music/demo.wav"));
         QVERIFY(root.exists("Music/new.wav"));
         QTest::keyClick(map, Qt::Key_Backspace);
-        QTRY_VERIFY(contains("9 450 bytes"));
+        QTRY_VERIFY(contains(formatByteCount(190 * 4096) + " bytes"));
         QVERIFY(tip(center).contains("Removed"));
         QVERIFY(!popup(center));
         dialog->resize(650, 440);
@@ -2514,7 +2590,7 @@ exit 1
         poll.stop();
         QCOMPARE(prompts, 5);
         QTRY_VERIFY(!root.exists("Music/demo.wav"));
-        QTRY_VERIFY(contains("6 950 bytes"));
+        QTRY_VERIFY(contains(formatByteCount(140 * 4096) + " bytes"));
         QVERIFY(root.exists("Music/new.wav"));
         dialog->close();
     }
