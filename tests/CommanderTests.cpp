@@ -2215,13 +2215,17 @@ exit 1
             }
             return edge;
         };
-        const auto labelRect = [&] {
+        // Measure the white lettering inside the green file, away from the dashed outline.
+        const auto labelText = [&](int inset = 6) {
             const auto image = map->grab().toImage();
+            const auto ratio = image.devicePixelRatio();
             QRect box;
-            for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x)
-                    if (image.pixel(x, y) == qRgb(73, 73, 73))
+            for (int y = qRound(inset * ratio); y < qRound(160 * ratio); ++y)
+                for (int x = qRound(inset * ratio); x < qRound(220 * ratio); ++x) {
+                    const auto pixel = image.pixel(x, y);
+                    if (qRed(pixel) > 200 && qGreen(pixel) > 200 && qBlue(pixel) > 200)
                         box |= QRect(x, y, 1, 1);
+                }
             return box;
         };
         click("Projects");
@@ -2234,8 +2238,10 @@ exit 1
         capture(&dialog, "space-folder");
         click("Projects/Source/Assets/Images/large.png");
         QVERIFY(qAbs(outerEdge() - edge) <= 1);
-        const auto label = labelRect();
-        QVERIFY(label.left() < 15 && label.top() < 15);
+        const auto label = labelText();
+        const auto ratio = map->devicePixelRatioF();
+        QVERIFY(!label.isEmpty());
+        QVERIFY(label.left() < 24 * ratio && label.top() < 24 * ratio);
         const auto drilled = map->grab().toImage();
         for (int i = 0; i < 5; ++i)
             QTest::keyClick(map, Qt::Key_Backspace);
@@ -2243,15 +2249,28 @@ exit 1
         QTest::mouseClick(map, Qt::LeftButton, Qt::AltModifier, point);
         QCOMPARE(QDir::fromNativeSeparators(path->text()), root.filePath("Projects/Source/Assets/Images/large.png"));
         QCOMPARE(map->grab().toImage(), drilled);
-        QVERIFY(!label.isEmpty());
         capture(&dialog, "space-file");
-        QWheelEvent wheel(point, map->mapToGlobal(point), {}, QPoint(0, 480),
+        QWheelEvent wheel(QPoint(), map->mapToGlobal(QPoint()), {}, QPoint(0, 480),
                           Qt::NoButton, {}, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &wheel);
-        const auto zoomedLabel = labelRect();
+        const auto zoomedLabel = labelText();
         QVERIFY(qAbs(zoomedLabel.width() - label.width()) <= 1);
         QVERIFY(qAbs(zoomedLabel.height() - label.height()) <= 1);
         capture(&dialog, "space-file-zoomed");
+        const auto pan = [&](QPoint delta) {
+            const auto start = map->rect().center();
+            QTest::mousePress(map, Qt::LeftButton, {}, start);
+            QTest::mouseMove(map, start + delta);
+            QTest::mouseRelease(map, Qt::LeftButton, {}, start + delta);
+        };
+        pan({50, 50});
+        const auto moved = labelText(56);
+        QVERIFY(qAbs(moved.left() - zoomedLabel.left() - 50 * ratio) <= 1);
+        QVERIFY(qAbs(moved.top() - zoomedLabel.top() - 50 * ratio) <= 1);
+        pan({-100, -200});
+        QVERIFY(labelText().isEmpty());
+        QVERIFY(!path->text().isEmpty());
+        capture(&dialog, "space-label-offscreen");
         QTest::keyClick(map, Qt::Key_0);
         dialog.resize(480, 410);
         QCoreApplication::processEvents();

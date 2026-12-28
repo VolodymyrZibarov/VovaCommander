@@ -408,17 +408,18 @@ private:
 
     void selectionLabel(QPainter &p) const
     {
-        const auto area = visible(bounds.value(current));
+        const auto area = bounds.value(current);
         if (area.isEmpty())
             return;
         const auto text = details(current);
         constexpr int flags = Qt::TextWrapAnywhere | Qt::AlignLeft | Qt::AlignTop;
         const auto textBox = p.fontMetrics().boundingRect(rect().adjusted(12, 0, -12, 0), flags, text);
         const auto label = textBox.size() + QSize(12, 6);
-        const int x = qMax(4, qMin(area.left() + 6, width() - label.width() - 4));
-        const int y = qMax(4, qMin(area.top() + 6, height() - label.height() - 4));
-        const QRect box(QPoint(x, y), label);
-        p.fillRect(box, QColor("#494949"));
+        // Anchor to the projected corner even when the viewport clips the selection.
+        const QRectF box(area.topLeft() + QPointF(6, 6), label);
+        if (!box.intersects(rect()))
+            return;
+        p.fillRect(box, QColor(24, 24, 24, 185));
         p.setPen(Qt::white);
         p.drawText(box.adjusted(6, 3, -6, -3), flags, text);
     }
