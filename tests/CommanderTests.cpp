@@ -47,6 +47,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
+#include <QFutureWatcher>
 #include <QProcess>
 #include <QPlainTextEdit>
 #include <QScrollBar>
@@ -1887,6 +1888,61 @@ exit 1
         QCOMPARE(prompts, 2);
         QVERIFY(yesDefault);
         QVERIFY(QDir(temp.filePath("folder/child")).exists());
+    }
+
+    void spaceScanProgress()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(QDir(temp.path()).mkdir("empty"));
+        QFile data(temp.filePath("data"));
+        QVERIFY(data.open(QIODevice::WriteOnly));
+        QCOMPARE(data.write("abc"), 3);
+        data.close();
+        QFile zero(temp.filePath("zero"));
+        QVERIFY(zero.open(QIODevice::WriteOnly));
+        zero.close();
+
+        SpaceAnalyzer first(temp.path(), nullptr);
+        first.show();
+        QCOMPARE(first.findChild<QProgressBar *>()->maximum(), 0);
+        QTRY_VERIFY(first.findChild<QWidget *>("spaceMap")->isEnabled());
+        first.close();
+
+        QVERIFY(zero.remove());
+        SpaceAnalyzer repeat(temp.path() + "/", nullptr);
+        repeat.show();
+        const auto contains = [&](const QString &text) {
+            for (auto *label : repeat.findChildren<QLabel *>())
+                if (label->text().contains(text))
+                    return true;
+            return false;
+        };
+        QVERIFY(contains("Last scan    Files  2     Folders  1     Size  3 bytes"));
+        // Sample the worker totals before the queued completion switches to the map.
+        repeat.findChild<QFutureWatcherBase *>()->waitForFinished();
+        auto *timer = repeat.findChild<QTimer *>("spaceRefresh");
+        QVERIFY(timer);
+        QVERIFY(QMetaObject::invokeMethod(timer, "timeout"));
+        QCOMPARE(repeat.findChild<QProgressBar *>()->value(), 66);
+        QVERIFY(contains("Found  3 bytes"));
+        capture(&repeat, "scan-progress");
+        repeat.resize(460, 320);
+        capture(&repeat, "scan-progress-small");
+        for (auto *button : repeat.findChildren<QPushButton *>())
+            if (button->text() == "Cancel")
+                button->click();
+        QVERIFY(!repeat.isVisible());
+        QCoreApplication::processEvents();
+        QVERIFY(!repeat.findChild<QWidget *>("spaceMap")->isEnabled());
+
+        SpaceAnalyzer retry(temp.path(), nullptr);
+        retry.show();
+        QVERIFY(retry.findChild<QProgressBar *>()->maximum() == 100);
+        retry.findChild<QFutureWatcherBase *>()->waitForFinished();
+        QVERIFY(QMetaObject::invokeMethod(retry.findChild<QTimer *>("spaceRefresh"), "timeout"));
+        QCOMPARE(retry.findChild<QProgressBar *>()->value(), 66);
+        QTRY_VERIFY(retry.findChild<QWidget *>("spaceMap")->isEnabled());
     }
 
     void spaceViewport()

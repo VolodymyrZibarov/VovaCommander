@@ -70,8 +70,9 @@ struct ScanClock
 };
 
 void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &cancel,
-             int &errors, const ScanClock &clock)
+             int &errors, const ScanClock &clock, SpaceScanProgress &progress)
 {
+    progress.enter(path);
     std::error_code error;
     std::filesystem::directory_iterator it(QDir(path).filesystemPath(), error), end;
     for (; !error && it != end; it.increment(error)) {
@@ -104,15 +105,21 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         node->parent = &folder;
         node->shade = quint32(qHashMulti(0, folder.shade, node->name));
         node->directory = directory;
-        if (directory)
-            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, errors, clock);
-        else {
+        if (directory) {
+            ++progress.folders;
+            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, errors, clock, progress);
+            if (cancel)
+                return;
+            progress.enter(path);
+        } else {
             const auto bytes = it->file_size(failure);
             if (failure) {
                 ++errors;
                 continue;
             }
             node->bytes = qint64(bytes);
+            ++progress.files;
+            progress.bytes += node->bytes;
             const auto modified = it->last_write_time(failure);
             node->ageBand = failure ? 6 : clock.band(modified);
         }
@@ -158,5 +165,7 @@ void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel)
         }
     }
 #endif
-    collect(root, root.name, cancel, errors, ScanClock{});
+    if (wholeDrive())
+        progress.driveUsed = capacity - free;
+    collect(root, root.name, cancel, errors, ScanClock{}, progress);
 }

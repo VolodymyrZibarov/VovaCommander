@@ -3,6 +3,7 @@
 #include <QString>
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 struct SpaceNode
@@ -23,8 +24,23 @@ struct SpaceNode
     bool gone() const;
 };
 
+// The UI can sample these fields while the worker owns the unfinished tree.
+struct SpaceScanProgress
+{
+    std::atomic<qint64> files{0}, folders{0}, bytes{0}, driveUsed{0};
+    mutable std::mutex mutex;
+    QString directory;
+
+    void enter(const QString &path)
+    {
+        std::lock_guard lock(mutex);
+        directory = path;
+    }
+};
+
 struct SpaceTree
 {
+    SpaceScanProgress progress;
     SpaceNode root;
     QString volume;
     qint64 capacity = 0;

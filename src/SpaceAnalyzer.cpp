@@ -2,10 +2,14 @@
 #include "SpaceTree.h"
 #include "SpacePixels.h"
 #include "FileSize.h"
+#include "UserSettings.h"
 #include "TextColors.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QFile>
 #include <QFutureWatcher>
 #include <QHelpEvent>
@@ -713,6 +717,105 @@ private:
 };
 
 
+namespace {
+
+QString scanKey(const QString &directory)
+{
+    auto path = QDir(directory).absolutePath();
+#ifdef Q_OS_WIN
+    path = path.toCaseFolded();
+#endif
+    const auto id = QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256);
+    return QStringLiteral("spaceScans/") + QString::fromLatin1(id.toHex());
+}
+
+class ScanPanel final : public QWidget
+{
+public:
+    ScanPanel(const QString &directory, const SpaceScanProgress &scan, QDialog *owner)
+        : QWidget(owner), key(scanKey(directory))
+    {
+        auto *layout = new QVBoxLayout(this);
+        layout->addStretch();
+        auto *title = new QLabel(tr("Scanning folders…"), this);
+        auto font = title->font();
+        font.setBold(true);
+        title->setFont(font);
+        layout->addWidget(title);
+        auto *current = new QLineEdit(this);
+        current->setReadOnly(true);
+        layout->addWidget(current);
+        auto *counts = new QLabel(this);
+        counts->setWordWrap(true);
+        layout->addWidget(counts);
+        auto *bar = new QProgressBar(this);
+        bar->setRange(0, 0);
+        bar->setTextVisible(false);
+        layout->addWidget(bar);
+        auto *reference = new QLabel(this);
+        reference->setWordWrap(true);
+        layout->addWidget(reference);
+        auto *timing = new QLabel(this);
+        timing->setWordWrap(true);
+        layout->addWidget(timing);
+        auto *stop = new QPushButton(tr("Cancel"), this);
+        stop->setAutoDefault(false);
+        connect(stop, &QPushButton::clicked, owner, &QDialog::reject);
+        layout->addWidget(stop, 0, Qt::AlignRight);
+        layout->addStretch();
+
+        const auto previous = userSettings().value(key).toMap();
+        const auto files = previous.value("files").toLongLong();
+        const auto folders = previous.value("folders").toLongLong();
+        const auto bytes = previous.value("bytes").toLongLong();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        auto refresh = [=, &scan] {
+            QString path;
+            {
+                std::lock_guard lock(scan.mutex);
+                path = scan.directory;
+            }
+            current->setText(QDir::toNativeSeparators(path.isEmpty() ? directory : path));
+            const auto found = scan.files.load();
+            const auto visited = scan.folders.load();
+            const auto size = scan.bytes.load();
+            counts->setText(tr("Files  %1     Folders  %2     Found  %3")
+                .arg(formatByteCount(found), formatByteCount(visited), sizeText(size)));
+            const auto ms = elapsed.elapsed();
+            const auto seconds = ms / 1000;
+            timing->setText(tr("Elapsed %1:%2     %3 files/s")
+                .arg(seconds / 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'))
+                .arg(formatByteCount(ms ? qRound64(found * 1000.0 / ms) : 0)));
+
+            const auto used = scan.driveUsed.load();
+            const bool repeat = files + folders > 0;
+            reference->setVisible(repeat || used > 0);
+            if (repeat || used > 0) {
+                const double fraction = repeat ? double(found + visited) / (files + folders)
+                                               : double(size) / used;
+                // The directory may have grown or logical bytes may exceed disk usage.
+                const int percent = int(qBound(0.0, 100 * fraction, 99.0));
+                bar->setRange(0, 100);
+                bar->setValue(percent);
+                reference->setText(repeat
+                    ? tr("%1% estimated     Last scan    Files  %2     Folders  %3     Size  %4")
+                        .arg(percent).arg(formatByteCount(files), formatByteCount(folders), sizeText(bytes))
+                    : tr("%1% estimated     Drive space used: %2").arg(percent).arg(sizeText(used)));
+            }
+        };
+        refresh();
+        auto *timer = new QTimer(this);
+        timer->setObjectName("spaceRefresh");
+        connect(timer, &QTimer::timeout, this, refresh);
+        timer->start(150);
+    }
+
+    const QString key;
+};
+
+} // namespace
+
 SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     : QDialog(parent), map_(new SpaceMap(this))
 {
@@ -737,7 +840,10 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     auto *drive = new QLabel(this);
     drive->setTextFormat(Qt::PlainText);
     header->addWidget(drive);
-    auto *summary = new QLabel(tr("Collecting file sizes…"), this);
+    auto tree = std::make_shared<SpaceTree>();
+    auto *scan = new ScanPanel(directory, tree->progress, this);
+    layout->addWidget(scan, 1);
+    auto *summary = new QLabel(this);
     summary->setWordWrap(true);
     layout->addWidget(summary);
     auto *legend = new QLabel(ageKey(map_->palette().color(QPalette::Base)), this);
@@ -745,9 +851,6 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     legend->setTextFormat(Qt::RichText);
     legend->setWordWrap(true);
     layout->addWidget(legend);
-    auto *progress = new QProgressBar(this);
-    progress->setRange(0, 0);
-    layout->addWidget(progress);
     layout->addWidget(map_, 1);
     auto *selection = new QHBoxLayout;
     layout->addLayout(selection);
@@ -764,7 +867,9 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
-    auto tree = std::make_shared<SpaceTree>();
+    const QList<QWidget *> results{fit, scale, summary, legend, map_, selectedPath, status, hint};
+    for (auto *widget : results)
+        widget->hide();
     map_->tree = tree;
     map_->changed = [=] {
         const auto *folder = &tree->root;
@@ -816,12 +921,24 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
 
     auto cancel = std::make_shared<std::atomic_bool>(false);
     connect(this, &QObject::destroyed, [cancel] { *cancel = true; });
+    connect(this, &QDialog::finished, [cancel] { *cancel = true; });
     auto *watcher = new QFutureWatcher<void>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [=] {
-        progress->hide();
+        if (*cancel)
+            return;
+        const auto &totals = tree->progress;
+        if (!tree->errors || totals.files || totals.folders) {
+            userSettings().setValue(scan->key, QVariantMap{
+                {"files", totals.files.load()}, {"folders", totals.folders.load()}, {"bytes", tree->root.bytes}});
+        }
+        scan->hide();
+        scan->deleteLater();
+        for (auto *widget : results)
+            widget->show();
         drive->setText(tree->capacity
             ? tr("%1   %2 free / %3 total").arg(QDir::toNativeSeparators(tree->volume), sizeText(tree->free), sizeText(tree->capacity))
             : tr("Drive capacity unavailable"));
+        map_->changed();
         layout->activate();
         map_->start();
     });
