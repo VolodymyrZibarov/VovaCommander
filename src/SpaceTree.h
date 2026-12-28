@@ -25,7 +25,13 @@ struct SpaceNode
     qint64 cumulative = 0;
     std::vector<std::unique_ptr<SpaceNode>> children;
 
-    bool showAllocation() const { return qAbs(bytes - logicalBytes) >= blockSize; }
+    bool showAllocation() const
+    {
+        const int threshold = directory ? qMax(blockSize, 1024 * 1024) : blockSize;
+        // Round 5% up to a whole byte without multiplying large sizes.
+        const qint64 fivePercent = logicalBytes / 20 + (logicalBytes % 20 != 0);
+        return qAbs(bytes - logicalBytes) >= qMax<qint64>(threshold, fivePercent);
+    }
     QString path() const;
     void markRemoved();
     bool gone() const;

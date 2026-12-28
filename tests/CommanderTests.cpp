@@ -1903,6 +1903,45 @@ exit 1
         QVERIFY(node.showAllocation());
         node.bytes = 24576;
         QVERIFY(node.showAllocation());
+
+        node.blockSize = 4096;
+        node.bytes = 221184;
+        node.logicalBytes = 216736;
+        QVERIFY(!node.showAllocation());
+        node.logicalBytes = 200000;
+        QVERIFY(node.showAllocation());
+        node.logicalBytes = 216736;
+        node.directory = true;
+        QVERIFY(!node.showAllocation());
+        constexpr int mib = 1024 * 1024;
+        node.bytes = 2 * mib;
+        for (int sign : {-1, 1}) {
+            node.logicalBytes = node.bytes + sign * (mib - 1);
+            QVERIFY(!node.showAllocation());
+            node.logicalBytes = node.bytes + sign * mib;
+            QVERIFY(node.showAllocation());
+        }
+        node.blockSize = 2 * mib;
+        QVERIFY(!node.showAllocation());
+
+        node.blockSize = 4096;
+        node.logicalBytes = 2'608'652'288LL;
+        node.bytes = 2'608'656'384LL;
+        node.directory = false;
+        QVERIFY(!node.showAllocation());
+        for (bool folder : {false, true}) {
+            node.directory = folder;
+            for (int sign : {-1, 1}) {
+                node.logicalBytes = 40 * mib;
+                node.bytes = node.logicalBytes + sign * (2 * mib - 1);
+                QVERIFY(!node.showAllocation());
+                node.bytes += sign;
+                QVERIFY(node.showAllocation());
+                ++node.logicalBytes;
+                node.bytes += 1;
+                QVERIFY(!node.showAllocation());
+            }
+        }
 #ifdef Q_OS_LINUX
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
