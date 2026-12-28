@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QString>
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,7 @@
 struct SpaceNode
 {
     QString name;
+    QDateTime modified;
     SpaceNode *parent = nullptr;
     bool directory = false;
     bool removed = false;

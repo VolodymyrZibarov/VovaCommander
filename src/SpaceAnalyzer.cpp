@@ -410,20 +410,28 @@ private:
         p.drawRect(box);
     }
 
+    QString details(const SpaceNode *node) const
+    {
+        auto text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
+        if (node->modified.isValid())
+            text += tr("\nModified %1").arg(node->modified.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        if (node->gone())
+            text += tr("\nRemoved");
+        return text;
+    }
+
     void selectionLabel(QPainter &p) const
     {
         const auto area = visible(bounds.value(current));
         if (area.isEmpty())
             return;
-        const auto text = QDir::toNativeSeparators(current->path());
+        const auto text = details(current);
         constexpr int flags = Qt::TextWrapAnywhere | Qt::AlignLeft | Qt::AlignTop;
         const auto textBox = p.fontMetrics().boundingRect(rect().adjusted(12, 0, -12, 0), flags, text);
         const auto label = textBox.size() + QSize(12, 6);
-        const int x = qBound(4, area.right() - label.width() - 5, width() - label.width() - 4);
-        int y = area.top() + 6;
-        if (area.height() < label.height() + 12 && area.top() > label.height() + 6)
-            y = area.top() - label.height() - 4;
-        const QRect box(QPoint(x, qMax(4, qMin(y, height() - label.height() - 4))), label);
+        const int x = qMax(4, qMin(area.left() + 6, width() - label.width() - 4));
+        const int y = qMax(4, qMin(area.top() + 6, height() - label.height() - 4));
+        const QRect box(QPoint(x, y), label);
         p.fillRect(box, QColor("#494949"));
         p.setPen(Qt::white);
         p.drawText(box.adjusted(6, 3, -6, -3), flags, text);
@@ -522,11 +530,7 @@ private:
             QToolTip::hideText();
             return true;
         }
-        auto text = QDir::toNativeSeparators(node->path()) + u'\n' + exact(node->bytes);
-        text += tr("\nModified %1 ago").arg(QString::fromLatin1(ageLabels[node->ageBand]));
-        if (node->gone())
-            text += tr("\nRemoved");
-        QToolTip::showText(help->globalPos(), text, this, visible(bounds.value(node)));
+        QToolTip::showText(help->globalPos(), details(node), this, visible(bounds.value(node)));
         return true;
     }
 
@@ -600,7 +604,8 @@ private:
             (event->pos() - press).manhattanLength() >= QApplication::startDragDistance())
             return;
         const bool marking = event->modifiers() & Qt::ControlModifier;
-        select(nextLevel(fileAt(event->pos()), marking), marking);
+        auto *file = fileAt(event->pos());
+        select(event->modifiers().testFlag(Qt::AltModifier) ? file : nextLevel(file, marking), marking);
     }
 
     void requestRemoval(QSet<SpaceNode *> targets, bool permanent)
@@ -860,7 +865,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     auto *status = new QLabel(this);
     status->setTextFormat(Qt::PlainText);
     selection->addWidget(status);
-    auto *hint = new QLabel(tr("Wheel to zoom   ·   Left or middle drag to pan   ·   Backspace for parent   ·   "
+    auto *hint = new QLabel(tr("Wheel to zoom   ·   Drag to pan   ·   Alt+click for file   ·   Backspace for parent   ·   "
                                "Ctrl+click or Insert to mark   ·   F8 / Delete to trash"), this);
     hint->setWordWrap(true);
     layout->addWidget(hint);

@@ -320,6 +320,7 @@ CommanderWindow::CommanderWindow()
         dialog->show();
     });
     analyzeAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_I));
+    analyzeAction_->setStatusTip(tr("In the space map, Alt+click selects a file directly."));
     multiRenameAction_ = commandMenu->addAction(QStringLiteral("Multi-rename..."), this, [this] {
         if (operations_->busy()) {
             QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));
@@ -692,6 +693,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
     add(QStringLiteral("Ctrl+\\"), QStringLiteral("Open the drive or share root"));
     add(QStringLiteral("Ctrl+I"), QStringLiteral("Inspect used space in the active folder or drive"));
+    add(QStringLiteral("Alt+click"), QStringLiteral("Select a file directly in the space map"));
     add(QStringLiteral("Ctrl+M"), QStringLiteral("Multi-rename selected items"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
     add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));

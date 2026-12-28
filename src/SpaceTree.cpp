@@ -59,13 +59,17 @@ namespace {
 using FileTime = std::filesystem::file_time_type;
 struct ScanClock
 {
-    FileTime fileTime = FileTime::clock::now();
     QDateTime now = QDateTime::currentDateTime();
+    // C++17 file clocks can have a different epoch. Round the epoch offset,
+    // not the file time, so sampling jitter cannot shift whole-second timestamps.
+    std::chrono::seconds offset = std::chrono::round<std::chrono::seconds>(
+        std::chrono::milliseconds(now.toMSecsSinceEpoch()) -
+        std::chrono::duration_cast<std::chrono::milliseconds>(FileTime::clock::now().time_since_epoch()));
 
-    quint8 band(FileTime modified) const
+    QDateTime localTime(FileTime modified) const
     {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(modified - fileTime);
-        return TextColors::modifiedBand(now.addMSecs(elapsed.count()), now);
+        const auto ms = std::chrono::floor<std::chrono::milliseconds>(modified.time_since_epoch());
+        return QDateTime::fromMSecsSinceEpoch((ms + offset).count());
     }
 };
 
@@ -111,6 +115,9 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         node->parent = &folder;
         node->shade = quint32(qHashMulti(0, folder.shade, node->name));
         node->directory = directory;
+        const auto modified = it->last_write_time(failure);
+        if (!failure)
+            node->modified = clock.localTime(modified);
         if (directory) {
             ++progress.folders;
             collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, tree, clock, now);
@@ -126,8 +133,7 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
             node->bytes = qint64(bytes);
             ++progress.files;
             progress.bytes += node->bytes;
-            const auto modified = it->last_write_time(failure);
-            node->ageBand = failure ? 6 : clock.band(modified);
+            node->ageBand = node->modified.isValid() ? TextColors::modifiedBand(node->modified, clock.now) : 6;
         }
         if (node->bytes > 0)
             folder.children.push_back(std::move(node));

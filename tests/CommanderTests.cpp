@@ -2119,14 +2119,14 @@ exit 1
             }
             return edge;
         };
-        const auto labelSize = [&] {
+        const auto labelRect = [&] {
             const auto image = map->grab().toImage();
             QRect box;
             for (int y = 0; y < image.height(); ++y)
                 for (int x = 0; x < image.width(); ++x)
                     if (image.pixel(x, y) == qRgb(73, 73, 73))
                         box |= QRect(x, y, 1, 1);
-            return box.size();
+            return box;
         };
         click("Projects");
         const int edge = outerEdge();
@@ -2138,13 +2138,21 @@ exit 1
         capture(&dialog, "space-folder");
         click("Projects/Source/Assets/Images/large.png");
         QVERIFY(qAbs(outerEdge() - edge) <= 1);
-        const auto label = labelSize();
+        const auto label = labelRect();
+        QVERIFY(label.left() < 15 && label.top() < 15);
+        const auto drilled = map->grab().toImage();
+        for (int i = 0; i < 5; ++i)
+            QTest::keyClick(map, Qt::Key_Backspace);
+        QVERIFY(path->text().isEmpty());
+        QTest::mouseClick(map, Qt::LeftButton, Qt::AltModifier, point);
+        QCOMPARE(QDir::fromNativeSeparators(path->text()), root.filePath("Projects/Source/Assets/Images/large.png"));
+        QCOMPARE(map->grab().toImage(), drilled);
         QVERIFY(!label.isEmpty());
         capture(&dialog, "space-file");
         QWheelEvent wheel(point, map->mapToGlobal(point), {}, QPoint(0, 480),
                           Qt::NoButton, {}, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &wheel);
-        const auto zoomedLabel = labelSize();
+        const auto zoomedLabel = labelRect();
         QVERIFY(qAbs(zoomedLabel.width() - label.width()) <= 1);
         QVERIFY(qAbs(zoomedLabel.height() - label.height()) <= 1);
         capture(&dialog, "space-file-zoomed");
@@ -2286,7 +2294,12 @@ exit 1
             return QDir::fromNativeSeparators(text);
         };
         const QPoint center(map->width()/4, map->height()/3);
-        QVERIFY(tip(center).contains(root.filePath("Music/Live/show.wav")));
+        const auto show = root.filePath("Music/Live/show.wav");
+        const auto tooltip = tip(center);
+        QVERIFY(tooltip.contains(show));
+        QVERIFY(tooltip.contains("5 000 bytes"));
+        QVERIFY(tooltip.contains("Modified " + QFileInfo(show).lastModified().toString("yyyy-MM-dd HH:mm:ss")));
+        QVERIFY(!tooltip.contains(" ago"));
         QVERIFY(tip({6, 6}).contains(root.filePath("Music/Live/show.wav")));
         auto *selection = dialog->findChild<QLineEdit *>("spaceSelection");
         auto *scale = dialog->findChild<QLabel *>("spaceZoom");

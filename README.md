@@ -40,7 +40,7 @@ When saved totals are available, the dialog shows them and estimates progress by
 
 Roll the wheel to zoom around the pointer. Drag with the left or middle mouse button to pan, even completely past the map. The workspace is four times the map’s width and height. Zooming all the way out centers the map with its longer side at 200 pixels. **Fit** or **0** restores the original map. The map stays grouped by folder. File colors use the same age cutoffs and palette as the Date Modified column, measured at scan time. Each file has its own diagonal shading. As blocks shrink, shading and borders fade. Files smaller than a pixel contribute to its color in proportion to the area they cover.
 
-Hover to see the file path, size and age. Click once to select the outermost block. Repeated clicks descend one folder at a time until the file is selected. A dashed yellow outline identifies a selected folder and a dashed white outline identifies a file. Darker gold outlines stay on the parent boundaries. A gray label shows the full path at the upper right of the selection and keeps the same text size while zooming. Click another branch to change the selection below the shared parent. Backspace selects the parent. The bottom field shows the selected path.
+Hover over a file to see its full path, size and local modification time in the file list’s `yyyy-MM-dd HH:mm:ss` format. Click once to select the outermost block. Repeated clicks descend one folder at a time until the file is selected. **Alt+click** selects the file directly with the same parent outlines. A dashed yellow outline identifies a selected folder and a dashed white outline identifies a file. Darker gold outlines stay on the parent boundaries. A gray label at the upper left of the selected file or folder shows its full path, size and modification time. The text stays the same size while zooming. Click another branch to change the selection below the shared parent. Backspace selects the parent. The bottom field shows the selected path.
 
 Right-click inside the selection and choose **Reveal in active pane** to focus that file or folder in its containing directory. Elsewhere the command targets the file under the pointer. The analyzer stays open. Removed files, Free space and Unknown have no reveal action.
 
@@ -153,6 +153,7 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Key | Command |
 | --- | --- |
 | Ctrl+I | Inspect used space in the active folder or drive |
+| Alt+click | Select a file directly in the space map |
 | Ctrl+M | Multi-rename selected items |
 | Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
 | Ctrl+A | Select all files and folders |
