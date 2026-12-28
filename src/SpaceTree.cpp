@@ -70,8 +70,14 @@ struct ScanClock
 };
 
 void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &cancel,
-             int &errors, const ScanClock &clock, SpaceScanProgress &progress)
+             SpaceTree &tree, const ScanClock &clock, const SpaceTree::Now &now)
 {
+    const auto start = now();
+    auto &progress = tree.progress;
+    auto &errors = tree.errors;
+    const auto initialFiles = progress.files.load();
+    const auto initialFolders = progress.folders.load();
+    const auto initialErrors = errors;
     progress.enter(path);
     std::error_code error;
     std::filesystem::directory_iterator it(QDir(path).filesystemPath(), error), end;
@@ -107,7 +113,7 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         node->directory = directory;
         if (directory) {
             ++progress.folders;
-            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, errors, clock, progress);
+            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, tree, clock, now);
             if (cancel)
                 return;
             progress.enter(path);
@@ -137,11 +143,19 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         folder.bytes += child->bytes;
         child->cumulative = folder.bytes;
     }
+
+    // Depth-first traversal keeps each subtree's entries contiguous in the counters.
+    if (now() - start > std::chrono::seconds(2)) {
+        const auto files = progress.files.load() - initialFiles;
+        const auto folders = progress.folders.load() - initialFolders;
+        if (errors == initialErrors || files || folders)
+            tree.slowFolders.push_back({path, files, folders, folder.bytes});
+    }
 }
 
 } // namespace
 
-void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel)
+void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel, const Now &now)
 {
     root.name = QDir(path).absolutePath();
     root.directory = true;
@@ -167,5 +181,5 @@ void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel)
 #endif
     if (wholeDrive())
         progress.driveUsed = capacity - free;
-    collect(root, root.name, cancel, errors, ScanClock{}, progress);
+    collect(root, root.name, cancel, *this, ScanClock{}, now);
 }

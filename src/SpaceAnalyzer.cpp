@@ -733,7 +733,7 @@ class ScanPanel final : public QWidget
 {
 public:
     ScanPanel(const QString &directory, const SpaceScanProgress &scan, QDialog *owner)
-        : QWidget(owner), key(scanKey(directory))
+        : QWidget(owner)
     {
         auto *layout = new QVBoxLayout(this);
         layout->addStretch();
@@ -764,7 +764,7 @@ public:
         layout->addWidget(stop, 0, Qt::AlignRight);
         layout->addStretch();
 
-        const auto previous = userSettings().value(key).toMap();
+        const auto previous = userSettings().value(scanKey(directory)).toMap();
         const auto files = previous.value("files").toLongLong();
         const auto folders = previous.value("folders").toLongLong();
         const auto bytes = previous.value("bytes").toLongLong();
@@ -810,13 +810,11 @@ public:
         connect(timer, &QTimer::timeout, this, refresh);
         timer->start(150);
     }
-
-    const QString key;
 };
 
 } // namespace
 
-SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
+SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTree::Now now)
     : QDialog(parent), map_(new SpaceMap(this))
 {
     setWindowTitle(tr("Inspect used space"));
@@ -926,10 +924,13 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
     connect(watcher, &QFutureWatcherBase::finished, this, [=] {
         if (*cancel)
             return;
-        const auto &totals = tree->progress;
-        if (!tree->errors || totals.files || totals.folders) {
-            userSettings().setValue(scan->key, QVariantMap{
-                {"files", totals.files.load()}, {"folders", totals.folders.load()}, {"bytes", tree->root.bytes}});
+        if (!tree->slowFolders.empty()) {
+            auto settings = userSettings();
+            for (const auto &totals : tree->slowFolders) {
+                settings.setValue(scanKey(totals.path), QVariantMap{
+                    {"files", totals.files}, {"folders", totals.folders}, {"bytes", totals.bytes}});
+            }
+            tree->slowFolders.clear();
         }
         scan->hide();
         scan->deleteLater();
@@ -942,7 +943,9 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent)
         layout->activate();
         map_->start();
     });
-    watcher->setFuture(QtConcurrent::run([directory, tree, cancel] { tree->scan(directory, *cancel); }));
+    watcher->setFuture(QtConcurrent::run([directory, tree, cancel, now] {
+        tree->scan(directory, *cancel, now);
+    }));
 }
 
 void SpaceAnalyzer::markRemoved(const QSet<QString> &paths)

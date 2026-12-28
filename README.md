@@ -34,7 +34,9 @@ Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pan
 
 While scanning, the dialog shows the current folder, file and subfolder counts, logical bytes found, elapsed time and average files per second. **Cancel** or **Esc** closes the dialog and stops the scan without replacing the previous totals.
 
-The first folder scan shows a busy bar. At a drive root, the first estimate compares bytes found with reported used space. VovaCommander saves the file count, folder count and logical size in QSettings for each scanned path. Repeat scans show those totals and estimate progress by comparing the number of files and folders found with the previous count. Estimates stay below 100% until scanning finishes. Every scan reads the directory tree again.
+After a completed scan, VovaCommander saves the file count, subfolder count and logical size in QSettings only for folders that took **more than two seconds** to scan. This applies independently to the selected folder and every subfolder, including time spent scanning descendants. Faster scans leave earlier totals intact.
+
+When saved totals are available, the dialog shows them and estimates progress by comparing the number of files and folders found with the saved count. Without a saved count, folder scans show a busy bar and drive scans compare bytes found with reported used space. Estimates stay below 100% until scanning finishes. Every scan reads the directory tree again.
 
 Roll the wheel to zoom around the pointer. Drag with the left or middle mouse button to pan, even completely past the map. The workspace is four times the map’s width and height. Zooming all the way out centers the map with its longer side at 200 pixels. **Fit** or **0** restores the original map. The map stays grouped by folder. File colors use the same age cutoffs and palette as the Date Modified column, measured at scan time. Each file has its own diagonal shading. As blocks shrink, shading and borders fade. Files smaller than a pixel contribute to its color in proportion to the area they cover.
 

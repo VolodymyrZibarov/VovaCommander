@@ -2,6 +2,8 @@
 
 #include <QString>
 #include <atomic>
+#include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -40,6 +42,13 @@ struct SpaceScanProgress
 
 struct SpaceTree
 {
+    using Now = std::function<std::chrono::steady_clock::time_point()>;
+    struct Totals {
+        QString path;
+        qint64 files, folders, bytes;
+    };
+
+    std::vector<Totals> slowFolders;
     SpaceScanProgress progress;
     SpaceNode root;
     QString volume;
@@ -49,5 +58,6 @@ struct SpaceTree
 
     bool wholeDrive() const;
     qint64 unknown() const;
-    void scan(const QString &path, const std::atomic_bool &cancel);
+    void scan(const QString &path, const std::atomic_bool &cancel,
+              const Now &now = std::chrono::steady_clock::now);
 };

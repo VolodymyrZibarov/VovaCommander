@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SpaceTree.h"
 #include <QDialog>
 #include <QFileInfo>
 #include <QSet>
@@ -10,7 +11,8 @@ class SpaceAnalyzer final : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SpaceAnalyzer(const QString &directory, QWidget *parent);
+    explicit SpaceAnalyzer(const QString &directory, QWidget *parent,
+                           SpaceTree::Now now = std::chrono::steady_clock::now);
     void markRemoved(const QSet<QString> &paths);
 
 signals:

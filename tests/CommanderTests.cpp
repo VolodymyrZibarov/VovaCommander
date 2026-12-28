@@ -1894,23 +1894,47 @@ exit 1
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
-        QVERIFY(QDir(temp.path()).mkdir("empty"));
-        QFile data(temp.filePath("data"));
+        QVERIFY(QDir(temp.path()).mkpath("child/boundary"));
+        const QDir child(temp.filePath("child"));
+        QFile data(child.filePath("data"));
         QVERIFY(data.open(QIODevice::WriteOnly));
         QCOMPARE(data.write("abc"), 3);
         data.close();
-        QFile zero(temp.filePath("zero"));
+        QFile zero(child.filePath("boundary/zero"));
         QVERIFY(zero.open(QIODevice::WriteOnly));
         zero.close();
+        QFile outside(temp.filePath("outside"));
+        QVERIFY(outside.open(QIODevice::WriteOnly));
+        QCOMPARE(outside.write("1234"), 4);
+        outside.close();
 
-        SpaceAnalyzer first(temp.path(), nullptr);
+        // Root and child take three seconds, the innermost folder exactly two.
+        const auto clock = [tick = 0]() mutable {
+            const int seconds[] = {0, 0, 1, 3, 3, 3};
+            return std::chrono::steady_clock::time_point{} + std::chrono::seconds(seconds[tick++]);
+        };
+        SpaceAnalyzer first(temp.path(), nullptr, clock);
         first.show();
         QCOMPARE(first.findChild<QProgressBar *>()->maximum(), 0);
         QTRY_VERIFY(first.findChild<QWidget *>("spaceMap")->isEnabled());
         first.close();
 
+        SpaceAnalyzer root(temp.path(), nullptr);
+        root.show();
+        QCOMPARE(root.findChild<QProgressBar *>()->maximum(), 100);
+        QTRY_VERIFY(root.findChild<QWidget *>("spaceMap")->isEnabled());
+        root.close();
+        SpaceAnalyzer boundary(child.filePath("boundary"), nullptr);
+        boundary.show();
+        QCOMPARE(boundary.findChild<QProgressBar *>()->maximum(), 0);
+        QTRY_VERIFY(boundary.findChild<QWidget *>("spaceMap")->isEnabled());
+        boundary.close();
+
         QVERIFY(zero.remove());
-        SpaceAnalyzer repeat(temp.path() + "/", nullptr);
+        const auto slow = [tick = 0]() mutable {
+            return std::chrono::steady_clock::time_point{} + std::chrono::seconds(3 * tick++);
+        };
+        SpaceAnalyzer repeat(child.path() + "/", nullptr, slow);
         repeat.show();
         const auto contains = [&](const QString &text) {
             for (auto *label : repeat.findChildren<QLabel *>())
@@ -1936,7 +1960,7 @@ exit 1
         QCoreApplication::processEvents();
         QVERIFY(!repeat.findChild<QWidget *>("spaceMap")->isEnabled());
 
-        SpaceAnalyzer retry(temp.path(), nullptr);
+        SpaceAnalyzer retry(child.path(), nullptr);
         retry.show();
         QVERIFY(retry.findChild<QProgressBar *>()->maximum() == 100);
         retry.findChild<QFutureWatcherBase *>()->waitForFinished();
