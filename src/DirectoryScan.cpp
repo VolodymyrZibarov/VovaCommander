@@ -1,4 +1,6 @@
 #include "DirectoryScan.h"
+#include "FileNames.h"
+#include "UserSettings.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -25,6 +27,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
                              const std::function<void(const QString &)> &unreadable)
 {
     DirectoryStats stats;
+    const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
     const auto recordFailure = [&](const QFileInfo &folder) {
         stats.incomplete = true;
         if (unreadable)
@@ -99,6 +102,8 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         for (; !error && child != end && !canceled(); child.increment(error)) {
             // Count ordinary files during enumeration, even in a single huge folder.
             const QFileInfo entry(child->path());
+            if (skipUnwanted && isUnwantedSystemEntry(entry.fileName()))
+                continue;
             if (!followExternal && !entry.isJunction() && !entry.isSymLink() && entry.isFile())
                 countFile(entry);
             else

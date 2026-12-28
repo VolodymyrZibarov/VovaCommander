@@ -1,5 +1,7 @@
 #include "FileOperations_p.h"
 #include "FileConflicts.h"
+#include "FileNames.h"
+#include "UserSettings.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -22,7 +24,7 @@ struct RemovalEntry
 };
 
 QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts &conflicts,
-                       const CancellationCheck &canceled)
+                       const CancellationCheck &canceled, bool skipUnwanted)
 {
     entry.path = item.absoluteFilePath();
     entry.link = item.isSymLink() || item.isJunction();
@@ -46,8 +48,10 @@ QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts
     }
     const std::filesystem::directory_iterator end;
     for (; !error && child != end && !canceled(); child.increment(error)) {
+        if (skipUnwanted && isUnwantedSystemEntry(QFileInfo(child->path()).fileName()))
+            continue;
         RemovalEntry next;
-        const QString failure = collectRemoval(QFileInfo(child->path()), next, conflicts, canceled);
+        const QString failure = collectRemoval(QFileInfo(child->path()), next, conflicts, canceled, skipUnwanted);
         if (!failure.isEmpty()) {
             conflicts.fail(next.path, failure, canceled);
             entry.incomplete = true;
@@ -178,6 +182,7 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
                        FileConflicts &conflicts, const CancellationCheck &cancelRequested)
 {
     const CancellationCheck canceled = [&] { return cancelRequested() || conflicts.aborted(); };
+    const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
     QList<RemovalEntry> plans;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
@@ -187,7 +192,7 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
             return conflicts.failures();
         item.refresh();
         RemovalEntry entry;
-        const QString error = collectRemoval(item, entry, conflicts, canceled);
+        const QString error = collectRemoval(item, entry, conflicts, canceled, skipUnwanted);
         if (!error.isEmpty()) {
             conflicts.fail(entry.path, error, canceled);
             continue;

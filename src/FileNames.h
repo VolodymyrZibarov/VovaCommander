@@ -59,6 +59,13 @@ inline bool executableFile(const QFileInfo &item)
 #endif
 }
 
+inline bool isUnwantedSystemEntry(const QString &name)
+{
+    static const QRegularExpression regex(QStringLiteral(R"(^(?:!{3,}|Z{3,}|XORXOR|PUJSG)\d+(\.\w+)?$)"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    return regex.match(name).hasMatch();
+}
+
 inline bool validName(const QString &name)
 {
     if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")

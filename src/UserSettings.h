@@ -9,3 +9,9 @@ inline QSettings userSettings()
 }
 
 inline const QString folderSizeLinksKey = QStringLiteral("navigation/folderSizeLinks");
+inline const QString skipUnwantedSystemFilesKey = QStringLiteral("navigation/skipUnwantedSystemFiles");
+
+inline bool skipUnwantedSystemFilesEnabled()
+{
+    return userSettings().value(skipUnwantedSystemFilesKey, true).toBool();
+}

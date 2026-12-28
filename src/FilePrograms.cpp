@@ -103,6 +103,11 @@ void FilePrograms::configure(QWidget *parent)
                                       QStringLiteral("Detect the terminal automatically"));
     auto *readWarnings = new QCheckBox(QStringLiteral("Show folder read warnings"), &dialog);
     readWarnings->setChecked(settings.value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool());
+    auto *skipUnwantedSystemFiles = new QCheckBox(QStringLiteral("Skip unwanted system files"), &dialog);
+    skipUnwantedSystemFiles->setToolTip(
+        QStringLiteral("Filter some system files"));
+    skipUnwantedSystemFiles->setChecked(settings.value(skipUnwantedSystemFilesKey, true).toBool());
+    skipUnwantedSystemFiles->hide();
     auto *links = new QComboBox(&dialog);
     links->addItem(QStringLiteral("Ask each time"), QStringLiteral("ask"));
     links->addItem(QStringLiteral("Include target sizes"), QStringLiteral("include"));
@@ -111,6 +116,7 @@ void FilePrograms::configure(QWidget *parent)
     links->setCurrentIndex(policy < 0 ? 0 : policy);
     form->addRow(QStringLiteral("External links in folder sizes (Space)"), links);
     form->addRow(readWarnings);
+    form->addRow(skipUnwantedSystemFiles);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
     dialog.resize(560, dialog.sizeHint().height());
@@ -123,6 +129,7 @@ void FilePrograms::configure(QWidget *parent)
     settings.setValue(QStringLiteral("programs/editor"), QDir::fromNativeSeparators(editor->text().trimmed()));
     settings.setValue(QStringLiteral("programs/terminal"), QDir::fromNativeSeparators(terminal->text().trimmed()));
     settings.setValue(QStringLiteral("navigation/showFolderReadWarnings"), readWarnings->isChecked());
+    settings.setValue(skipUnwantedSystemFilesKey, skipUnwantedSystemFiles->isChecked());
     settings.setValue(folderSizeLinksKey, links->currentData());
     settings.sync();
     if (settings.status() != QSettings::NoError)

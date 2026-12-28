@@ -1,5 +1,7 @@
 #include "SpaceTree.h"
 #include "TextColors.h"
+#include "FileNames.h"
+#include "UserSettings.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -146,7 +148,7 @@ struct ScanMetadata
 };
 
 void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &cancel,
-             SpaceTree &tree, ScanMetadata &metadata, const SpaceTree::Now &now)
+             SpaceTree &tree, ScanMetadata &metadata, const SpaceTree::Now &now, bool skipUnwanted)
 {
     const auto start = now();
     auto &progress = tree.progress;
@@ -160,6 +162,8 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
     for (; !error && it != end; it.increment(error)) {
         if (cancel)
             return;
+        if (skipUnwanted && isUnwantedSystemEntry(QFileInfo(it->path()).fileName()))
+            continue;
         auto node = std::make_unique<SpaceNode>();
         node->blockSize = folder.blockSize;
         const auto result = metadata.read(*it, *node);
@@ -180,7 +184,7 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         node->shade = quint32(qHashMulti(0, folder.shade, node->name));
         if (node->directory) {
             ++progress.folders;
-            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, tree, metadata, now);
+            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, tree, metadata, now, skipUnwanted);
             if (cancel)
                 return;
             progress.enter(path);
@@ -247,5 +251,5 @@ void SpaceTree::scan(const QString &path, const std::atomic_bool &cancel, const 
         root.blockSize = int(sectors * sectorBytes);
 #endif
     ScanMetadata metadata;
-    collect(root, root.name, cancel, *this, metadata, now);
+    collect(root, root.name, cancel, *this, metadata, now, skipUnwantedSystemFilesEnabled());
 }

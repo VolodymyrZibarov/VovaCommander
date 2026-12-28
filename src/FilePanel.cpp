@@ -631,10 +631,13 @@ DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &ca
     listing.network = isNetworkPath(listing.path);
     std::error_code error;
     std::filesystem::directory_iterator child(folder.filesystemAbsoluteFilePath(), error), end;
+    const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
     // QFileInfo::isReadable and QFileSystemModel do not reliably report Windows directory-listing access errors.
     // Probe enumeration on local drives too, and keep the live model for folders that can be read.
     for (; listing.network && !error && child != end && !canceled(); child.increment(error)) {
         QFileInfo info(child->path());
+        if (skipUnwanted && isUnwantedSystemEntry(info.fileName()))
+            continue;
         info.stat();
         listing.items.append(info);
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
@@ -684,6 +687,7 @@ public:
         if (clearSizes)
             sizes_.clear();
         showParent_ = showParent;
+        skipUnwantedSystemFiles_ = skipUnwantedSystemFilesEnabled();
         endFilterChange(QSortFilterProxyModel::Direction::Rows);
     }
 
@@ -867,11 +871,15 @@ private:
 protected:
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override
     {
+        if (skipUnwantedSystemFiles_
+            && isUnwantedSystemEntry(sourceModel()->index(row, 0, parent).data(QFileSystemModel::FileNameRole).toString()))
+            return false;
         if (parent != folder_)
             return true;
         if (!rowsVisible_)
             return false;
-        if (sourceModel()->index(row, 0, parent).data(QFileSystemModel::FileNameRole).toString() == QStringLiteral(".."))
+        const QString name = sourceModel()->index(row, 0, parent).data(QFileSystemModel::FileNameRole).toString();
+        if (name == QStringLiteral(".."))
             return showParent_;
         return true;
     }
@@ -952,6 +960,7 @@ private:
     QPersistentModelIndex folder_;
     bool showParent_ = false;
     bool rowsVisible_ = true;
+    bool skipUnwantedSystemFiles_ = true;
     const QFont fixedFont_ = AppFonts::preview();
 #ifdef Q_OS_WIN
     mutable WindowsFileIcons icons_;

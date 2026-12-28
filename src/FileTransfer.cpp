@@ -1,6 +1,8 @@
 #include "FileOperations_p.h"
 
 #include "FileConflicts.h"
+#include "FileNames.h"
+#include "UserSettings.h"
 #include "ZipBrowser.h"
 
 #include <QDateTime>
@@ -45,6 +47,7 @@ struct TransferContext
     const CancellationCheck &canceled;
     bool batch = false;
     bool skipped = false;
+    bool skipUnwantedSystemFiles = true;
     QStringList skippedFiles;
     ZipReader *reader = nullptr;
     QString archivePath;
@@ -157,6 +160,8 @@ QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan
     const std::filesystem::directory_iterator end;
     for (; !error && entry != end && !context.canceled(); entry.increment(error)) {
         const QFileInfo child(entry->path());
+        if (context.skipUnwantedSystemFiles && isUnwantedSystemEntry(child.fileName()))
+            continue;
         const QString childPath = root ? child.fileName() : relative + u'/' + child.fileName();
         const QString reason = collectEntry(child, childPath, plan, output, move, ancestors, context);
         if (!reason.isEmpty())
@@ -522,6 +527,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
     qint64 totalBytes = 0;
     const CancellationCheck stop = [&] { return canceled() || conflicts.aborted(); };
     TransferContext context{progress, conflicts, stop};
+    context.skipUnwantedSystemFiles = skipUnwantedSystemFilesEnabled();
     std::unique_ptr<ZipReader> reader;
     QHash<QString, QList<const ZipMember *>> selected;
     if (archive) {
