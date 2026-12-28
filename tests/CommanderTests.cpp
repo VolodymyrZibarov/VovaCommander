@@ -1544,7 +1544,6 @@ exit 1
         const auto rows = [](QTreeView *tree) { return tree->model()->rowCount(tree->rootIndex()); };
         const int before = rows(dest);
         const auto items = source->markedItems();
-        const QString pending = queued ? items.last().fileName() : QStringLiteral("second.txt");
         if (queued) {
             if (items.first().fileName() == "second.txt")
                 QVERIFY(root.rename("out/second.txt", "out/first.txt"));
@@ -1567,21 +1566,31 @@ exit 1
                                  root.filePath("out"), move);
         }
         QTRY_VERIFY(QApplication::activeModalWidget());
-        QTRY_COMPARE(source->markedItems().size(), 1);
-        QCOMPARE(source->markedItems().first().fileName(), pending);
+        if (queued) {
+            QTRY_VERIFY(source->markedItems().isEmpty());
+        } else {
+            QTRY_COMPARE(source->markedItems().size(), 1);
+            QCOMPARE(source->markedItems().first().fileName(), "second.txt");
+        }
         QVERIFY(root.exists("out/first.txt"));
         QCOMPARE(root.exists("in/first.txt"), !move);
         QTRY_COMPARE(rows(dest), before + (queued ? 1 : 0));
         QCOMPARE(rows(view), before + 1);
         capture(&window, queued ? "queued-marks" : move ? "move-marks" : "copy-marks");
+        if (queued) {
+            // Re-mark both files while the queued job is paused at the conflict.
+            view->selectAll();
+            QCOMPARE(source->markedItems().size(), 2);
+        }
         QTimer timer;
         QStringList answers{"Skip", "Summary"};
         answerOperation(timer, answers);
         QTRY_VERIFY(answers.isEmpty());
         QTRY_COMPARE(rows(dest), before + 1);
         QTRY_COMPARE(rows(view), before + (move ? 0 : 1));
-        QCOMPARE(source->markedItems().size(), 1);
-        QCOMPARE(source->markedItems().first().fileName(), pending);
+        QCOMPARE(source->markedItems().size(), queued ? 2 : 1);
+        if (!queued)
+            QCOMPARE(source->markedItems().first().fileName(), "second.txt");
     }
 
     void clipboardTransfer_data()
