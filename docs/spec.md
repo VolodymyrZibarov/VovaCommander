@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.6.0
+## Windows v0.6.1
 
 ### Distribution
 
@@ -458,3 +458,5 @@ Anchored selection labels (2026-12-28). Linux Qt 6.10.3 Release passed seven foc
 Folder size display (2026-12-28). Linux Qt 6.10.3 Release passed seven focused offscreen tests, including both directions of the 1 MiB cutoff. Default and resized captures under build/folder-threshold show only 211.66 KiB on the selected folder for 216,736 logical and 221,184 allocated bytes. Windows remains unverified.
 
 Relative size threshold (2026-12-28). Seven focused Linux Qt 6.10.3 Release tests passed offscreen. Verified the 2,608,652,288-byte example and the inclusive 5% boundary in both directions. Inspected file and folder captures in build/percent with a 24 MiB file occupying 23 MiB. Both labels and the file tooltip showed only the logical size. Windows remains unverified.
+
+Version 0.6.1 (2026-12-28). Includes the compact operations queue, immediate release of queued source marks, scan progress and saved subtree totals, allocation-based space maps, and anchored selection labels. Linux Qt 6.10.3 Release passed all 69 logged Qt results with no skips and CTest on Xephyr at 0.8× with a 25 ms key delay. The first run and isolated retry of queued copy expected an obsolete retained mark. Updated the test to verify immediate clearing and preservation of new marks. All three transfer cases passed before the full rerun. The portable Linux app displayed VC 0.6.1 and closed normally. Desktop checks used a test D-Bus machine ID. Logs are in build/release-061. Windows MSVC build, tests, portable startup and packaging remain unverified.
