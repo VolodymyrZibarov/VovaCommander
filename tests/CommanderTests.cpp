@@ -598,6 +598,75 @@ private slots:
         QTRY_VERIFY(rightRow->isVisible());
     }
 
+    void scanFolderSizes()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("A/nested"));
+        QVERIFY(root.mkdir("B"));
+        QVERIFY(root.mkdir("C"));
+        for (const auto &path : {"A/nested/data", "C/data", "file.txt"}) {
+            QFile file(root.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("hello"), 5);
+        }
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.path());
+        QStringList completed;
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 5);
+        panel->focusCreatedFolder(root.path(), "A");
+        QTRY_COMPARE(panel->currentItem().fileName(), "A");
+        QTest::keyClick(view, Qt::Key_Insert);
+        QTRY_COMPARE(panel->currentItem().fileName(), "B");
+        connect(view->model(), &QAbstractItemModel::dataChanged, &window,
+                [&](const QModelIndex &first, const QModelIndex &last) {
+            if (first == last && first.column() == 2 && first.data().toString().trimmed() != "?")
+                completed.append(first.siblingAtColumn(0).data(QFileSystemModel::FileNameRole).toString());
+        });
+        QTest::keyClick(view, Qt::Key_Period, Qt::ControlModifier);
+        QTRY_COMPARE(completed, QStringList({"B", "C", "A"}));
+        QCOMPARE(panel->currentItem().fileName(), "B");
+        auto *label = panel->findChild<QLabel *>("paneTotals");
+        QVERIFY(label);
+        QTRY_COMPARE(label->text(), "Files 0/1    Folders 1/3    Bytes 5 / 15");
+        capture(&window, "folder-scan");
+
+        completed.clear();
+        panel->focusCreatedFolder(root.path(), "file.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "file.txt");
+        QAction *scan = nullptr;
+        for (auto *action : window.findChildren<QAction *>())
+            if (action->shortcut() == QKeySequence(Qt::ControlModifier | Qt::Key_Period))
+                scan = action;
+        QVERIFY(scan);
+        scan->trigger();
+        // Change the starting row before the first result reaches the event loop.
+        view->selectionModel()->setCurrentIndex(view->model()->index(3, 0, view->rootIndex()),
+                                                QItemSelectionModel::NoUpdate);
+        scan->trigger();
+        QTRY_COMPARE(completed, QStringList({"C", "A", "B"}));
+        completed.clear();
+        panel->focusCreatedFolder(root.path(), "file.txt");
+        QTRY_COMPARE(panel->currentItem().fileName(), "file.txt");
+        scan->trigger();
+        QTRY_COMPARE(completed, QStringList({"A", "B", "C"}));
+        QVERIFY(panel->openDirectory(root.filePath("B")));
+        QTRY_COMPARE(panel->directory(), root.filePath("B"));
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 1);
+        scan->trigger();
+        QTRY_COMPARE(label->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
+    }
+
     void fileSortOrder()
     {
         QTemporaryDir temp;
@@ -2744,6 +2813,9 @@ exit 1
             title = dialog->windowTitle();
             if (auto *tree = dialog->findChild<QTreeWidget *>()) {
                 const auto inspect = tree->findItems("Ctrl+I", Qt::MatchExactly);
+                const auto scan = tree->findItems("Ctrl+.", Qt::MatchExactly);
+                if (scan.size() != 1 || !scan.first()->text(1).contains("Scan folder sizes"))
+                    title.clear();
                 if (inspect.size() == 1 && inspect.first()->text(1).contains("Inspect used space"))
                     capture(dialog, "space-shortcut");
                 else

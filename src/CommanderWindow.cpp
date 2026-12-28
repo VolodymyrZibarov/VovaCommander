@@ -303,6 +303,10 @@ CommanderWindow::CommanderWindow()
         operations_->raise();
         operations_->activateWindow();
     });
+    scanSizesAction_ = commandMenu->addAction(QStringLiteral("Scan folder sizes"), this, [this] {
+        activePanel_->scanFolderSizes();
+    });
+    scanSizesAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Period));
     analyzeAction_ = commandMenu->addAction(QStringLiteral("Inspect used space..."), this, [this] {
         auto *dialog = new SpaceAnalyzer(activePanel_->directory(), this);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -601,6 +605,7 @@ void CommanderWindow::updateActions()
     if (attributesAction_)
         attributesAction_->setEnabled(writable && count > 0);
     analyzeAction_->setEnabled(writable && !activePanel_->directory().isEmpty());
+    scanSizesAction_->setEnabled(writable && !activePanel_->directory().isEmpty());
     multiRenameAction_->setEnabled(writable && count > 0);
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
@@ -693,6 +698,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+Left / Ctrl+Right"), QStringLiteral("Open a folder on the left / right and keep the current pane active"));
     add(QStringLiteral("Ctrl+\\"), QStringLiteral("Open the drive or share root"));
     add(QStringLiteral("Ctrl+I"), QStringLiteral("Inspect used space in the active folder or drive"));
+    add(QStringLiteral("Ctrl+."), QStringLiteral("Scan folder sizes from the cursor, wrapping to the top"));
     add(QStringLiteral("Alt+click"), QStringLiteral("Select a file directly in the space map"));
     add(QStringLiteral("Ctrl+M"), QStringLiteral("Multi-rename selected items"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));

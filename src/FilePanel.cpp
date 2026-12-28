@@ -27,6 +27,7 @@
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScopedValueRollback>
+#include <algorithm>
 #include <filesystem>
 #include <QFile>
 #include <QFileSystemModel>
@@ -825,6 +826,15 @@ public:
     bool hasFolderSize(const QString &path) const { return sizes_.contains(path); }
     std::optional<DirectoryStats> folderSize(const QString &path) const { return sizes_.value(path); }
 
+    void beginFolderSizes(const QQueue<QString> &paths, const QModelIndex &root, int lastRow)
+    {
+        sizes_.clear();
+        for (const auto &path : paths)
+            sizes_.insert(path, std::nullopt);
+        const int column = static_cast<int>(FilePanel::SortColumn::Size);
+        emit dataChanged(index(0, column, root), index(lastRow, column, root), {Qt::DisplayRole});
+    }
+
     void setFolderSize(const QString &path, std::optional<DirectoryStats> stats)
     {
         sizes_.insert(path, stats);
@@ -1337,6 +1347,46 @@ void FilePanel::selectByMask(int key)
     const auto mode = invert ? QItemSelectionModel::Toggle
                              : select ? QItemSelectionModel::Select : QItemSelectionModel::Deselect;
     view_->selectionModel()->select(rows, mode | QItemSelectionModel::Rows);
+}
+
+void FilePanel::scanFolderSizes()
+{
+    if (!fileSystemView() || directory_.isEmpty())
+        return;
+
+    const auto root = view_->rootIndex();
+    const int count = filteredModel_->rowCount(root);
+    const int cursor = view_->currentIndex().row();
+    QQueue<QString> folders;
+    qsizetype start = 0;
+    int lastRow = -1;
+    for (int row = 0; row < count; ++row) {
+        const auto index = filteredModel_->index(row, 0, root);
+        if (!(index.flags() & Qt::ItemIsSelectable))
+            continue;
+        const auto item = filteredModel_->fileInfo(index);
+        if (!item.isDir() && !item.isJunction())
+            break; // Folders always precede files.
+        if (row == cursor)
+            start = folders.size();
+        folders.enqueue(item.absoluteFilePath());
+        lastRow = row;
+    }
+    if (folders.isEmpty())
+        return;
+
+    std::rotate(folders.begin(), folders.begin() + start, folders.end());
+    pendingFolders_ = std::move(folders);
+    filteredModel_->beginFolderSizes(pendingFolders_, root, lastRow);
+    if (!runningFolder_.isEmpty() && runningFolderValid_) {
+        if (runningFolder_ == pendingFolders_.head()) {
+            pendingFolders_.dequeue();
+        } else {
+            runningFolderValid_ = false;
+            folderSizeWatcher_->cancel();
+        }
+    }
+    startFolderSize();
 }
 
 void FilePanel::queueFolderSize(const QFileInfo &folder)

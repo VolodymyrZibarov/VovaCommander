@@ -50,6 +50,7 @@ public:
     void focusCreatedFolder(const QString &directory, const QString &name);
     void stepHistory(int direction);
     void sortFiles(SortColumn column);
+    void scanFolderSizes();
     void editItemName();
     QString directory() const;
     QString location() const;

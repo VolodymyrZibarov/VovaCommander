@@ -68,6 +68,7 @@ private:
     QAction *multiRenameAction_;
     QAction *compareAction_;
     QAction *analyzeAction_;
+    QAction *scanSizesAction_;
     QAction *newFolderAction_;
     QAction *renameAction_;
     QAction *editAction_;
