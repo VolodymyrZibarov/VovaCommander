@@ -26,9 +26,9 @@ Alt+F7 shows filename and folder path in separate columns. A plain filename frag
 
 ### Inspect used space
 
-Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
+Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pane. You can resize or maximize the window. The map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
 
-While scanning, the dialog shows the current folder, file and subfolder counts, logical bytes found, elapsed time and average files per second. **Cancel** or **Esc** closes the dialog and stops the scan without replacing the previous totals.
+Scan progress stays at the top of the dialog, just below the selected path. It shows the current folder, file and subfolder counts, logical bytes found, elapsed time and average files per second. **Cancel** or **Esc** closes the dialog and stops the scan without replacing the previous totals.
 
 After a completed scan, VovaCommander saves the file count, subfolder count and logical size in QSettings only for folders that took **more than two seconds** to scan. This applies independently to the selected folder and every subfolder, including time spent scanning descendants. Faster scans leave earlier totals intact.
 
@@ -446,3 +446,5 @@ Space scan progress (2026-12-28). Linux Qt 6.10.3 Release built and refreshed th
 Subfolder scan totals (2026-12-28). Linux Qt 6.10.3 Release built and five focused offscreen tests passed. A controlled clock verified that a three-second root and child both supplied estimates, a two-second descendant supplied none, and cancellation preserved earlier totals. Inspected default and resized captures in build/subtree-checks. Windows, desktop and full-drive checks remain pending.
 
 Space map labels and Alt+click (2026-12-28). Linux Qt 6.10.3 Release passed six focused tests under Xephyr with the test machine-ID shim. Verified the timestamp against QFileInfo, top-left label placement and pixel-identical selection after five clicks or one Alt+click. Inspected default and resized captures and F1 help under build/label-checks. Offscreen map tests passed, but deleteShortcut lost focus after F1 both in the batch and alone. It passed under Xephyr. Windows remains unverified.
+
+Inspector window (2026-12-28). Linux Qt 6.10.3 Release passed spaceMaximize on Ubuntu GNOME X11 with COMMANDER_TEST_WINDOW_MANAGER=1. The window grew from 752 × 512 to 1854 × 1131 pixels and restored its original size. Offscreen spaceViewport, spaceAnalysis and spaceScanProgress passed. Inspected normal, maximized and top-aligned scan captures under build/maximize and build/scan-top. Windows remains unverified.

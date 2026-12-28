@@ -30,9 +30,9 @@ Alt+F7 shows filename and folder path in separate columns. A plain filename frag
 
 ### Inspect used space
 
-Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pane. The resizable map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
+Press **Ctrl+I** or choose **Commands > Inspect used space** in a filesystem pane. You can resize or maximize the window. The map shows files inside their folders, sized by logical bytes. The scan skips linked subfolders, including junctions. At a drive root, **Free space** and **Unknown** complete the map. Unknown is reported used space left over after counting files. When logical sizes exceed reported usage, the map scales them to fit the used region and shows the excess above it.
 
-While scanning, the dialog shows the current folder, file and subfolder counts, logical bytes found, elapsed time and average files per second. **Cancel** or **Esc** closes the dialog and stops the scan without replacing the previous totals.
+Scan progress stays at the top of the dialog, just below the selected path. It shows the current folder, file and subfolder counts, logical bytes found, elapsed time and average files per second. **Cancel** or **Esc** closes the dialog and stops the scan without replacing the previous totals.
 
 After a completed scan, VovaCommander saves the file count, subfolder count and logical size in QSettings only for folders that took **more than two seconds** to scan. This applies independently to the selected folder and every subfolder, including time spent scanning descendants. Faster scans leave earlier totals intact.
 

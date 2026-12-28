@@ -1969,6 +1969,30 @@ exit 1
         QTRY_VERIFY(retry.findChild<QWidget *>("spaceMap")->isEnabled());
     }
 
+    void spaceMaximize()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QWidget owner;
+        owner.show();
+        SpaceAnalyzer dialog(temp.path(), &owner);
+        QCOMPARE(dialog.windowType(), Qt::Window);
+        QVERIFY(dialog.windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QTRY_VERIFY(dialog.findChild<QWidget *>("spaceMap")->isEnabled());
+        const auto normal = dialog.size();
+        capture(&dialog, "space-normal");
+        dialog.showMaximized();
+        QTRY_VERIFY(dialog.isMaximized());
+        if (qEnvironmentVariableIsSet("COMMANDER_TEST_WINDOW_MANAGER"))
+            QTRY_VERIFY(dialog.width() > normal.width() || dialog.height() > normal.height());
+        capture(&dialog, "space-maximized");
+        dialog.showNormal();
+        QTRY_VERIFY(!dialog.isMaximized());
+        QTRY_COMPARE(dialog.size(), normal);
+    }
+
     void spaceViewport()
     {
         QTemporaryDir temp;

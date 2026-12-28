@@ -741,7 +741,6 @@ public:
         : QWidget(owner)
     {
         auto *layout = new QVBoxLayout(this);
-        layout->addStretch();
         auto *title = new QLabel(tr("Scanning folders…"), this);
         auto font = title->font();
         font.setBold(true);
@@ -820,10 +819,9 @@ public:
 } // namespace
 
 SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTree::Now now)
-    : QDialog(parent), map_(new SpaceMap(this))
+    : QDialog(parent, Qt::Window), map_(new SpaceMap(this))
 {
     setWindowTitle(tr("Inspect used space"));
-    setWindowFlag(Qt::WindowMaximizeButtonHint);
     resize(940, 640);
     auto *layout = new QVBoxLayout(this);
     auto *header = new QHBoxLayout;
