@@ -94,7 +94,9 @@ Deleting one nonempty folder asks for a second confirmation before sending it to
 
 ### File operation queue
 
-Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** window opens without blocking the file panes. It lists the current job and waiting jobs in order, with their status, operation, source and destination. Progress appears below the list.
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** opens at the top left of the main window’s screen at about 600 × 300 pixels. Keyboard focus stays in the main window. Queuing immediately clears the source marks for that job, even when another job is running. You can mark the same files again without the earlier transfer clearing your new marks.
+
+The queue lists the running and waiting jobs in order, with their status, operation, source and destination. Below the list, the running job shows the current file and its progress, completed and total file counts, overall byte progress and speed in MB/s.
 
 Use **Pause**, **Resume** or **Cancel current** for the running job. Pausing takes effect at the next checkpoint after the current system call. **Clear waiting** removes only jobs that have yet to start. Closing the queue window leaves jobs running. Reopen it from **Commands > Operations queue**. The window hides when the last job finishes. Finish or cancel all jobs before exiting the app.
 

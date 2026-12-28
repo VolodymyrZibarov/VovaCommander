@@ -72,7 +72,9 @@ Deleting one nonempty folder asks for a second confirmation before sending it to
 
 ### File operation queue
 
-Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** window opens without blocking the file panes. It lists the current job and waiting jobs in order, with their status, operation, source and destination. Progress appears below the list.
+Choose **F2 Queue** in a copy, move or delete confirmation to run in the background, or press F2 during progress. The **Operations queue** opens at the top left of the main window’s screen at about 600 × 300 pixels. Keyboard focus stays in the main window. Queuing immediately clears the source marks for that job, even when another job is running. You can mark the same files again without the earlier transfer clearing your new marks.
+
+The queue lists the running and waiting jobs in order, with their status, operation, source and destination. Below the list, the running job shows the current file and its progress, completed and total file counts, overall byte progress and speed in MB/s.
 
 Use **Pause**, **Resume** or **Cancel current** for the running job. Pausing takes effect at the next checkpoint after the current system call. **Clear waiting** removes only jobs that have yet to start. Closing the queue window leaves jobs running. Reopen it from **Commands > Operations queue**. The window hides when the last job finishes. Finish or cancel all jobs before exiting the app.
 
@@ -429,3 +431,5 @@ Inspect used space (2026-12-27). Windows x64 MSVC Qt 6.10.3 Release passed seven
 Space map rendering (2026-12-27). The original map left 353 interior pixels uncovered on a fixture with 2,048 small files. The revised renderer left zero at both tested sizes. Verified area-weighted blending of 301 contributions per pixel across a block boundary at 0.8×, 1× and 2× device scale. Checked the outer selection edge and label dimensions within one device pixel after nested selections and zoom. Inspected default, resized and zoomed Qt captures under build/space-checks. MSVC x64 Qt 6.10.3 Release passed eight focused Qt results and system-only PATH portable startup and shutdown. Full-drive performance, Linux and release-wide tests were not exercised.
 
 Version 0.6.0 (2026-12-27). Windows x64 Release with MSVC and Qt 6.10.3 passed all 85 logged Qt results with no skips and CTest on the first run. Qt logged non-failing Windows dialog geometry warnings at 0.8 scale. Inspector tests also passed at the hosted workflow’s 0.6 scale. Verified portable startup and normal exit with a system-only PATH and the 0.6.0 title. Local packaging passed the extracted app, nativeZip, selectiveZip, paneTotals, ZIP integrity and SHA-256 checks. Linux was not tested.
+
+Operations queue (2026-12-28). Built the original checkout and updated Linux Release with Qt 6.10.3 and refreshed the portable install. Inspected offscreen QWidget captures with sample progress at 600 × 300 and 500 × 250 in build/queue-default.png and build/queue-resized.png. No tests were run by request. Live desktop focus, placement, selection changes and Windows remain unverified.

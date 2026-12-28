@@ -42,13 +42,17 @@ public:
         fileBar_->setAccessibleName(QStringLiteral("Current file progress"));
         totalBar_->setAccessibleName(QStringLiteral("Overall transfer progress"));
         auto *layout = new QVBoxLayout(this);
-        layout->addWidget(fileLabel_);
-        layout->addWidget(fileBar_);
-        layout->addSpacing(8);
-        layout->addWidget(filesLabel_);
-        layout->addWidget(bytesLabel_);
-        layout->addWidget(totalBar_);
-        layout->addWidget(speedLabel_);
+        details_ = new QWidget(this);
+        auto *details = new QVBoxLayout(details_);
+        details->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(details_);
+        details->addWidget(fileLabel_);
+        details->addWidget(fileBar_);
+        details->addSpacing(8);
+        details->addWidget(filesLabel_);
+        details->addWidget(bytesLabel_);
+        details->addWidget(totalBar_);
+        details->addWidget(speedLabel_);
         auto *buttons = new QHBoxLayout;
         auto *queue = new QPushButton(QStringLiteral("F2 Queue"));
         queue->setShortcut(Qt::Key_F2);
@@ -61,7 +65,12 @@ public:
         connect(queue, &QPushButton::clicked, this, [this] {
             state_->background = true;
             hide();
+            if (state_->onQueued)
+                std::exchange(state_->onQueued, {})();
             releasePanels();
+            showInQueue();
+            if (parentWidget())
+                parentWidget()->activateWindow();
         });
         connect(pause, &QPushButton::clicked, this, [this, pause] {
             state_->paused = !state_->paused;
@@ -70,12 +79,32 @@ public:
         connect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
         resize(500, sizeHint().height());
 
+        if (state_->background)
+            showInQueue();
         clock_.start();
         samples_.push_back({0, 0});
         refresh();
         auto *timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this] { refresh(); });
         timer->start(100);
+    }
+
+    void showInQueue()
+    {
+        if (state_->queueProgress) {
+            state_->queueProgress->addWidget(details_);
+            details_->show();
+        }
+    }
+
+    void finish()
+    {
+        refresh();
+        // Return the progress controls to their owner before the next job starts.
+        if (details_->parentWidget() != this)
+            details_->setParent(this);
+        done(QDialog::Accepted);
+        releasePanels();
     }
 
     void releasePanels()
@@ -89,7 +118,7 @@ public:
         if (state_->itemsCompleted) {
             const auto completed = progress_->takeCompleted();
             if (!completed.isEmpty())
-                state_->itemsCompleted(completed);
+                state_->itemsCompleted(completed, state_->background);
         }
         const Progress progress = progress_->snapshot();
         if (!cancel_->isEnabled())
@@ -161,6 +190,7 @@ private:
     struct Sample { qint64 time; qint64 bytes; };
     std::shared_ptr<TransferProgress> progress_;
     std::shared_ptr<OperationState> state_;
+    QWidget *details_;
     QLabel *fileLabel_;
     QProgressBar *fileBar_;
     QLabel *filesLabel_;
@@ -190,9 +220,7 @@ void startMeasuredOperation(QWidget *owner, bool delayed, const QString &title, 
         });
     }, std::move(report), {}, [owner, dialog] {
         const bool wasActive = dialog->isActiveWindow();
-        dialog->refresh();
-        dialog->done(QDialog::Accepted);
-        dialog->releasePanels();
+        dialog->finish();
         if (wasActive)
             owner->activateWindow();
         dialog->deleteLater();

@@ -1,9 +1,11 @@
 #include "OperationQueue.h"
 
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QScreen>
 #include <QTextDocument>
 #include <QTimer>
 #include <QTreeWidget>
@@ -15,7 +17,7 @@ OperationQueue::OperationQueue(QWidget *parent)
 {
     setWindowTitle(QStringLiteral("Operations queue"));
     setAttribute(Qt::WA_ShowWithoutActivating);
-    resize(760, 300);
+    resize(600, 300);
     auto *layout = new QVBoxLayout(this);
     list_->setHeaderLabels({"Status", "Operation", "Source", "Destination"});
     list_->setRootIsDecorated(false);
@@ -30,6 +32,8 @@ OperationQueue::OperationQueue(QWidget *parent)
     status_->setTextFormat(Qt::PlainText);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     layout->addWidget(status_);
+    progress_ = new QVBoxLayout;
+    layout->addLayout(progress_);
     auto *row = new QHBoxLayout;
     layout->addLayout(row);
     row->addStretch();
@@ -58,24 +62,28 @@ OperationQueue::OperationQueue(QWidget *parent)
 }
 
 void OperationQueue::submit(bool background, const QString &operation, const QString &source,
-                            const QString &destination, Job job)
+                            const QString &destination, Job job, std::function<void()> onQueued)
 {
     auto *item = new QTreeWidgetItem(list_, {"Waiting", operation, source, destination});
     item->setToolTip(2, Qt::convertFromPlainText(source));
     item->setToolTip(3, Qt::convertFromPlainText(destination));
+    if ((background || current_) && onQueued)
+        std::exchange(onQueued, {})();
     if (current_) {
         pending_.enqueue(std::move(job));
         announced_ = false;
         refresh();
         return;
     }
-    start(background, std::move(job));
+    start(background, std::move(job), std::move(onQueued));
 }
 
-void OperationQueue::start(bool background, Job job)
+void OperationQueue::start(bool background, Job job, std::function<void()> onQueued)
 {
     current_ = std::make_shared<OperationState>();
     current_->background = background;
+    current_->queueProgress = progress_;
+    current_->onQueued = std::move(onQueued);
     job(current_, [this] {
         delete list_->takeTopLevelItem(0);
         current_.reset();
@@ -94,7 +102,8 @@ void OperationQueue::refresh()
 {
     const bool paused = current_ && current_->paused;
     const QString text = current_ ? current_->progress : QStringLiteral("No operations in the queue.");
-    if (status_->text() != text) {
+    status_->setVisible(progress_->isEmpty());
+    if (progress_->isEmpty() && status_->text() != text) {
         status_->setText(text);
         status_->setToolTip(Qt::convertFromPlainText(text));
     }
@@ -108,6 +117,10 @@ void OperationQueue::refresh()
     // F2 may move an already running foreground operation into the queue.
     if (!announced_ && (current_->background || !pending_.isEmpty())) {
         announced_ = true;
+        if (!isVisible())
+            move((parentWidget() ? parentWidget()->screen() : screen())->availableGeometry().topLeft());
         show();
+        if (parentWidget() && !QApplication::activeModalWidget())
+            parentWidget()->activateWindow();
     }
 }

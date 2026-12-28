@@ -51,6 +51,18 @@
 
 namespace {
 
+std::function<void()> unmarkOnQueue(FilePanel *panel, const QList<QFileInfo> &items)
+{
+    if (!panel)
+        return {};
+    return [panel, items] {
+        QSet<QString> paths;
+        for (const auto &item : items)
+            paths.insert(item.absoluteFilePath());
+        panel->unmarkTransferred(paths);
+    };
+}
+
 QString queueSource(const QList<QFileInfo> &items)
 {
     const auto first = QDir::toNativeSeparators(items.constFirst().filePath());
@@ -881,8 +893,10 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                 rightPanel_->resumeListing();
             };
         }
-        state->itemsCompleted = [this, sourcePanel, pending = cutUrls, version = revision](const QSet<QString> &paths) mutable {
-            sourcePanel->unmarkTransferred(paths);
+        state->itemsCompleted = [this, sourcePanel, pending = cutUrls, version = revision]
+                                (const QSet<QString> &paths, bool background) mutable {
+            if (!background)
+                sourcePanel->unmarkTransferred(paths);
             // Leave skipped items available to retry. Never replace a newer clipboard.
             if (pending.isEmpty() || version != clipboardRevision_)
                 return;
@@ -909,7 +923,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
             refreshNetworkPanels();
             done();
         }, state, archive);
-    });
+    }, unmarkOnQueue(sourcePanel, items));
 }
 
 void CommanderWindow::renameItem(FilePanel *panel, const QFileInfo &item, const QString &name)
@@ -1024,7 +1038,7 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
     QPointer<SpaceAnalyzer> view(analyzer);
     operations_->submit(queued, title, queueSource(items), {}, [=](auto state, auto done) {
         if (view) {
-            state->itemsCompleted = [view](const QSet<QString> &paths) {
+            state->itemsCompleted = [view](const QSet<QString> &paths, bool) {
                 if (view)
                     view->markRemoved(paths);
             };
@@ -1038,7 +1052,7 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
                 view->activateWindow();
             done();
         }, state);
-    });
+    }, unmarkOnQueue(analyzer ? nullptr : activePanel_, items));
 }
 
 void CommanderWindow::refreshNetworkPanels()
