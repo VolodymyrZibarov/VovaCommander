@@ -12,6 +12,8 @@
 
 ## Workflow
 
+For build-only requests, including "pull and build", stop after the build command finishes. Report the build result without launching the app, running tests, or performing any other verification unless the user explicitly asks for it.
+
 1. Check Git status, recent commits, and applicable repository instructions before editing. Preserve existing user changes.
 2. Implement work in substantial, independently reviewable changes. Update the spec and README in the same change when visible behavior, shortcuts, or build steps change.
 3. Build with the documented Windows kit and verify the behavior you changed. The Release build recreates the portable `install` folder through CMake install. Use that copy for Windows smoke tests and temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
