@@ -167,7 +167,7 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Shift+F4 | Create or edit a named file in the active folder |
 | F5 | Copy files or folders to an editable destination. A bare name makes a copy in the active folder. |
 | Shift+F5 | Duplicate one file or folder in the same directory. Type a new name. The file extension stays in place. |
-| Ctrl+F5 / Ctrl+F6 | Sort files by modification time / size. Press the same shortcut again to reverse. |
+| Ctrl+F5 / Ctrl+F6 | Sort by Date Modified (newest first) / Size (largest first). Clicking the column header works the same way. Repeat to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
 | Shift+F6 | Rename in place across the Name and Ext columns when the cursor is on the target. If the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |

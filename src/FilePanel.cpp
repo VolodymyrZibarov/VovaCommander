@@ -114,6 +114,12 @@ constexpr int SymbolicLinkRole = Qt::UserRole + 55;
 constexpr qsizetype newVisit = -1;
 constexpr qsizetype resetHistory = -2;
 
+Qt::SortOrder initialSortOrder(FilePanel::SortColumn column)
+{
+    return column == FilePanel::SortColumn::Size || column == FilePanel::SortColumn::Modified
+        ? Qt::DescendingOrder : Qt::AscendingOrder;
+}
+
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 class LocalFileModel final : public QFileSystemModel
 {
@@ -698,6 +704,8 @@ public:
 
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override
     {
+        if (orientation == Qt::Horizontal && role == Qt::InitialSortOrderRole)
+            return initialSortOrder(static_cast<FilePanel::SortColumn>(section));
         if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
             if (section == attrColumn)
                 return QStringLiteral("Attr");
@@ -1501,9 +1509,10 @@ void FilePanel::sortFiles(SortColumn column)
 {
     const int section = static_cast<int>(column);
     const QHeaderView *header = view_->header();
-    const bool reverse = header->sortIndicatorSection() == section
-        && header->sortIndicatorOrder() == Qt::AscendingOrder;
-    view_->sortByColumn(section, reverse ? Qt::DescendingOrder : Qt::AscendingOrder);
+    auto order = initialSortOrder(column);
+    if (header->sortIndicatorSection() == section)
+        order = header->sortIndicatorOrder() == Qt::AscendingOrder ? Qt::DescendingOrder : Qt::AscendingOrder;
+    view_->sortByColumn(section, order);
 }
 
 void FilePanel::setActive(bool active)

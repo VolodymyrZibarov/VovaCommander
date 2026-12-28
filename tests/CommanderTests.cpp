@@ -598,6 +598,58 @@ private slots:
         QTRY_VERIFY(rightRow->isVisible());
     }
 
+    void fileSortOrder()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString large = "large.txt";
+        const QString recent = "recent.txt";
+        for (const auto &name : {large, recent}) {
+            QFile file(temp.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const int bytes = name == large ? 10 : 1;
+            QCOMPARE(file.write(QByteArray(bytes, 'x')), bytes);
+            QVERIFY(file.flush());
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-bytes), QFileDevice::FileModificationTime));
+        }
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        auto *header = view->header();
+        const auto firstFile = [&] {
+            return view->model()->index(1, 0, view->rootIndex()).data(QFileSystemModel::FileNameRole).toString();
+        };
+        for (bool mouse : {false, true}) {
+            for (auto column : {FilePanel::SortColumn::Modified, FilePanel::SortColumn::Size}) {
+                const bool size = column == FilePanel::SortColumn::Size;
+                const int section = static_cast<int>(column);
+                const auto select = [&] {
+                    if (mouse) {
+                        const int x = header->sectionViewportPosition(section) + header->sectionSize(section) / 2;
+                        QTest::mouseClick(header->viewport(), Qt::LeftButton, {}, QPoint(x, header->height() / 2));
+                    } else {
+                        QTest::keyClick(view, size ? Qt::Key_F6 : Qt::Key_F5, Qt::ControlModifier);
+                    }
+                };
+                select();
+                QTRY_COMPARE(header->sortIndicatorSection(), section);
+                QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+                QTRY_COMPARE(firstFile(), size ? large : recent);
+                if (mouse)
+                    capture(&window, size ? "size-descending" : "date-descending");
+                select();
+                QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+                QTRY_COMPARE(firstFile(), size ? recent : large);
+            }
+        }
+    }
+
     void liveColumnWidths()
     {
         QTemporaryDir temp;
