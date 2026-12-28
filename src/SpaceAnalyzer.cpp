@@ -59,21 +59,6 @@ struct Block
     SpaceNode *node;
 };
 
-constexpr const char *ageLabels[] = {"<1 min", "<10 min", "<1 h", "<1 day", "<1 wk",
-                                     "<1 mo", "<1 yr", "<10 yr", "10 yr+"};
-
-QString ageKey(const QColor &background)
-{
-    const auto &colors = TextColors::modifiedPalette(background);
-    QString key = QStringLiteral("Modified&nbsp;&nbsp;");
-    for (size_t i = 0; i < std::size(ageLabels); ++i) {
-        key += QStringLiteral(" <span style='color:%1'>■</span>&nbsp;%2&nbsp;&nbsp;")
-                   .arg(colors[i].name(),
-                        QString::fromLatin1(ageLabels[i]).toHtmlEscaped().replace(u' ', QChar::Nbsp));
-    }
-    return key;
-}
-
 constexpr int flatSize = 4;
 const QColor removedColor("#b54050");
 const QColor freeColor("#53606e");
@@ -129,21 +114,17 @@ public:
         setMinimumSize(400, 190);
     }
 
-    QLabel *legend = nullptr;
     std::shared_ptr<SpaceTree> tree;
     std::function<void()> changed;
     QSet<SpaceNode *> marks;
     QSet<SpaceNode *> preview;
     SpaceNode *current = nullptr;
-    double zoom = 1;
 
     void start()
     {
         setEnabled(true);
         fit();
     }
-
-    bool isFitted() const { return zoom == 1 && offset.isNull(); }
 
     void fit()
     {
@@ -186,6 +167,7 @@ private:
     QRect freeRect, unknownRect;
     QRectF filesArea;
     QPixmap background;
+    double zoom = 1;
     QPointF offset;
     QPoint press;
     QPointF pressOffset;
@@ -521,8 +503,6 @@ private:
     bool event(QEvent *event) override
     {
         if (event->type() == QEvent::PaletteChange || event->type() == QEvent::DevicePixelRatioChange) {
-            if (legend)
-                legend->setText(ageKey(palette().color(QPalette::Base)));
             if (tree && isEnabled())
                 rebuild();
         }
@@ -831,15 +811,6 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     auto *layout = new QVBoxLayout(this);
     auto *header = new QHBoxLayout;
     layout->addLayout(header);
-    auto *fit = new QPushButton(tr("Fit"), this);
-    fit->setAutoDefault(false);
-    fit->setEnabled(false);
-    fit->setToolTip(tr("Reset zoom and pan (0)"));
-    connect(fit, &QPushButton::clicked, map_, &SpaceMap::fit);
-    header->addWidget(fit);
-    auto *scale = new QLabel("1×", this);
-    scale->setObjectName("spaceZoom");
-    header->addWidget(scale);
     auto *path = new QLineEdit(QDir::toNativeSeparators(directory), this);
     path->setReadOnly(true);
     header->addWidget(path, 1);
@@ -852,11 +823,6 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     auto *summary = new QLabel(this);
     summary->setWordWrap(true);
     layout->addWidget(summary);
-    auto *legend = new QLabel(ageKey(map_->palette().color(QPalette::Base)), this);
-    map_->legend = legend;
-    legend->setTextFormat(Qt::RichText);
-    legend->setWordWrap(true);
-    layout->addWidget(legend);
     layout->addWidget(map_, 1);
     auto *selection = new QHBoxLayout;
     layout->addLayout(selection);
@@ -873,18 +839,14 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
-    const QList<QWidget *> results{fit, scale, summary, legend, map_, selectedPath, status, hint};
+    const QList<QWidget *> results{summary, map_, selectedPath, status, hint};
     for (auto *widget : results)
         widget->hide();
     map_->tree = tree;
     map_->changed = [=] {
         const auto *folder = &tree->root;
-        fit->setEnabled(!map_->isFitted());
-        const auto factor = map_->zoom >= 1000 ? formatByteCount(qRound64(map_->zoom))
-                                               : QString::number(map_->zoom, 'g', 4);
-        scale->setText(factor + u'×');
         const auto removed = folder->removedBytes;
-        auto text = tr("Allocated   %1").arg(exact(folder->bytes - removed));
+        auto text = tr("Total   %1").arg(exact(folder->bytes - removed));
         if (removed)
             text += tr("     Removed (striped)   %1").arg(sizeText(removed));
         if (tree->errors)

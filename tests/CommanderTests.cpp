@@ -2081,8 +2081,7 @@ exit 1
         dialog.show();
         auto *map = dialog.findChild<QWidget *>("spaceMap");
         auto *path = dialog.findChild<QLineEdit *>("spaceSelection");
-        auto *fit = dialog.findChild<QPushButton *>();
-        QVERIFY(map && path && fit);
+        QVERIFY(map && path);
         QTRY_VERIFY(map->hasFocus());
         const auto original = map->grab().toImage();
         const auto pan = [&](Qt::MouseButton button, int distance) {
@@ -2116,7 +2115,6 @@ exit 1
             for (int i = 0; i < 3; ++i)
                 pan(button, distance);
             QVERIFY(path->text().isEmpty());
-            QVERIFY(fit->isEnabled());
             const auto blank = map->grab().toImage();
             QCOMPARE(blank.pixel(0, 0), blank.pixel(blank.rect().center()));
             // The 4x workspace stops the map at 1.5 widths from fit.
@@ -2128,10 +2126,8 @@ exit 1
             zoomOut();
             checkOverview();
             QCoreApplication::processEvents();
-            auto *scale = dialog.findChild<QLabel *>("spaceZoom");
-            QVERIFY(scale && scale->width() >= scale->sizeHint().width());
             capture(&dialog, "space-overview");
-            QTest::mouseClick(fit, Qt::LeftButton);
+            QTest::keyClick(map, Qt::Key_0);
             QCOMPARE(map->grab().toImage(), original);
         }
         zoomOut();
@@ -2385,6 +2381,12 @@ exit 1
             return false;
         };
         QVERIFY(contains(formatByteCount(290 * 4096) + " bytes"));
+        QVERIFY(contains("Total   "));
+        QVERIFY(!dialog->findChild<QLabel *>("spaceZoom"));
+        for (auto *label : dialog->findChildren<QLabel *>())
+            QVERIFY(!label->text().startsWith("Modified"));
+        for (auto *button : dialog->findChildren<QPushButton *>())
+            QVERIFY(button->text() != "Fit");
         capture(dialog, "space-default");
         const auto tip = [&](QPoint point) {
             QHelpEvent event(QEvent::ToolTip, point, map->mapToGlobal(point));
@@ -2402,8 +2404,7 @@ exit 1
         QVERIFY(!tooltip.contains(" ago"));
         QVERIFY(tip({6, 6}).contains(root.filePath("Music/Live/show.wav")));
         auto *selection = dialog->findChild<QLineEdit *>("spaceSelection");
-        auto *scale = dialog->findChild<QLabel *>("spaceZoom");
-        QVERIFY(selection && scale);
+        QVERIFY(selection);
         const auto selected = [&] { return QDir::fromNativeSeparators(selection->text()); };
         const auto wheel = [&](QPoint point, int steps) {
             QWheelEvent event(point, map->mapToGlobal(point), {}, QPoint(0, 120 * steps),
@@ -2415,7 +2416,7 @@ exit 1
         const auto photoTip = tip(photos);
         QVERIFY(photoTip.contains("Photos/"));
         wheel(photos, 4);
-        QCOMPARE(scale->text(), "4×");
+        QVERIFY(map->grab().toImage() != initial);
         QCOMPARE(tip(photos), photoTip);
         capture(dialog, "space-zoom");
         wheel(photos, -4);
@@ -2430,13 +2431,12 @@ exit 1
         QCOMPARE(tip(photos + drag), photoTip);
         QVERIFY(tip(photos) != photoTip);
         wheel(photos, -4);
-        QCOMPARE(scale->text(), "1×");
         QTest::keyClick(map, Qt::Key_0);
         QCOMPARE(map->grab().toImage(), initial);
         wheel(photos, 100);
-        const auto maximum = scale->text();
+        const auto maximum = map->grab().toImage();
         wheel(photos, 10);
-        QCOMPARE(scale->text(), maximum);
+        QCOMPARE(map->grab().toImage(), maximum);
         QTest::keyClick(map, Qt::Key_0);
         QCOMPARE(map->grab().toImage(), initial);
         QTest::mouseClick(map, Qt::LeftButton, {}, center);
@@ -2459,10 +2459,10 @@ exit 1
         });
         cancelRemoval.start(20);
         wheel(center, 8);
-        QCOMPARE(scale->text(), "16×");
+        QVERIFY(tip(photos) != photoTip);
         QTest::keyClick(map, Qt::Key_Delete);
         QCOMPARE(previewPath, temp.path());
-        QCOMPARE(scale->text(), "1×");
+        QVERIFY(tip(photos).contains("Photos/"));
         QVERIFY(contains("2 marked"));
         QTest::mouseClick(map, Qt::LeftButton, Qt::ControlModifier, center);
         QVERIFY(contains("1 marked"));
