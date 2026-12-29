@@ -206,9 +206,9 @@ Browsing Windows network shares and mapped network drives, previews, folder size
 
 ### Verification
 
-Build with MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install` through CMake install. Verify that a copied folder launches with its own Qt plugins and runtime DLLs.
+Build on the current host platform only. On Windows, use MSVC and Qt 6.10.3. The Windows x64 Release build recreates `install` through CMake install. Verify that a copied folder launches with its own Qt plugins and runtime DLLs.
 
-On Linux, the default Release build recreates `install/` with the executable at the root, a relative library path (`$ORIGIN/lib`), Qt plugins and `qt.conf`. Debug builds skip packaging.
+On Linux, use the Qt 6.10.3 desktop kit. The default Release build recreates `install/` with the executable at the root, a relative library path (`$ORIGIN/lib`), Qt plugins and `qt.conf`. Debug builds skip packaging. Record Linux and Windows verification separately.
 
 The Linux portable folder includes `install-desktop.sh` and a PNG of the application icon. Running the script from an extracted release registers `VovaCommander.desktop` and the icon in the user's XDG data directory. The desktop entry uses the absolute path of that release and the stable VovaCommander desktop ID and X11 window class. Running the script from a new release or after moving a folder replaces the same launcher. Direct executable launches remain available.
 

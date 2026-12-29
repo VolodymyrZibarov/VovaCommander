@@ -188,7 +188,7 @@ Use **Options → Settings** to choose programs for F4 and F9. On Windows, leave
 
 ## Build on Linux
 
-Use the Qt 6.10.3 desktop kit, a C++17 compiler, CMake 3.22+ and Ninja. Adjust the Qt path for your installation.
+Run this build on Linux only. Use the Qt 6.10.3 desktop kit, a C++17 compiler, CMake 3.22+ and Ninja. Adjust the Qt path for your installation. It produces a Linux application; use the Windows instructions on a Windows host for a Windows build.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.10.3/gcc_64"
@@ -211,6 +211,8 @@ The script registers VovaCommander in your user account's applications menu and 
 To remove the launcher and icon, delete `VovaCommander.desktop` from `~/.local/share/applications/` and `vovacommander.png` from `~/.local/share/icons/hicolor/256x256/apps/`. If you set `XDG_DATA_HOME`, the script uses that directory in place of `~/.local/share`.
 
 ## Build on Windows
+
+Run this build on Windows only. It produces the Windows x64 application; use the Linux instructions on a Linux host for a Linux build.
 
 CMake downloads and verifies the [miniz 3.1.2 release](https://github.com/richgel999/miniz/releases/tag/3.1.2) on first configuration. For an offline build, extract the release ZIP and pass `-DFETCHCONTENT_SOURCE_DIR_MINIZ=<absolute path to the folder containing miniz.c>`. The MIT-licensed reader links statically into the app and tests. No separate ZIP utility or .NET runtime is required.
 

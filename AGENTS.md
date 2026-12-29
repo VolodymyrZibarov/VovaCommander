@@ -5,7 +5,7 @@
 - Read `AGENTS.local.md` in the repository root when present. Its local workflow overrides take precedence over the defaults below.
 
 - Read [README.md](README.md) for build commands and [docs/spec.md](docs/spec.md) for the current behavior and deferred work.
-- Build the Windows x64 application with MSVC and exactly Qt 6.10.3. Keep shared code portable through Qt where practical. Treat Linux as pending until there is a verified Linux build and desktop smoke test.
+- Build on the current host platform only: on Linux, use the Linux Qt 6.10.3 kit; on Windows, build the Windows x64 application with MSVC and exactly Qt 6.10.3. Do not substitute one platform's build for the other's. Keep shared code portable through Qt where practical. Report each platform's verification separately.
 - Use Qt Widgets and native desktop conventions. Keep the two panes independent. Apply file commands to the active pane and use the other pane as the transfer destination.
 - For each new user-facing command, propose a keyboard shortcut and check it against existing bindings. When adding a binding, update the menu, F1 shortcut help, README and specification together.
 - Preserve the MIT license. Check the license of any proposed dependency or imported asset before adding it.
@@ -16,7 +16,7 @@ For build-only requests, including "pull and build", stop after the build comman
 
 1. Check Git status, recent commits, and applicable repository instructions before editing. Preserve existing user changes.
 2. Implement work in substantial, independently reviewable changes. Update the spec and README in the same change when visible behavior, shortcuts, or build steps change.
-3. Build with the documented Windows kit and verify the behavior you changed. The Release build recreates the portable `install` folder through CMake install. Use that copy for Windows smoke tests and temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
+3. Build with the documented kit for the current host platform and verify the behavior you changed there. The Release build recreates the portable `install` folder through CMake install. Use that copy for smoke tests and temporary fixtures for file operations. Cover failure paths relevant to the change and disclose any skipped checks.
 4. Group related work into descriptive commits at task boundaries. Keep review corrections and small edits together until the user moves to another task or asks for a commit. When doing several tasks in sequence, commit verified batches as you go. Remove completed tasks from `TODO.md` instead of leaving checked entries. Keep any unfinished work or verification steps. Include TODO and documentation updates with the related work. Keep commits and tags local unless the user explicitly requests a push. This applies to all branches and releases. Use the configured remote without force-pushing or rewriting published history. If the push is rejected, diagnose it and report any unresolved blocker.
 
 For UI changes, capture the affected Qt widget window with `QWidget::grab()` and inspect the screenshot before committing. Check the default window size and a resized window when spacing or resizing behavior changes. Save captures under `build/`.
