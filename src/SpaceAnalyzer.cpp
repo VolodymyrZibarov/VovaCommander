@@ -6,6 +6,7 @@
 #include "TextColors.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -19,6 +20,8 @@
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QTextBoundaryFinder>
+#include <QToolBar>
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -30,6 +33,14 @@ namespace {
 QString sizeText(qint64 bytes)
 {
     return bytes == 1 ? QStringLiteral("1 byte") : QLocale::c().formattedDataSize(bytes, 2);
+}
+
+QString compactSize(qint64 bytes)
+{
+    if (bytes < 1024)
+        return QString::number(bytes) + QStringLiteral(" B");
+    auto text = QLocale::c().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+    return text.replace(QStringLiteral(".0 "), QStringLiteral(" "));
 }
 
 QString exact(qint64 bytes)
@@ -120,6 +131,13 @@ public:
     QSet<SpaceNode *> preview;
     SpaceNode *current = nullptr;
 
+    void setShowLabels(bool show)
+    {
+        showLabels = show;
+        background = {};
+        update();
+    }
+
     void start()
     {
         setEnabled(true);
@@ -164,9 +182,11 @@ private:
     SpacePixels smallFiles;
     std::array<QColor, 9> colors;
     QHash<SpaceNode *, QRectF> bounds;
+    QList<Block> folderBlocks;
     QRect freeRect, unknownRect;
     QRectF filesArea;
     QPixmap background;
+    bool showLabels = true;
     double zoom = 1;
     QPointF offset;
     QPoint press;
@@ -253,6 +273,8 @@ private:
             bounds.insert(node, screen);
             if (!node->directory)
                 tiles.append(Block{pixels, node});
+            else if (pixels.width() >= 20 && pixels.height() >= 20)
+                folderBlocks.append(Block{pixels, node});
         }
         if (node->directory)
             layoutRange(node->children.begin(), node->children.end(), 0, area);
@@ -281,6 +303,7 @@ private:
         offset.setY(boundedOffset(offset.y(), height()));
         background = {};
         bounds.clear();
+        folderBlocks.clear();
         tiles.clear();
         colors = TextColors::modifiedPalette(palette().color(QPalette::Base));
         smallFiles.reset(size(), devicePixelRatioF());
@@ -360,13 +383,17 @@ private:
                 p.fillRect(tile.rect, QBrush(QColor(70, 0, 10, 140), Qt::BDiagPattern));
         }
         smallFiles.paint(p);
+        if (showLabels)
+            paintNames(p);
         if (!freeRect.isEmpty()) {
             fill(p, freeRect, freeColor);
-            caption(p, freeRect, tr("Free space"), tree->free);
+            if (showLabels)
+                caption(p, freeRect, tr("Free space"), tree->free);
         }
         if (!unknownRect.isEmpty()) {
             fill(p, unknownRect, unknownColor);
-            caption(p, unknownRect, tr("Unknown"), tree->unknown());
+            if (showLabels)
+                caption(p, unknownRect, tr("Unknown"), tree->unknown());
         }
     }
 
@@ -406,22 +433,58 @@ private:
         return text;
     }
 
-    void selectionLabel(QPainter &p) const
+    void paintNames(QPainter &p) const
     {
-        const auto area = bounds.value(current);
-        if (area.isEmpty())
-            return;
-        const auto text = details(current);
-        constexpr int flags = Qt::TextWrapAnywhere | Qt::AlignLeft | Qt::AlignTop;
-        const auto textBox = p.fontMetrics().boundingRect(rect().adjusted(12, 0, -12, 0), flags, text);
-        const auto label = textBox.size() + QSize(12, 6);
-        // Anchor to the projected corner even when the viewport clips the selection.
-        const QRectF box(area.topLeft() + QPointF(6, 6), label);
-        if (!box.intersects(rect()))
-            return;
-        p.fillRect(box, QColor(24, 24, 24, 185));
-        p.setPen(Qt::white);
-        p.drawText(box.adjusted(6, 3, -6, -3), flags, text);
+        const auto fm = p.fontMetrics();
+        const int height = fm.height() + 4;
+        QRegion folders;
+        const auto draw = [&](const Block &block) {
+            const auto room = block.rect.adjusted(4, 4, -4, -4);
+            if (room.height() < height || room.width() < 12 || block.node->gone())
+                return;
+            const auto suffix = QStringLiteral(" - ") + compactSize(block.node->bytes);
+            const int nameWidth = room.width() - 10 - fm.horizontalAdvance(suffix);
+            if (nameWidth <= 0)
+                return;
+            const auto &fullName = block.node->name;
+            const auto name = fm.elidedText(fullName, Qt::ElideMiddle, nameWidth);
+            if (name != fullName) {
+                // Keep eight characters besides the ellipsis. Count a combined
+                // character or an emoji as one, regardless of its UTF-16 length.
+                QTextBoundaryFinder chars(QTextBoundaryFinder::Grapheme, name);
+                for (int i = 0; i < 9; ++i)
+                    if (chars.toNextBoundary() < 0)
+                        return;
+            }
+            const auto label = name + suffix;
+            const int width = fm.horizontalAdvance(label) + 10;
+            const bool directory = block.node->directory;
+            QRect box(room.topLeft(), QSize(width, height));
+            if (directory) {
+                // Parents precede children in the layout. Stack shared corners.
+                while (folders.intersects(box)) {
+                    box.translate(0, height + 3);
+                    if (box.bottom() > room.bottom())
+                        return;
+                }
+                folders += box;
+            } else {
+                box.moveCenter(room.center());
+                if (folders.intersects(box))
+                    return;
+            }
+            p.fillRect(box, directory ? QColor(255, 225, 0, 85) : QColor(170, 0, 10, 100));
+            if (!directory) {
+                p.setPen(QColor(0, 0, 0, 160));
+                p.drawText(box.translated(0, 1), Qt::AlignCenter | Qt::TextSingleLine, label);
+            }
+            p.setPen(directory ? QColor(Qt::black) : QColor(Qt::white));
+            p.drawText(box, Qt::AlignCenter | Qt::TextSingleLine, label);
+        };
+        for (const auto &block : folderBlocks)
+            draw(block);
+        for (const auto &tile : tiles)
+            draw(tile);
     }
 
     void paintEvent(QPaintEvent *) override
@@ -458,7 +521,6 @@ private:
         for (auto *node = current->parent; node && node->parent; node = node->parent)
             outline(p, node, QColor("#b18b0d"));
         outline(p, current, current->directory ? QColor("#ffdf16") : QColor(Qt::white), true);
-        selectionLabel(p);
     }
 
     SpaceNode *fileAt(QPoint point) const
@@ -823,7 +885,18 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     layout->addWidget(scan, 1);
     auto *summary = new QLabel(this);
     summary->setWordWrap(true);
-    layout->addWidget(summary);
+    auto *tools = new QToolBar(this);
+    tools->setMovable(false);
+    auto *labels = new QCheckBox(tr("Show labels"), tools);
+    labels->setObjectName("spaceShowLabels");
+    labels->setChecked(true);
+    labels->setFocusPolicy(Qt::TabFocus);
+    tools->addWidget(labels);
+    connect(labels, &QCheckBox::toggled, map_, &SpaceMap::setShowLabels);
+    auto *top = new QHBoxLayout;
+    top->addWidget(summary, 1);
+    top->addWidget(tools);
+    layout->addLayout(top);
     layout->addWidget(map_, 1);
     auto *selection = new QHBoxLayout;
     layout->addLayout(selection);
@@ -840,7 +913,7 @@ SpaceAnalyzer::SpaceAnalyzer(const QString &directory, QWidget *parent, SpaceTre
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
-    const QList<QWidget *> results{summary, map_, selectedPath, status, hint};
+    const QList<QWidget *> results{summary, tools, map_, selectedPath, status, hint};
     for (auto *widget : results)
         widget->hide();
     map_->tree = tree;

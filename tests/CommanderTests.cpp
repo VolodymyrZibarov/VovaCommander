@@ -2331,6 +2331,106 @@ exit 1
         }
     }
 
+    void spaceFolderLabels()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        const QString videos = "Videos - family recordings and edited travel footage from the summer holidays";
+        const QString movie = "WWWW - a very long recording of the journey back home from the mountains - WWWW";
+        for (const QString &folder : QStringList{"Archive/Documents", "Archive/Photos", "Music", videos}) {
+            QVERIFY(root.mkpath(folder));
+            QFile file(root.filePath(folder + "/" + (folder == videos ? movie : QStringLiteral("sample"))));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(QByteArray(65536, 'x')), 65536);
+        }
+        SpaceAnalyzer dialog(temp.path(), nullptr);
+        dialog.show();
+        auto *map = dialog.findChild<QWidget *>("spaceMap");
+        QVERIFY(map);
+        QTRY_VERIFY(map->isEnabled());
+        // Archive fills the left half. Its two files occupy equal quarters.
+        auto *labels = dialog.findChild<QCheckBox *>("spaceShowLabels");
+        QVERIFY(labels && labels->isVisible() && labels->isChecked());
+        const auto hasText = [&](QRect area, bool folder) {
+            const auto image = map->grab(area).toImage();
+            const bool checked = labels->isChecked();
+            labels->setChecked(false);
+            const auto base = map->grab(area).toImage();
+            labels->setChecked(checked);
+            bool background = false, text = false;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto c = image.pixel(x, y);
+                    const auto under = base.pixel(x, y);
+                    // Compare the tint against the underlying file shading.
+                    if (qRed(c) > qRed(under) + 10 && qBlue(c) < qBlue(under) - 10)
+                        background |= folder ? qGreen(c) > qGreen(under) - 20
+                                             : qGreen(c) < qGreen(under) - 30;
+                    if (folder) {
+                        text |= qGray(c) < 85;
+                    } else {
+                        text |= qRed(c) > 210 && qGreen(c) > 210 && qBlue(c) > 210;
+                    }
+                    if (background && text)
+                        return true;
+                }
+            return false;
+        };
+        const int w = map->width() / 2, h = map->height() / 2;
+        const QRect corner(4, 4, 120, map->fontMetrics().height() + 4);
+        QVERIFY(hasText(corner, true));
+        QVERIFY(hasText(corner.translated(w, 0), true));
+        QVERIFY(hasText(corner.translated(0, h), true));
+        const QRect center(w / 2 - 35, h / 2 - 12, 70, 24);
+        QVERIFY(hasText(center, false));
+        QVERIFY(hasText(center.translated(w, h), false));
+        capture(&dialog, "space-labels");
+        QTest::mouseClick(map, Qt::LeftButton, {}, QPoint(20, 20));
+        QVERIFY(hasText(center, false));
+        capture(&dialog, "space-labels-inside");
+        auto *path = dialog.findChild<QLineEdit *>("spaceSelection");
+        QVERIFY(path && !path->text().isEmpty());
+        const auto selected = path->text();
+        QWheelEvent zoom(QPoint(), map->mapToGlobal(QPoint()), {}, QPoint(0, 120),
+                         Qt::NoButton, {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(map, &zoom);
+        const auto before = map->grab().toImage();
+        QTest::mouseClick(labels, Qt::LeftButton);
+        QVERIFY(!labels->isChecked());
+        QVERIFY(!hasText(corner, true));
+        QVERIFY(map->grab().toImage() != before);
+        QCOMPARE(path->text(), selected);
+        capture(&dialog, "space-labels-hidden");
+        QTest::mouseClick(labels, Qt::LeftButton);
+        QCOMPARE(map->grab().toImage(), before);
+        QTest::keyClick(map, Qt::Key_0);
+        QTest::keyClick(map, Qt::Key_Backspace);
+        dialog.resize(540, 430);
+        QCoreApplication::processEvents();
+        capture(&dialog, "space-labels-small");
+        const int half = map->width() / 2;
+        const int lower = map->height() / 2;
+        QVERIFY(hasText(corner.translated(half, lower), true));
+        QVERIFY(hasText(QRect(half, lower + lower / 2 - 12, half, 24), false));
+
+        // Reserve the size suffix before checking the eight-character cutoff.
+        const auto fm = map->fontMetrics();
+        const auto checkWidth = [&](int pairs, bool visible) {
+            const QString end(pairs, u'W');
+            const int width = fm.horizontalAdvance(end + u'…' + end + " - 64 KB") + 18 + 2;
+            const auto start = map->rect().center() - QPoint(half / 2, 0);
+            const auto finish = start + QPoint(map->width() - half - width, 0);
+            QTest::mousePress(map, Qt::LeftButton, {}, start);
+            QTest::mouseMove(map, finish);
+            QTest::mouseRelease(map, Qt::LeftButton, {}, finish);
+            QCOMPARE(hasText(QRect(map->width() - width, lower + lower / 2 - 12, width, 24), false), visible);
+            QTest::keyClick(map, Qt::Key_0);
+        };
+        checkWidth(4, true);
+        checkWidth(3, false);
+    }
+
     void spaceRendering()
     {
         QTemporaryDir temp;
@@ -2384,19 +2484,6 @@ exit 1
             }
             return edge;
         };
-        // Measure the white lettering inside the green file, away from the dashed outline.
-        const auto labelText = [&](int inset = 6) {
-            const auto image = map->grab().toImage();
-            const auto ratio = image.devicePixelRatio();
-            QRect box;
-            for (int y = qRound(inset * ratio); y < qRound(160 * ratio); ++y)
-                for (int x = qRound(inset * ratio); x < qRound(220 * ratio); ++x) {
-                    const auto pixel = image.pixel(x, y);
-                    if (qRed(pixel) > 200 && qGreen(pixel) > 200 && qBlue(pixel) > 200)
-                        box |= QRect(x, y, 1, 1);
-                }
-            return box;
-        };
         click("Projects");
         const int edge = outerEdge();
         QVERIFY(edge > 0);
@@ -2407,10 +2494,6 @@ exit 1
         capture(&dialog, "space-folder");
         click("Projects/Source/Assets/Images/large.png");
         QVERIFY(qAbs(outerEdge() - edge) <= 1);
-        const auto label = labelText();
-        const auto ratio = map->devicePixelRatioF();
-        QVERIFY(!label.isEmpty());
-        QVERIFY(label.left() < 24 * ratio && label.top() < 24 * ratio);
         const auto drilled = map->grab().toImage();
         for (int i = 0; i < 5; ++i)
             QTest::keyClick(map, Qt::Key_Backspace);
@@ -2422,9 +2505,8 @@ exit 1
         QWheelEvent wheel(QPoint(), map->mapToGlobal(QPoint()), {}, QPoint(0, 480),
                           Qt::NoButton, {}, Qt::NoScrollPhase, false);
         QApplication::sendEvent(map, &wheel);
-        const auto zoomedLabel = labelText();
-        QVERIFY(qAbs(zoomedLabel.width() - label.width()) <= 1);
-        QVERIFY(qAbs(zoomedLabel.height() - label.height()) <= 1);
+        const auto zoomed = map->grab().toImage();
+        QVERIFY(zoomed != drilled);
         capture(&dialog, "space-file-zoomed");
         const auto pan = [&](QPoint delta) {
             const auto start = map->rect().center();
@@ -2433,11 +2515,8 @@ exit 1
             QTest::mouseRelease(map, Qt::LeftButton, {}, start + delta);
         };
         pan({50, 50});
-        const auto moved = labelText(56);
-        QVERIFY(qAbs(moved.left() - zoomedLabel.left() - 50 * ratio) <= 1);
-        QVERIFY(qAbs(moved.top() - zoomedLabel.top() - 50 * ratio) <= 1);
+        QVERIFY(map->grab().toImage() != zoomed);
         pan({-100, -200});
-        QVERIFY(labelText().isEmpty());
         QVERIFY(!path->text().isEmpty());
         capture(&dialog, "space-label-offscreen");
         QTest::keyClick(map, Qt::Key_0);
