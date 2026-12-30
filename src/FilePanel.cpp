@@ -5,6 +5,7 @@
 #include "PaneIntegration.h"
 
 #include "DirectoryScan.h"
+#include "DirectoryWatch.h"
 #include "DriveBar.h"
 #include "FilePrograms.h"
 #include "FileNames.h"
@@ -1015,10 +1016,13 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
       selectionSummary_(new ByteCountLabel(this)),
+      watchTimer_(new QTimer(this)),
       networkModel_(new QStandardItemModel(this)),
       filteredModel_(new PanelFileModel(view_)),
       folderSizeWatcher_(new QFutureWatcher<DirectoryStats>(this))
 {
+    watchTimer_->setSingleShot(true);
+    connect(watchTimer_, &QTimer::timeout, this, &FilePanel::updateWatchedDirectory);
     pathEdit_->setAccessibleName(QStringLiteral("%1 directory path").arg(name));
     pathEdit_->setFrame(false);
     pathEdit_->setTextMargins(3, 0, 0, 0);
@@ -1786,14 +1790,78 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
     }
 }
 
-void FilePanel::loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
-                                   quint64 request)
+QFileSystemModel *FilePanel::makeLocalModel(const QString &directory)
 {
     auto *model = new LocalFileModel(this);
 #ifdef Q_OS_WIN
     useGenericIcons(model);
 #endif
+    // Start watching before enumeration so a write during loading isn't lost.
+    // Only one watcher should change the listing. Qt's own watcher can drop
+    // the cursor and marks before a replacement directory becomes available.
+    auto *watch = new DirectoryWatch(directory, model, [this, model] {
+        if (model != localModel_ && model != pendingUpdate_ && !loadingDirectory_)
+            return;
+        // Throttle instead of restarting on every write during a download.
+        if (!watchTimer_->isActive())
+            watchTimer_->start(300);
+    });
+    model->setOption(QFileSystemModel::DontWatchForChanges, watch->active());
     model->setFilter(QDir::AllEntries | QDir::NoDot | QDir::Hidden | QDir::System);
+    return model;
+}
+
+bool FilePanel::canUpdateListing() const
+{
+    return !loadingDirectory_ && !temporaryView() && !frozenModel_ && !view_->findChild<QLineEdit *>();
+}
+
+void FilePanel::updateWatchedDirectory()
+{
+    if (!localModel_)
+        return;
+    if (!canUpdateListing() || pendingUpdate_) {
+        watchTimer_->start(500);
+        return;
+    }
+    if (!QFileInfo(directory_).isDir()) {
+        // The original watch disappears with the folder. Retry the same path.
+        watchTimer_->start(1000);
+        return;
+    }
+
+    // Keep the current listing interactive until its replacement is ready.
+    // switchListing samples cursor and marks at completion, including any
+    // changes the user made while the filesystem model was loading.
+    auto *model = makeLocalModel(directory_);
+    pendingUpdate_ = model;
+    connect(model, &QFileSystemModel::directoryLoaded, this, [this, model](const QString &path) {
+        if (path != model->rootPath())
+            return;
+        QObject::disconnect(model, &QFileSystemModel::directoryLoaded, this, nullptr);
+        pendingUpdate_ = nullptr;
+        const auto root = model->index(path);
+        if (!canUpdateListing() || !root.isValid() || (hasParent(path) && !model->rowCount(root))) {
+            model->deleteLater();
+            watchTimer_->start(500);
+            return;
+        }
+        auto *previous = localModel_;
+        localModel_ = model;
+        switchListing(model, root);
+        previous->deleteLater();
+    });
+    if (!model->setRootPath(directory_).isValid()) {
+        pendingUpdate_ = nullptr;
+        model->deleteLater();
+        watchTimer_->start(1000);
+    }
+}
+
+void FilePanel::loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
+                                   quint64 request)
+{
+    auto *model = makeLocalModel(directory);
     connect(model, &QFileSystemModel::directoryLoaded, this,
             [this, model, directory, cursorName, historyDestination, request](const QString &path) {
         if (path != model->rootPath())
@@ -1870,6 +1938,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         folderSizeWatcher_->cancel();
     }
 
+    delete pendingUpdate_.data();
     directory_ = directory;
     filteredModel_->setFolder(source, root, hasParent(directory_), resetSizes);
     view_->setRootIndex(filteredModel_->mapFromSource(root));

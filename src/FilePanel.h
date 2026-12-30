@@ -110,6 +110,9 @@ private:
     void switchListing(QAbstractItemModel *source, const QModelIndex &root);
     void cancelDirectoryLoad();
     void finishDirectoryLoad();
+    QFileSystemModel *makeLocalModel(const QString &directory);
+    bool canUpdateListing() const;
+    void updateWatchedDirectory();
     void loadLocalDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
                             quint64 request);
     void applySnapshotDirectory(const DirectorySnapshot &listing, const QString &cursorName, qsizetype historyDestination);
@@ -138,6 +141,8 @@ private:
     QString savedCursor_;
     QSet<QString> savedMarks_;
     QString revealPath_;
+    QTimer *watchTimer_;
+    QPointer<QFileSystemModel> pendingUpdate_;
     QFileSystemModel *localModel_ = nullptr;
     QStandardItemModel *networkModel_;
     QStandardItemModel *frozenModel_ = nullptr;

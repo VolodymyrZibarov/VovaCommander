@@ -893,7 +893,7 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
     const auto operation = archive ? QStringLiteral("Extract") : move ? QStringLiteral("Move") : QStringLiteral("Copy");
     const auto target = targetName.isEmpty() ? destination : QDir(destination).filePath(targetName);
     operations_->submit(queued, operation, queueSource(items), QDir::toNativeSeparators(target), [=](auto state, auto done) {
-        if (!state->background) {
+        if (!state->background && !archive) {
             leftPanel_->freezeListing();
             rightPanel_->freezeListing();
             state->releasePanels = [this] {

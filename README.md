@@ -98,7 +98,7 @@ On Windows, **Show process** (P) is available on access and sharing errors. A re
 
 After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices. The read-only report accepts a text cursor. Use the arrow keys, Home, End, Page Up or Page Down to navigate. Hold Shift with those keys to select text and press Ctrl+C to copy it.
 
-During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
+During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. The destination pane updates during ZIP extraction. Foreground copies and moves keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
 
@@ -131,6 +131,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 ## First milestone
 
 - Local Windows folders open with generic file and folder icons. Windows icons load in the background for visible rows, so you can browse while they appear.
+- Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. If the folder is removed and recreated at the same path, the pane reconnects automatically. The cursor and marks stay with matching names.
 - Browse independent directories with drive buttons, demi-bold list items and sortable columns. Date Modified uses the local time in `yyyy-MM-dd HH:mm:ss` format. Click the current path to edit or copy it in a borderless field with the same theme background and icon-orange selection as the inline rename editor. Only the space indicator stays orange during editing. When the field loses focus, it returns to its path label. Alt+F1 opens the left drive menu and Alt+F2 opens the right drive menu. Press a drive letter to select it immediately. Drive changes remember the last folder and reuse the other pane's folder when it is on the chosen drive.
 - Switch the active pane with Tab. Use Enter to open a folder, browse a ZIP or launch another file with its default application, and Backspace to go up. On Linux, Enter or double-click runs an extensionless file directly if you have execute permission. The program starts in the active folder. Without execute permission, the file opens with its default application.
 - The pane stays blank until its full folder listing is ready. If loading takes a second, a progress dialog offers Cancel.

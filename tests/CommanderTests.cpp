@@ -3118,6 +3118,77 @@ exit 1
     }
 #endif
 
+    void directoryWatch()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir folder(temp.filePath("incoming"));
+        QVERIFY(QDir().mkdir(folder.path()));
+        QFile download(folder.filePath("download.bin"));
+        QVERIFY(download.open(QIODevice::WriteOnly));
+        QCOMPARE(download.write("a"), 1);
+        QVERIFY(download.flush());
+        QFile anchor(folder.filePath("anchor.txt"));
+        QVERIFY(anchor.open(QIODevice::WriteOnly));
+        QCOMPARE(anchor.write("stay"), 4);
+        anchor.close();
+
+        userSettings().setValue("panes/left", folder.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        auto *totals = panel->findChild<QLabel *>("paneTotals");
+        QTRY_COMPARE(panel->directory(), folder.path());
+        panel->sortFiles(FilePanel::SortColumn::Size);
+        panel->focusCreatedFolder(folder.path(), "download.bin");
+        QTRY_COMPARE(panel->currentItem().fileName(), "download.bin");
+        QTest::keyClick(view, Qt::Key_Space);
+        panel->focusCreatedFolder(folder.path(), "anchor.txt");
+        QTRY_COMPARE(totals->text(), "Files 1/2    Folders 0/0    Bytes 1 / 5");
+        QCOMPARE(download.write("bcdef"), 5);
+        QVERIFY(download.flush());
+        QTRY_COMPARE(totals->text(), "Files 1/2    Folders 0/0    Bytes 6 / 10");
+        QCOMPARE(panel->currentItem().fileName(), "anchor.txt");
+        QCOMPARE(panel->markedItems().first().fileName(), "download.bin");
+        QCOMPARE(view->model()->index(1, 2, view->rootIndex()).data().toString(), "6");
+        QCOMPARE(download.write("gh"), 2);
+        QVERIFY(download.flush());
+        QTRY_COMPARE(totals->text(), "Files 1/2    Folders 0/0    Bytes 8 / 12");
+        capture(&window, "growth");
+        download.close();
+
+        // Replace the directory in one burst, retaining both names.
+        QVERIFY(folder.removeRecursively());
+        QVERIFY(QDir().mkdir(folder.path()));
+        QVERIFY(anchor.open(QIODevice::WriteOnly));
+        anchor.close();
+        QVERIFY(download.open(QIODevice::WriteOnly));
+        QCOMPARE(download.write("new"), 3);
+        download.close();
+        QTRY_COMPARE(totals->text(), "Files 1/2    Folders 0/0    Bytes 3 / 3");
+        QCOMPARE(panel->currentItem().fileName(), "anchor.txt");
+
+        QVERIFY(folder.removeRecursively());
+        QTest::qWait(600);
+        QVERIFY(QDir().mkdir(folder.path()));
+        QFile replacement(folder.filePath("replacement.txt"));
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        QCOMPARE(replacement.write("new"), 3);
+        QVERIFY(replacement.flush());
+        QTRY_COMPARE(totals->text(), "Files 0/1    Folders 0/0    Bytes 0 / 3");
+        QCOMPARE(replacement.write("!"), 1);
+        QVERIFY(replacement.flush());
+        QTRY_COMPARE(totals->text(), "Files 0/1    Folders 0/0    Bytes 0 / 4");
+        QCOMPARE(panel->directory(), folder.path());
+        capture(&window, "recreated");
+    }
+
     void paneTotals()
     {
         QTemporaryDir temp;

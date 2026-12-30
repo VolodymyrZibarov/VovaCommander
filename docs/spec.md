@@ -76,7 +76,7 @@ On Windows, **Show process** (P) is available on access and sharing errors. A re
 
 After a copy, move, move to trash or permanent deletion, one scrollable dialog lists all skipped items and failures. Each line starts with the reason followed by the full source path. Both **Skip** and **Skip all** are included. Overwrite conflicts, read-only conflicts and errors have independent **Skip all** choices. The read-only report accepts a text cursor. Use the arrow keys, Home, End, Page Up or Page Down to navigate. Hold Shift with those keys to select text and press Ctrl+C to copy it.
 
-During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. Foreground transfers keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
+During copy, move and ZIP extraction, each source mark clears as its item finishes. Skipped, failed and unfinished items stay marked, including folders with skipped files. The destination pane updates during ZIP extraction. Foreground copies and moves keep both folder listings steady until progress closes. Pressing F2 to continue in the background resumes live updates.
 
 Deleting one nonempty folder asks for a second confirmation before sending it to the trash or deleting it permanently. Yes is the default on both prompts. Escape cancels, including after choosing F2 Queue.
 
@@ -124,6 +124,8 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 - Alt plus a character starts a case-insensitive prefix search in that pane. The search field appears between the file list and the pane totals. Opening or closing it leaves the top of the list in place and preserves all rows and marks. Typing with or without Alt moves the cursor to the first match and scrolls it into view. The field rejects edits that would leave no matches. Up and Down cycle through matches. Insert and Shift+Down toggle the current mark and advance to the next match. Shift+Up toggles and moves to the previous match. Enter opens the current matching folder or file. Backspace edits the search, and Escape closes it and returns focus to the file list.
 
 ### Selection, search and refresh
+
+Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. If the folder is removed and recreated at the same path, the pane reconnects automatically. The cursor and marks stay with matching names.
 
 Ctrl+R reloads the active listing, clears cached folder sizes and preserves the cursor and marks by name. Ctrl+A selects all. Num + and Num - add or remove files and folders matching a case-insensitive wildcard, including ZIP entries, while excluding the parent row. Num * inverts file marks and leaves folder marks intact.
 
@@ -472,4 +474,6 @@ Version 0.6.1 (2026-12-28). Includes the compact operations queue, immediate rel
 File sorting (2026-12-28). Windows x64 MSVC Qt 6.10.3 Release passed fileSortOrder for Ctrl+F5, Ctrl+F6 and both header clicks, including reversal. Inspected both descending captures in build/sort-checks. Portable startup and normal exit passed with a system-only PATH. Linux and release-wide tests were not run.
 
 Scan folder sizes (2026-12-28). Windows x64 MSVC Qt 6.10.3 Release passed scanFolderSizes, paneTotals, spaceFolderLinks and deleteShortcut. Verified B–C–A wraparound, restart at C, file fallback, empty listing, marks and byte totals. Inspected pane and F1 captures in build/folder-scan. Portable startup and normal exit passed with a system-only PATH. Linux, network shares and release-wide tests were not run.
+
+Local folder watching (2026-12-30). Each pane batches native directory events over 300 ms and retries a missing path once per second. Updates wait for inline rename and foreground copy or move to finish. ZIP extraction leaves the destination live. Linux Qt 6.10.3 Release passed 14 focused Qt results and portable startup and shutdown under Xephyr with the test D-Bus machine ID and focus helper. Verified repeated writes to an open file, size sorting, cursor and marks across rapid folder replacement, delayed recreation and subsequent writes. Inspected growth and recreated widget captures in build/watch. Search lost focus offscreen and the isolated window did not activate under bare Xephyr. Both desktop batches passed with the focus helper. Windows, network shares and live progress during a large foreground extraction remain unverified.
 
