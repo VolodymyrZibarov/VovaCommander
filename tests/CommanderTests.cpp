@@ -3310,6 +3310,44 @@ exit 1
         capture(&window, "recreated");
     }
 
+#ifdef Q_OS_LINUX
+    void movedAncestor()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString path = temp.filePath("1/2");
+        QVERIFY(QDir(temp.path()).mkpath("1/2/3"));
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", path);
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *active = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(active);
+        auto panels = window.findChildren<FilePanel *>();
+        auto *source = qobject_cast<FilePanel *>(active->parentWidget());
+        QVERIFY(panels.removeOne(source));
+        QCOMPARE(panels.size(), 1);
+        auto *other = panels.first();
+        QTRY_COMPARE(source->directory(), temp.path());
+        QTRY_COMPARE(other->directory(), path);
+        auto *view = other->findChild<QTreeView *>();
+        QVERIFY(view);
+        const auto row = [view] { return view->model()->index(1, 0, view->rootIndex()).data().toString(); };
+        QTRY_COMPARE(row(), "[3]");
+        // A same-volume move to trash relocates the entire tree without
+        // changing any entries in the watched directory.
+        QVERIFY(QDir(temp.path()).rename("1", "trashed"));
+        QVERIFY(QDir(temp.filePath("trashed/2/3")).exists());
+        QTRY_COMPARE_WITH_TIMEOUT(row(), "<folder is missing>", 1500);
+        capture(&window, "moved-ancestor");
+        QTRY_COMPARE(other->directory(), temp.path());
+        QCOMPARE(source->directory(), temp.path());
+        QCOMPARE(QApplication::focusWidget(), active);
+    }
+#endif
+
     void missingFolder()
     {
         QTemporaryDir temp;

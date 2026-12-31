@@ -25,6 +25,13 @@ DirectoryWatch::DirectoryWatch(const QString &path, QObject *parent, std::functi
         descriptor_ = -1;
         return;
     }
+    // Trashing an ancestor moves the whole tree without changing the open
+    // directory itself. Watch only moves and removal of each ancestor, so
+    // ordinary changes in siblings never refresh this pane.
+    for (auto slash = path.lastIndexOf(u'/'); slash > 0; slash = path.lastIndexOf(u'/', slash - 1)) {
+        inotify_add_watch(descriptor_, QFile::encodeName(path.left(slash)).constData(),
+                          IN_MOVE_SELF | IN_DELETE_SELF | IN_ONLYDIR | IN_MASK_ADD);
+    }
     auto *io = new QSocketNotifier(descriptor_, QSocketNotifier::Read, this);
     connect(io, &QSocketNotifier::activated, this, [this, io, changed] {
         alignas(inotify_event) char buffer[16384];
