@@ -125,7 +125,9 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 ### Selection, search and refresh
 
-Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. If the folder is removed and recreated at the same path, the pane reconnects automatically. The cursor and marks stay with matching names. On automatic updates and Ctrl+R, if the current name disappears, keep the same row in the sorted list or use the last remaining row if the list is shorter.
+Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. The cursor and marks stay with matching names. On automatic updates and Ctrl+R, if the current name disappears, keep the same row in the sorted list or use the last remaining row if the list is shorter.
+
+If the open folder disappears, the pane clears its files and shows `<folder is missing>` below `..`. Press Enter on `..` or Backspace to go straight to the nearest existing parent. If the folder returns within three seconds, the pane reconnects and restores the cursor and marks by name. Otherwise it opens the nearest existing parent automatically, skipping all missing levels in one step.
 
 Ctrl+R reloads the active listing, clears cached folder sizes and preserves the cursor and marks by name. Ctrl+A selects all. Num + and Num - add or remove files and folders matching a case-insensitive wildcard, including ZIP entries, while excluding the parent row. Num * inverts file marks and leaves folder marks intact.
 
@@ -485,3 +487,5 @@ Prefix search (2026-12-31). Linux Qt 6.10.3 Release passed prefixSearchPosition 
 
 
 Version 0.6.2 (2026-12-31). Includes local folder watching, cursor retention after removal, same-folder navigation from the parent row, prefix search improvements, folder size scanning, sorting updates and space map labels. Linux Release built with Qt 6.10.3. The portable app displayed VC 0.6.2 and closed normally. Stopped the Qt suite at the user’s request and skipped CTest. Windows remains unverified.
+
+Missing local folders (2026-12-31). Linux Qt 6.10.3 Release passed missingFolder, directoryWatch, paneTotals, moveCursor and historySelection offscreen. Both panes lost the same nested path. Enter skipped the missing parent immediately in one pane, and the other waited three seconds before following without taking focus. Verified recovery of matching marks and cursor, later writes and zero totals. Inspected `build/missing/missing-folder.png`. Portable startup and close passed on X11 with the test D-Bus machine ID. Windows remains unverified.

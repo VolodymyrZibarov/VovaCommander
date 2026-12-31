@@ -55,6 +55,7 @@
 #include <filesystem>
 #include <QMenuBar>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileSystemModel>
 #include <QFrame>
@@ -3283,7 +3284,19 @@ exit 1
         QCOMPARE(panel->currentItem().fileName(), "anchor.txt");
 
         QVERIFY(folder.removeRecursively());
-        QTest::qWait(600);
+        QTRY_COMPARE(totals->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
+        QVERIFY(panel->markedItems().isEmpty());
+        QVERIFY(QDir().mkdir(folder.path()));
+        QVERIFY(anchor.open(QIODevice::WriteOnly));
+        anchor.close();
+        QVERIFY(download.open(QIODevice::WriteOnly));
+        download.close();
+        QTRY_COMPARE(totals->text(), "Files 1/2    Folders 0/0    Bytes 0 / 0");
+        QCOMPARE(panel->currentItem().fileName(), "anchor.txt");
+        QCOMPARE(panel->markedItems().first().fileName(), "download.bin");
+
+        QVERIFY(folder.removeRecursively());
+        QTRY_COMPARE(totals->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
         QVERIFY(QDir().mkdir(folder.path()));
         QFile replacement(folder.filePath("replacement.txt"));
         QVERIFY(replacement.open(QIODevice::WriteOnly));
@@ -3295,6 +3308,50 @@ exit 1
         QTRY_COMPARE(totals->text(), "Files 0/1    Folders 0/0    Bytes 0 / 4");
         QCOMPARE(panel->directory(), folder.path());
         capture(&window, "recreated");
+    }
+
+    void missingFolder()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString path = temp.filePath("removed/child");
+        QVERIFY(QDir().mkpath(path));
+        QFile file(path + "/old.txt");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        userSettings().setValue("panes/left", path);
+        userSettings().setValue("panes/right", path);
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *active = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(active);
+        auto panels = window.findChildren<FilePanel *>();
+        QVERIFY(panels.removeOne(active));
+        QCOMPARE(panels.size(), 1);
+        auto *other = panels.first();
+        QTRY_COMPARE(active->directory(), path);
+        QTRY_COMPARE(other->directory(), path);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QVERIFY(QDir(temp.filePath("removed")).removeRecursively());
+        const auto status = [view] { return view->model()->index(1, 0, view->rootIndex()); };
+        QTRY_COMPARE(status().data().toString(), "<folder is missing>");
+        QCOMPARE(view->model()->rowCount(view->rootIndex()), 2);
+        QVERIFY(!(status().flags() & Qt::ItemIsSelectable));
+        QCOMPARE(view->currentIndex().data().toString(), "[..]");
+        QTRY_COMPARE(other->findChild<QLabel *>("paneTotals")->text(), "Files 0/0    Folders 0/0    Bytes 0 / 0");
+        capture(&window, "missing-folder");
+        QTest::keyClick(view, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(active->directory(), temp.path(), 1000);
+        QCOMPARE(other->directory(), path);
+        other->refresh();
+        QTRY_COMPARE(other->directory(), temp.path());
+        QVERIFY(elapsed.elapsed() >= 3000);
+        QCOMPARE(QApplication::focusWidget(), view);
     }
 
     void paneTotals()

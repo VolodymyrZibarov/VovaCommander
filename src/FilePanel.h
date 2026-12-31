@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QList>
 #include <QKeySequence>
@@ -9,6 +10,7 @@
 #include <QStringList>
 #include <QWidget>
 #include <memory>
+#include <optional>
 
 class ZipBrowser;
 struct ZipSource;
@@ -121,6 +123,7 @@ private:
                         QAbstractItemModel *source, const QModelIndex &root);
     void openItem(const QModelIndex &index);
     void goUp();
+    bool openExistingParent();
     void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
     void leaveTemporary();
     void showArchiveFolder(const QString &cursor = QStringLiteral(".."));
@@ -141,6 +144,13 @@ private:
     QString savedCursor_;
     QSet<QString> savedMarks_;
     QString revealPath_;
+    struct MissingFolder {
+        QDeadlineTimer deadline{3000, Qt::PreciseTimer};
+        QString cursor;
+        int row = 0;
+        QSet<QString> marks;
+    };
+    std::optional<MissingFolder> missingFolder_;
     QTimer *watchTimer_;
     QPointer<QFileSystemModel> pendingUpdate_;
     QFileSystemModel *localModel_ = nullptr;

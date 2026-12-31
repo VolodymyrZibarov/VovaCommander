@@ -1865,15 +1865,39 @@ bool FilePanel::canUpdateListing() const
 
 void FilePanel::updateWatchedDirectory()
 {
-    if (!localModel_)
+    if (!localModel_ && !missingFolder_)
         return;
     if (!canUpdateListing() || pendingUpdate_) {
         watchTimer_->start(500);
         return;
     }
     if (!QFileInfo(directory_).isDir()) {
-        // The original watch disappears with the folder. Retry the same path.
-        watchTimer_->start(1000);
+        if (!missingFolder_) {
+            auto &missing = missingFolder_.emplace();
+            missing.cursor = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
+            missing.row = view_->currentIndex().row();
+            for (const auto &item : markedItems())
+                missing.marks.insert(item.fileName());
+
+            networkModel_->removeRows(0, networkModel_->rowCount());
+            if (hasParent(directory_)) {
+                auto *parent = new QStandardItem(QStringLiteral(".."));
+                parent->setData(QStringLiteral(".."), QFileSystemModel::FileNameRole);
+                networkModel_->appendRow(parent);
+            }
+            auto *status = new QStandardItem(QStringLiteral("<folder is missing>"));
+            status->setData(true, ReadFailureRole);
+            networkModel_->appendRow(status);
+            localModel_->deleteLater();
+            localModel_ = nullptr;
+            switchListing(networkModel_, {});
+            restoreCursor(QStringLiteral(".."));
+        }
+        const auto remaining = missingFolder_->deadline.remainingTime();
+        if (remaining == 0)
+            openExistingParent();
+        // Keep retrying if no ancestor is available or navigation is canceled.
+        watchTimer_->start(remaining ? int(qMin<qint64>(remaining, 300)) : 1000);
         return;
     }
 
@@ -1896,7 +1920,13 @@ void FilePanel::updateWatchedDirectory()
         auto *previous = localModel_;
         localModel_ = model;
         switchListing(model, root);
-        previous->deleteLater();
+        if (missingFolder_) {
+            restoreMarks(missingFolder_->marks);
+            restoreCursor(missingFolder_->cursor, missingFolder_->row);
+            missingFolder_.reset();
+        }
+        if (previous)
+            previous->deleteLater();
     });
     if (!model->setRootPath(directory_).isValid()) {
         pendingUpdate_ = nullptr;
@@ -1986,6 +2016,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     }
 
     delete pendingUpdate_.data();
+    missingFolder_.reset();
     directory_ = directory;
     filteredModel_->setFolder(source, root, hasParent(directory_), resetSizes);
     view_->setRootIndex(filteredModel_->mapFromSource(root));
@@ -2089,6 +2120,10 @@ void FilePanel::refresh()
 {
     if (inArchive()) {
         showArchiveFolder(currentItem().fileName());
+        return;
+    }
+    if (missingFolder_ && !temporaryView()) {
+        updateWatchedDirectory();
         return;
     }
     if (!loadingDirectory_ && !directory_.isEmpty())
@@ -2392,10 +2427,20 @@ void FilePanel::goUp()
         leaveTemporary();
         return;
     }
-    if (!hasParent(directory_))
-        return;
-    if (openDirectory(parentPath(directory_), directory_.section(u'/', -1)))
+    if (openExistingParent())
         focusList();
+}
+
+bool FilePanel::openExistingParent()
+{
+    QString child = directory_;
+    while (hasParent(child)) {
+        const QString parent = parentPath(child);
+        if ((!localModel_ && !missingFolder_) || QFileInfo(parent).isDir())
+            return openDirectory(parent, child.section(u'/', -1));
+        child = parent;
+    }
+    return false;
 }
 
 void FilePanel::editPath()
