@@ -1597,10 +1597,8 @@ QString FilePanel::directoryAtCursor() const
         return target.toString();
     if (inArchive())
         return directory_;
-    if (view_->currentIndex().data(QFileSystemModel::FileNameRole).toString() == QStringLiteral("..")
-        && hasParent(directory_))
-        return parentPath(directory_);
 
+    // currentItem() excludes the parent row, so both ".." and files use this folder.
     const QFileInfo item = currentItem();
     const bool folder = item.isDir() || item.isJunction()
         || (item.isSymLink() && QFileInfo(item.symLinkTarget()).isDir());

@@ -1521,7 +1521,7 @@ exit 1
         QTRY_VERIFY(space->text().contains(" free / "));
         const auto cursor = [&] { return view->currentIndex().data(QFileSystemModel::FileNameRole).toString(); };
         QCOMPARE(cursor(), "..");
-        QCOMPARE(panel->directoryAtCursor(), pc);
+        QCOMPARE(panel->directoryAtCursor(), path);
         QTRY_VERIFY(space->width() >= space->sizeHint().width());
         capture(&window, "share-root");
         window.resize(880, 540);
@@ -1620,6 +1620,44 @@ exit 1
         QVERIFY(temp.remove());
     }
 #endif
+
+    void oppositeFolder()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("left/child"));
+        QVERIFY(root.mkdir("right"));
+        userSettings().setValue("panes/left", root.filePath("left"));
+        userSettings().setValue("panes/right", root.filePath("right"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *left = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(left);
+        auto panels = window.findChildren<FilePanel *>();
+        panels.removeOne(left);
+        QCOMPARE(panels.size(), 1);
+        auto *right = panels.first();
+        QTRY_COMPARE(left->directory(), root.filePath("left"));
+        QTRY_COMPARE(right->directory(), root.filePath("right"));
+        QCOMPARE(view->currentIndex().data(QFileSystemModel::FileNameRole).toString(), "..");
+        QTest::keyClick(view, Qt::Key_Right, Qt::ControlModifier);
+        QTRY_COMPARE(right->directory(), root.filePath("left"));
+        QVERIFY(view->hasFocus());
+        capture(&window, "same-folder");
+
+        QTest::keyClick(view, Qt::Key_Down);
+        QTest::keyClick(view, Qt::Key_Right, Qt::ControlModifier);
+        QTRY_COMPARE(right->directory(), root.filePath("left/child"));
+        QCOMPARE(left->directory(), root.filePath("left"));
+        QTest::keyClick(view, Qt::Key_Left, Qt::ControlModifier);
+        QTRY_COMPARE(left->directory(), root.filePath("left/child"));
+        QVERIFY(view->hasFocus());
+    }
 
     void moveCursor()
     {

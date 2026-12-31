@@ -185,7 +185,7 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Ctrl+Enter | Insert the current file or folder name at the command caret, including the extension and quoting names with spaces |
 | Ctrl+N | Copy selected full paths to the clipboard |
 | Ctrl+Q | Toggle Quick View in the opposite pane |
-| Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right while keeping the current pane active. When the cursor is on `..`, open its parent folder. |
+| Ctrl+Left / Ctrl+Right | Open the opposite pane's current or highlighted folder on the left / right while keeping the current pane active. On `..`, open the same folder in both panes. |
 | Ctrl+U | Swap the two pane folders |
 | Alt+Left / Alt+Right | Go back or forward in the active pane's folder history |
 
