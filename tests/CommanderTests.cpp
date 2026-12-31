@@ -3707,7 +3707,7 @@ exit 1
         for (const QString name : {"docs/report.txt", "docs/notes/report.txt", "docs/notes/second.txt"}) {
             QFile file(root.filePath(name));
             QVERIFY(file.open(QIODevice::WriteOnly));
-            QCOMPARE(file.write("match"), 5);
+            QCOMPARE(file.write(name.endsWith("second.txt") ? "\xC3\x84" "bcd" : "\xC3\xA4" "bcd"), 5);
         }
         userSettings().setValue("panes/left", root.filePath("docs"));
         userSettings().setValue("panes/right", root.filePath("out"));
@@ -3728,7 +3728,7 @@ exit 1
         QTest::keyClick(view, Qt::Key_Home);
         QCOMPARE(view->currentIndex().row(), 0);
         QCOMPARE(panel->markedItems().size(), 1);
-        const auto runSearch = [&](bool content, bool openHit = false) {
+        const auto runSearch = [&](bool content, bool openHit = false, bool exact = false) {
             QTimer poll;
             bool started = false;
             connect(&poll, &QTimer::timeout, [&] {
@@ -3743,14 +3743,20 @@ exit 1
                     if (content) {
                         for (auto *edit : dialog->findChildren<QLineEdit *>())
                             if (edit->placeholderText().contains("UTF-8"))
-                                edit->setText("match");
+                                edit->setText(QStringLiteral("\u00e4bcd"));
+                        for (auto *box : dialog->findChildren<QCheckBox *>()) {
+                            if (box->text() == "Case sensitive") {
+                                QVERIFY(!box->isChecked());
+                                box->setChecked(exact);
+                            }
+                        }
                     }
                     for (auto *button : dialog->findChildren<QPushButton *>())
                         if (button->text() == "Search")
                             button->click();
                     return;
                 }
-                if (tree->topLevelItemCount() != 3)
+                if (tree->topLevelItemCount() != (exact ? 2 : 3))
                     return;
                 poll.stop();
                 QCOMPARE(tree->columnCount(), 2);
@@ -3792,7 +3798,7 @@ exit 1
             poll.start(50);
             QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
         };
-        runSearch(false, true);
+        runSearch(true, true, true);
         QTRY_COMPARE(panel->currentItem().absoluteFilePath(), root.filePath("docs/report.txt"));
         QTRY_VERIFY(panel->markedItems().isEmpty());
         QTRY_VERIFY(view->hasFocus());

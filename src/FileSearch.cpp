@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QHeaderView>
 #include <QProgressBar>
+#include <QStringDecoder>
 #include <QTimer>
 #include <QTreeWidget>
 #include <atomic>
@@ -29,7 +30,8 @@ namespace {
 struct Criteria
 {
     QRegularExpression name;
-    QByteArray text;
+    QString text;
+    Qt::CaseSensitivity sensitivity;
     qint64 minimum;
     qint64 maximum;
     QDate from;
@@ -50,14 +52,15 @@ QRegularExpression filenamePattern(const QString &mask)
     return QRegularExpression::fromWildcard(mask, Qt::CaseInsensitive);
 }
 
-bool containsText(const QString &path, const QByteArray &text, const CancellationCheck &stop, Results &results)
+bool containsText(const QString &path, const Criteria &filter, const CancellationCheck &stop, Results &results)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         ++results.unreadable;
         return false;
     }
-    QByteArray tail;
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::ConvertInitialBom);
+    QString tail;
     while (!stop()) {
         const auto block = file.read(64 * 1024);
         if (file.error() != QFile::NoError) {
@@ -66,10 +69,10 @@ bool containsText(const QString &path, const QByteArray &text, const Cancellatio
         }
         if (block.isEmpty())
             break;
-        tail += block;
-        if (tail.contains(text))
+        tail += decoder(block);
+        if (tail.contains(filter.text, filter.sensitivity))
             return true;
-        tail = tail.right(text.size() - 1);
+        tail = tail.right(filter.text.size() - 1);
     }
     return false;
 }
@@ -127,7 +130,7 @@ Results search(const QString &root, const Criteria &filter, SearchProgress &prog
         const QFileInfo item(path);
         if (!item.isFile() || item.isSymLink() || item.isJunction()) {
             ++results.unreadable;
-        } else if (containsText(path, filter.text, stop, results)) {
+        } else if (containsText(path, filter, stop, results)) {
             results.files.append(item);
         }
         ++progress.processed;
@@ -158,11 +161,13 @@ void findFiles(FilePanel *panel)
     auto *mask = new QLineEdit(QStringLiteral("*"));
     mask->setPlaceholderText(QStringLiteral("Name fragment or wildcard (e.g. zip or *.zip)"));
     auto *text = new QLineEdit;
-    text->setPlaceholderText(QStringLiteral("Optional, case-sensitive UTF-8 text"));
+    text->setPlaceholderText(QStringLiteral("Optional UTF-8 text"));
+    auto *caseSensitive = new QCheckBox(QStringLiteral("Case sensitive"));
     fields->addWidget(new QLabel(QStringLiteral("File name")), 1, 0);
     fields->addWidget(mask, 1, 1, 1, 3);
     fields->addWidget(new QLabel(QStringLiteral("Contains")), 2, 0);
-    fields->addWidget(text, 2, 1, 1, 3);
+    fields->addWidget(text, 2, 1, 1, 2);
+    fields->addWidget(caseSensitive, 2, 3);
     QLineEdit *sizes[2];
     QCheckBox *dates[2];
     QDateEdit *values[2];
@@ -238,7 +243,8 @@ void findFiles(FilePanel *panel)
         }
         bool okMin = true, okMax = true;
         Criteria filter{filenamePattern(mask->text()),
-                        text->text().toUtf8(),
+                        text->text(),
+                        caseSensitive->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive,
                         sizes[0]->text().isEmpty() ? 0 : sizes[0]->text().toLongLong(&okMin),
                         sizes[1]->text().isEmpty() ? std::numeric_limits<qint64>::max() : sizes[1]->text().toLongLong(&okMax),
                         dates[0]->isChecked() ? values[0]->date() : QDate(),
