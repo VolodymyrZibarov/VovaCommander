@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.6.1
+## Windows v0.6.2
 
 ### Distribution
 
@@ -483,3 +483,5 @@ Ctrl+Left and Ctrl+Right (2026-12-31). Linux Qt 6.10.3 Release passed oppositeFo
 
 Prefix search (2026-12-31). Linux Qt 6.10.3 Release passed prefixSearchPosition with light and simulated dark palettes, plus moveCursor and oppositeFolder offscreen. Checked Escape, clicks on totals and the other pane, retained marks and the 15% orange match tint. Inspected default and resized captures in build/prefix. Portable startup and shutdown passed on X11. Windows remains unverified.
 
+
+Version 0.6.2 (2026-12-31). Includes local folder watching, cursor retention after removal, same-folder navigation from the parent row, prefix search improvements, folder size scanning, sorting updates and space map labels. Linux Release built with Qt 6.10.3. The portable app displayed VC 0.6.2 and closed normally. Stopped the Qt suite at the user’s request and skipped CTest. Windows remains unverified.
