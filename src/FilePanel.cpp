@@ -417,6 +417,38 @@ bool matchesSearch(const QModelIndex &index, const QString &prefix)
     return !prefix.isEmpty() && name != QStringLiteral("..") && name.startsWith(prefix, Qt::CaseInsensitive);
 }
 
+class PrefixSearchEdit final : public QLineEdit
+{
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QLineEdit::showEvent(event);
+        qApp->installEventFilter(this);
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        qApp->removeEventFilter(this);
+        QLineEdit::hideEvent(event);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        // Clicks on labels and other non-focusable widgets do not cause FocusOut.
+        if (event->type() == QEvent::MouseButtonPress && !QApplication::activePopupWidget()) {
+            auto *target = qobject_cast<QWidget *>(object);
+            if (target && target != this && !isAncestorOf(target)) {
+                hide();
+                clear();
+            }
+        }
+        return false;
+    }
+};
+
 class SearchValidator final : public QValidator
 {
 public:
@@ -514,7 +546,17 @@ public:
 #ifdef Q_OS_LINUX
         if (linked)
             item.icon = symbolicLinkIcon(item.icon, item.decorationSize, view_->devicePixelRatioF());
-#endif
+
+        item.state.setFlag(QStyle::State_Selected, false);
+        if (searchCursor) {
+            QColor tint = iconOrange;
+            tint.setAlphaF(0.15f);
+            item.backgroundBrush = tint;
+            item.state.setFlag(QStyle::State_MouseOver, false);
+        }
+        const auto textRole = QPalette::Text;
+        const auto background = item.palette.color(QPalette::Base);
+#else
         item.state.setFlag(QStyle::State_Selected, searchCursor);
         const auto textRole = searchCursor ? QPalette::HighlightedText : QPalette::Text;
         if (marked && searchCursor) {
@@ -522,6 +564,7 @@ public:
             item.palette.setColor(textRole, item.palette.color(QPalette::Text));
         }
         const auto background = item.palette.color(searchCursor ? QPalette::Highlight : QPalette::Base);
+#endif
         if (dateColumn && !item.text.isEmpty()) {
             const auto modified = index.data(ModifiedRole).toDateTime();
             if (modified.isValid())
@@ -558,8 +601,10 @@ public:
             return;
         }
         style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+#ifndef Q_OS_LINUX
         if (searchCursor && index.column() == 0)
             painter->fillRect(QRect(item.rect.topLeft(), QSize(2, item.rect.height())), item.palette.accent());
+#endif
     }
 
 protected:
@@ -1012,7 +1057,7 @@ FilePanel::FilePanel(const QString &name, QWidget *parent)
       pathEdit_(new QLineEdit(this)),
       pathStack_(new QStackedWidget(this)),
       pathRow_(new QFrame(this)),
-      searchEdit_(new QLineEdit(this)),
+      searchEdit_(new PrefixSearchEdit(this)),
       driveBar_(new DriveBar(this)),
       view_(new FileTreeView(this)),
       selectionSummary_(new ByteCountLabel(this)),
@@ -1185,6 +1230,9 @@ bool FilePanel::eventFilter(QObject *object, QEvent *event)
         editPath();
         return true;
     }
+    if (object == searchEdit_ && event->type() == QEvent::FocusOut
+        && static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason && !searchEdit_->isHidden())
+        closeSearch();
     if (object == pathEdit_ && event->type() == QEvent::FocusOut
         && static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason
         && pathStack_->currentWidget() == pathEdit_) {

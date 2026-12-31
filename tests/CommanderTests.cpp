@@ -13,6 +13,7 @@
 #include "CommandLine.h"
 #include "LineEditSelection.h"
 #include "AppFonts.h"
+#include "AppColors.h"
 #include <QFontInfo>
 #include "FileCompare.h"
 #include "FilePrograms.h"
@@ -895,6 +896,15 @@ private slots:
         QVERIFY(edit->geometry().bottom() < totals->y());
         QCOMPARE(view->y(), top);
         QCOMPARE(panel->currentItem().fileName(), QString("Documents"));
+        capture(&window, "prefix-match");
+#ifdef Q_OS_LINUX
+        const auto row = view->visualRect(view->currentIndex());
+        const auto image = view->viewport()->grab().toImage();
+        const auto pixel = image.pixelColor(QPoint(row.right() - 8, row.center().y()) * image.devicePixelRatio());
+        QVERIFY(pixel != view->palette().color(QPalette::Base));
+        QVERIFY(pixel != view->palette().color(QPalette::Highlight));
+        QVERIFY(pixel != iconOrange);
+#endif
         QTest::keyClick(edit, Qt::Key_X);
         QTest::keyClick(edit, Qt::Key_Z, Qt::AltModifier);
         QCOMPARE(edit->text(), "d");
@@ -922,6 +932,24 @@ private slots:
         QVERIFY(edit->isHidden());
         QTRY_VERIFY(view->hasFocus());
         QCOMPARE(view->y(), resizedTop);
+        QVERIFY(edit->text().isEmpty());
+        QTest::keyClick(view, Qt::Key_D, Qt::AltModifier);
+        QTRY_VERIFY(edit->hasFocus());
+        QTest::mouseClick(totals, Qt::LeftButton);
+        QTRY_VERIFY(edit->isHidden());
+        QVERIFY(edit->text().isEmpty());
+        QCOMPARE(panel->markedItems().size(), 1);
+
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_D, Qt::AltModifier);
+        QTRY_VERIFY(edit->hasFocus());
+        auto panes = window.findChildren<FilePanel *>();
+        panes.removeOne(panel);
+        auto *other = panes.first()->findChild<QTreeView *>();
+        QTest::mouseClick(other->viewport(), Qt::LeftButton);
+        QTRY_VERIFY(edit->isHidden());
+        QTRY_VERIFY(other->hasFocus());
+        QCOMPARE(panel->currentItem().fileName(), "Documents");
     }
 
     void creationNames()
