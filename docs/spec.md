@@ -125,7 +125,7 @@ Right-click a row or empty space for the classic Windows Explorer menu. Installe
 
 ### Selection, search and refresh
 
-Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. If the folder is removed and recreated at the same path, the pane reconnects automatically. The cursor and marks stay with matching names.
+Each pane watches its open local folder. Files appear as they are added, and sizes and byte totals update during downloads and extraction. If the folder is removed and recreated at the same path, the pane reconnects automatically. The cursor and marks stay with matching names. On automatic updates and Ctrl+R, if the current name disappears, keep the same row in the sorted list or use the last remaining row if the list is shorter.
 
 Ctrl+R reloads the active listing, clears cached folder sizes and preserves the cursor and marks by name. Ctrl+A selects all. Num + and Num - add or remove files and folders matching a case-insensitive wildcard, including ZIP entries, while excluding the parent row. Num * inverts file marks and leaves folder marks intact.
 
@@ -476,4 +476,6 @@ File sorting (2026-12-28). Windows x64 MSVC Qt 6.10.3 Release passed fileSortOrd
 Scan folder sizes (2026-12-28). Windows x64 MSVC Qt 6.10.3 Release passed scanFolderSizes, paneTotals, spaceFolderLinks and deleteShortcut. Verified B–C–A wraparound, restart at C, file fallback, empty listing, marks and byte totals. Inspected pane and F1 captures in build/folder-scan. Portable startup and normal exit passed with a system-only PATH. Linux, network shares and release-wide tests were not run.
 
 Local folder watching (2026-12-30). Each pane batches native directory events over 300 ms and retries a missing path once per second. Updates wait for inline rename and foreground copy or move to finish. ZIP extraction leaves the destination live. Linux Qt 6.10.3 Release passed 14 focused Qt results and portable startup and shutdown under Xephyr with the test D-Bus machine ID and focus helper. Verified repeated writes to an open file, size sorting, cursor and marks across rapid folder replacement, delayed recreation and subsequent writes. Inspected growth and recreated widget captures in build/watch. Search lost focus offscreen and the isolated window did not activate under bare Xephyr. Both desktop batches passed with the focus helper. Windows, network shares and live progress during a large foreground extraction remain unverified.
+
+Cursor after removal (2026-12-31). Linux Qt 6.10.3 Release passed moveCursor, transferMarks, directoryWatch and renameCursor offscreen. Verified middle and last moves, manual refresh and an emptied folder. Inspected build/cursor/move-next.png. The portable app opened and closed on X11. Windows remains unverified.
 

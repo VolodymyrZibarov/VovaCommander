@@ -1621,6 +1621,48 @@ exit 1
     }
 #endif
 
+    void moveCursor()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("in"));
+        QVERIFY(root.mkdir("out"));
+        for (const auto name : {"a", "b", "c", "d"}) {
+            QFile file(root.filePath(QStringLiteral("in/") + name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        userSettings().setValue("panes/left", root.filePath("in"));
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *source = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(source);
+        QTRY_COMPARE(source->directory(), root.filePath("in"));
+        source->focusCreatedFolder(source->directory(), "b");
+        QTRY_COMPARE(source->currentItem().fileName(), "b");
+        source->filesDropped({source->currentItem()}, root.filePath("out"), true);
+        QTRY_VERIFY(root.exists("out/b"));
+        QTRY_COMPARE(source->currentItem().fileName(), "c");
+        capture(&window, "move-next");
+
+        QTest::keyClick(view, Qt::Key_End);
+        QCOMPARE(source->currentItem().fileName(), "d");
+        source->filesDropped({source->currentItem()}, root.filePath("out"), true);
+        QTRY_VERIFY(root.exists("out/d"));
+        QTRY_COMPARE(source->currentItem().fileName(), "c");
+        QVERIFY(root.remove("in/c"));
+        source->refresh();
+        QTRY_COMPARE(source->currentItem().fileName(), "a");
+        QVERIFY(root.remove("in/a"));
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 1);
+        QCOMPARE(view->currentIndex().row(), 0);
+    }
+
     void transferMarks_data()
     {
         QTest::addColumn<bool>("move");

@@ -105,7 +105,7 @@ private:
     void editPath();
     void selectSearchMatch(int direction = 0);
     void closeSearch();
-    void restoreCursor(const QString &name);
+    void restoreCursor(const QString &name, int fallbackRow = 0);
     void restoreMarks(const QSet<QString> &names);
     void switchListing(QAbstractItemModel *source, const QModelIndex &root);
     void cancelDirectoryLoad();
@@ -151,6 +151,7 @@ private:
     QPointer<QProgressDialog> directoryProgress_;
     QSet<QString> previousMarks_;
     QString previousCursor_;
+    int previousCursorRow_ = 0;
     int renameCursorOffset_ = -1;
     QPointer<QWidget> focusBeforeProgress_;
     quint64 directoryRequest_ = 0;

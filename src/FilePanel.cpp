@@ -1694,6 +1694,7 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
     if (directoryListing_)
         directoryListing_->cancel();
     if (!loadingDirectory_) {
+        previousCursorRow_ = view_->currentIndex().row();
         previousCursor_ = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
         for (const QModelIndex &index : view_->selectionModel()->selectedRows())
             previousMarks_.insert(index.data(QFileSystemModel::FileNameRole).toString());
@@ -1912,7 +1913,7 @@ void FilePanel::cancelDirectoryLoad()
         directoryListing_->cancel();
     filteredModel_->setRowsVisible(true);
     restoreMarks(previousMarks_);
-    restoreCursor(previousCursor_);
+    restoreCursor(previousCursor_, previousCursorRow_);
     finishDirectoryLoad();
 }
 
@@ -1951,7 +1952,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     static_cast<FileTreeView *>(view_)->fitFolderColumns();
     if (!changed)
         restoreMarks(previousMarks_);
-    restoreCursor(cursorName);
+    restoreCursor(cursorName, changed ? 0 : previousCursorRow_);
     if (renameCursorOffset_ >= 0 && currentItem().fileName() == cursorName) {
         const auto index = view_->currentIndex();
         const int rowHeight = view_->visualRect(index).height();
@@ -1989,6 +1990,7 @@ void FilePanel::unmarkTransferred(const QSet<QString> &paths)
 void FilePanel::switchListing(QAbstractItemModel *source, const QModelIndex &root)
 {
     const auto cursor = view_->currentIndex().data(QFileSystemModel::FileNameRole).toString();
+    const int cursorRow = view_->currentIndex().row();
     const int scroll = view_->verticalScrollBar()->value();
     QSet<QString> marks;
     for (const auto &item : markedItems())
@@ -1996,7 +1998,7 @@ void FilePanel::switchListing(QAbstractItemModel *source, const QModelIndex &roo
     filteredModel_->setFolder(source, root, hasParent(directory_), false);
     view_->setRootIndex(filteredModel_->mapFromSource(root));
     restoreMarks(marks);
-    restoreCursor(cursor);
+    restoreCursor(cursor, cursorRow);
     view_->verticalScrollBar()->setValue(scroll);
     scheduleListingUpdate();
 }
@@ -2084,12 +2086,15 @@ void FilePanel::focusCreatedFolder(const QString &directory, const QString &name
     openDirectory(directory, name);
 }
 
-void FilePanel::restoreCursor(const QString &name)
+void FilePanel::restoreCursor(const QString &name, int fallbackRow)
 {
     const QModelIndex root = view_->rootIndex();
     QModelIndex destination = filteredModel_->index(0, 0, root);
     if (!name.isEmpty() && name != QStringLiteral("..")) {
-        for (int row = 0; row < filteredModel_->rowCount(root); ++row) {
+        const int count = filteredModel_->rowCount(root);
+        if (fallbackRow > 0 && count > 0)
+            destination = filteredModel_->index(qMin(fallbackRow, count - 1), 0, root);
+        for (int row = 0; row < count; ++row) {
             const QModelIndex item = filteredModel_->index(row, 0, root);
             const auto sensitivity = networkContainer() ? Qt::CaseInsensitive : Qt::CaseSensitive;
             if (item.data(QFileSystemModel::FileNameRole).toString().compare(name, sensitivity) == 0) {
