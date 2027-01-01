@@ -63,6 +63,7 @@
 #include <filesystem>
 #include <QMenuBar>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileSystemModel>
@@ -1969,6 +1970,21 @@ exit 1
         QCOMPARE(remote.bytes, local.bytes);
         QVERIFY(!remote.incomplete);
         QVERIFY(scanDirectory(root + "/missing", never).incomplete);
+        SpaceTree map;
+        map.scan(root + "/tree", std::atomic_bool(false));
+        QCOMPARE(map.errors, 0);
+        QCOMPARE(map.progress.files.load(), local.files);
+        QCOMPARE(map.progress.folders.load(), local.folders);
+        QCOMPARE(map.root.logicalBytes, local.bytes);
+        // The map shows the allocated sizes that the mounted folder reports.
+        qint64 allocated = 0;
+        QDirIterator files(root + "/tree", QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            struct stat info{};
+            QCOMPARE(::stat(QFile::encodeName(files.next()).constData(), &info), 0);
+            allocated += qint64(info.st_blocks) * 512;
+        }
+        QCOMPARE(map.root.bytes, allocated);
 
         QVERIFY(QDir(temp.path()).mkdir("back") && QDir(temp.path()).mkdir("flat"));
         QCOMPARE(transfer({QFileInfo(root + "/tree")}, root, temp.filePath("back")), QStringList());
@@ -2023,6 +2039,35 @@ exit 1
         QCOMPARE(sizeCell.data().toString(), formatByteCount(190));
         QTRY_VERIFY(view->currentIndex().siblingAtColumn(int(FilePanel::SortColumn::Attributes)).data().toString().startsWith("-rw"));
         capture(&window, "share-results");
+
+        QFileInfoList unwanted;
+        for (const QString name : {"deep", "one.txt", "two.dat", "three.txt", "gone.txt"})
+            unwanted.append(QFileInfo(root + "/tree/" + name));
+        const auto remove = [&](const CancellationCheck &cancel) {
+            FileOperations::TransferProgress state;
+            FileConflicts answers(&window, "Delete");
+            auto job = QtConcurrent::run([&] {
+                return FileOperations::runRemoval(unwanted, true, state, answers, cancel);
+            });
+            QDeadlineTimer limit(15000);
+            while (!job.isFinished() && !limit.hasExpired()) {
+                if (auto *dialog = QApplication::activeModalWidget())
+                    QTest::keyClick(dialog, Qt::Key_S);
+                QTest::qWait(20);
+            }
+            job.waitForFinished();
+            return std::pair(job.result(), state.snapshot());
+        };
+        const auto canceled = remove([] { return true; });
+        QCOMPARE(canceled.second.completedFiles, 0);
+        QCOMPARE(scanDirectory(root + "/tree", never).files, local.files);
+        const auto removal = remove(never);
+        QCOMPARE(removal.first.size(), 1);
+        QVERIFY(removal.first.first().contains("gone.txt"));
+        QCOMPARE(removal.second.totalFiles, 5);
+        QCOMPARE(removal.second.completedFiles, 5);
+        QCOMPARE(removal.second.totalBytes, local.bytes - 80);
+        QCOMPARE(QDir(root + "/tree").entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList({"empty", "four.txt"}));
 
         serverButton()->click();
         QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);

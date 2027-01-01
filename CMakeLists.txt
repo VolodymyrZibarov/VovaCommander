@@ -36,6 +36,8 @@ set(commander_sources
     src/DriveBar.h
     src/DirectoryScan.cpp
     src/DirectoryScan.h
+    src/FolderReader.cpp
+    src/FolderReader.h
     src/DirectoryWatch.cpp
     src/DirectoryWatch.h
     src/FilePanel.cpp

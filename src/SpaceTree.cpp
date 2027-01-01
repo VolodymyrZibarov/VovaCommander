@@ -1,6 +1,6 @@
 #include "SpaceTree.h"
 #include "TextColors.h"
-#include "FileNames.h"
+#include "FolderReader.h"
 #include "UserSettings.h"
 
 #include <QDateTime>
@@ -64,6 +64,19 @@ struct ScanMetadata
 {
     enum Result { Include, Skip, Error };
     QDateTime now = QDateTime::currentDateTime();
+
+    Result read(const ItemDetails &details, SpaceNode &node)
+    {
+        node.directory = details.folder;
+        if (!node.directory && !details.file)
+            return Skip;
+        node.modified = details.modified;
+        if (!node.directory) {
+            node.logicalBytes = details.size;
+            node.bytes = details.allocated;
+        }
+        return Include;
+    }
 
 #ifdef Q_OS_WIN
     using FileTime = std::filesystem::file_time_type;
@@ -157,16 +170,13 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
     const auto initialFolders = progress.folders.load();
     const auto initialErrors = errors;
     progress.enter(path);
-    std::error_code error;
-    std::filesystem::directory_iterator it(QDir(path).filesystemPath(), error), end;
-    for (; !error && it != end; it.increment(error)) {
-        if (cancel)
-            return;
-        if (skipUnwanted && isUnwantedSystemEntry(QFileInfo(it->path()).fileName()))
-            continue;
+    FolderReader reader([&cancel] { return cancel.load(); }, skipUnwanted);
+    reader.open(path);
+    while (reader.next()) {
+        const auto &item = reader.item();
         auto node = std::make_unique<SpaceNode>();
         node->blockSize = folder.blockSize;
-        const auto result = metadata.read(*it, *node);
+        const auto result = item.details() ? metadata.read(*item.details(), *node) : metadata.read(reader.entry(), *node);
         if (result != ScanMetadata::Include) {
             if (result == ScanMetadata::Error)
                 ++errors;
@@ -179,12 +189,12 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
             progress.bytes += node->bytes;
             node->ageBand = node->modified.isValid() ? TextColors::modifiedBand(node->modified, metadata.now) : 6;
         }
-        node->name = QFileInfo(it->path()).fileName();
+        node->name = item.info().fileName();
         node->parent = &folder;
         node->shade = quint32(qHashMulti(0, folder.shade, node->name));
         if (node->directory) {
             ++progress.folders;
-            collect(*node, QFileInfo(it->path()).absoluteFilePath(), cancel, tree, metadata, now, skipUnwanted);
+            collect(*node, item.info().absoluteFilePath(), cancel, tree, metadata, now, skipUnwanted);
             if (cancel)
                 return;
             progress.enter(path);
@@ -192,10 +202,10 @@ void collect(SpaceNode &folder, const QString &path, const std::atomic_bool &can
         if (node->bytes > 0)
             folder.children.push_back(std::move(node));
     }
-    if (error)
-        ++errors;
     if (cancel)
         return;
+    if (!reader.error().isEmpty())
+        ++errors;
     std::sort(folder.children.begin(), folder.children.end(), [](const auto &a, const auto &b) {
         return a->bytes != b->bytes ? a->bytes > b->bytes : a->name < b->name;
     });

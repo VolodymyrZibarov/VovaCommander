@@ -20,7 +20,7 @@
 
 ## Windows implementation and tests
 
-- [ ] Use the sizes, dates and attributes that Windows returns with each folder listing in pane listings, folder size counts, searches and transfer plans, instead of reading them again for each file. Measure a network share and a local drive before and after. Linux shares already do this.
+- [ ] Use the sizes, dates and attributes that Windows returns with each folder listing in pane listings, folder size counts, searches, transfer and deletion plans and the Ctrl+I map, instead of reading them again for each file. Measure a network share and a local drive before and after. `FolderReader` already does this for Linux shares and serves all of these except pane listings, so extend it for Windows.
 - [ ] Detect active SMB connections with or without mapped drive letters. Compare results with `Get-SmbConnection`. Verify server buttons and per-share free space on UNC paths and mapped drives, including two panes on different shares of one server.
 
 ### Windows desktop acceptance

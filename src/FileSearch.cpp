@@ -1,6 +1,7 @@
 #include "FileSearch.h"
 
 #include "FilePanel.h"
+#include "FolderReader.h"
 #include "NetworkTask.h"
 
 #include <QCheckBox>
@@ -25,7 +26,6 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
-#include <filesystem>
 #include <limits>
 
 namespace {
@@ -95,57 +95,41 @@ Results search(const QString &root, const Criteria &filter, SearchProgress &prog
 {
     Results results;
     QStringList pending{root}, paths;
-    // Shares supply the details with the listing. Other folders read them as needed.
-    const auto examine = [&](const QFileInfo &item, const ItemDetails *known) {
-        const bool folderMatch = known ? known->folder : item.isDir();
-        if (folderMatch) {
-            pending.append(item.absoluteFilePath());
-            if (filter.type == SearchType::Files)
-                return;
-        } else if (filter.type == SearchType::Folders || !(known ? known->file : item.isFile())) {
-            return;
-        }
-        if (filter.text.isEmpty())
-            ++progress.processed;
-        if (!filter.name.match(item.fileName()).hasMatch())
-            return;
-        const qint64 size = folderMatch ? 0 : known ? known->size : item.size();
-        if (!folderMatch && (size < filter.minimum || size > filter.maximum))
-            return;
-        const auto date = (known ? known->modified : item.lastModified()).date();
-        if ((filter.from.isValid() && date < filter.from)
-            || (filter.through.isValid() && date > filter.through))
-            return;
-        if (known)
-            results.details.insert(item.absoluteFilePath(), *known);
-        if (filter.text.isEmpty()) {
-            results.files.append(item);
-        } else {
-            paths.append(item.absoluteFilePath());
-            ++progress.found;
-        }
-    };
+    FolderReader reader(stop);
     while (!pending.isEmpty() && !stop()) {
-        const QString path = pending.takeLast();
-        if (listsInOneRequest(path)) {
-            const auto listing = readShareFolder(path, stop);
-            for (const auto &entry : listing.entries) {
-                if (stop())
-                    break;
-                examine(QFileInfo(path + u'/' + entry.name), &entry.details);
+        reader.open(pending.takeLast());
+        while (reader.next()) {
+            const auto &item = reader.item();
+            if (item.isLink())
+                continue;
+            const QString path = item.info().absoluteFilePath();
+            const bool folderMatch = item.isFolder();
+            if (folderMatch) {
+                pending.append(path);
+                if (filter.type == SearchType::Files)
+                    continue;
+            } else if (filter.type == SearchType::Folders || !item.isFile()) {
+                continue;
             }
-            if (!listing.error.isEmpty())
-                ++results.unreadable;
-            continue;
+            if (filter.text.isEmpty())
+                ++progress.processed;
+            if (!filter.name.match(item.info().fileName()).hasMatch()
+                || (!folderMatch && (item.size() < filter.minimum || item.size() > filter.maximum)))
+                continue;
+            const auto date = item.modified().date();
+            if ((filter.from.isValid() && date < filter.from)
+                || (filter.through.isValid() && date > filter.through))
+                continue;
+            if (item.details())
+                results.details.insert(path, *item.details());
+            if (filter.text.isEmpty()) {
+                results.files.append(item.info());
+            } else {
+                paths.append(path);
+                ++progress.found;
+            }
         }
-        std::error_code error;
-        std::filesystem::directory_iterator child(QFileInfo(path).filesystemAbsoluteFilePath(), error), end;
-        for (; !error && child != end && !stop(); child.increment(error)) {
-            const QFileInfo item(child->path());
-            if (!item.isSymLink() && !item.isJunction())
-                examine(item, nullptr);
-        }
-        if (error)
+        if (!reader.error().isEmpty())
             ++results.unreadable;
     }
     if (filter.text.isEmpty())

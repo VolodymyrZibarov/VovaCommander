@@ -1,6 +1,5 @@
 #include "DirectoryScan.h"
-#include "FileNames.h"
-#include "NetworkTask.h"
+#include "FolderReader.h"
 #include "UserSettings.h"
 
 #include <QDir>
@@ -8,7 +7,6 @@
 #include <QFileInfo>
 #include <QSet>
 #include <QList>
-#include <filesystem>
 
 namespace {
 
@@ -28,7 +26,6 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
                              const std::function<void(const QString &)> &unreadable)
 {
     DirectoryStats stats;
-    const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
     const auto recordFailure = [&](const QFileInfo &folder) {
         stats.incomplete = true;
         if (unreadable)
@@ -59,40 +56,19 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         report();
     };
 
-    if (listsInOneRequest(root) && QFileInfo(root).isDir()) {
-        // SMB servers resolve links themselves, so a share contains only files and folders.
-        QStringList folders{root};
-        while (!folders.isEmpty() && !canceled()) {
-            const QString folder = folders.takeLast();
-            const auto listing = readShareFolder(folder, canceled);
-            for (const auto &entry : listing.entries) {
-                if (skipUnwanted && isUnwantedSystemEntry(entry.name))
-                    continue;
-                if (entry.details.folder) {
-                    ++stats.folders;
-                    report();
-                    folders.append(folder + u'/' + entry.name);
-                } else {
-                    countFile(entry.details.size);
-                }
-            }
-            if (!listing.error.isEmpty())
-                recordFailure(QFileInfo(folder));
-        }
-        return stats;
-    }
-
-    QList<QFileInfo> pending{QFileInfo(root)};
+    FolderReader reader(canceled, skipUnwantedSystemFilesEnabled());
+    QList<FolderItem> pending{QFileInfo(root)};
     QSet<QString> visited;
     while (!pending.isEmpty() && !canceled()) {
-        const QFileInfo item = pending.takeLast();
-        const bool link = item.isJunction() || item.isSymLink();
+        const FolderItem item = pending.takeLast();
+        const bool link = item.isLink();
         if (link && links == ScanLinks::Skip)
             continue;
-        const QString target = resolvedPath(item);
+        // Listed details identify a plain item at its own path.
+        const QString target = item.details() ? item.info().absoluteFilePath() : resolvedPath(item.info());
         if (target.isEmpty()) {
             if (!link || followExternal)
-                recordFailure(item);
+                recordFailure(item.info());
             continue;
         }
         if (link) {
@@ -112,7 +88,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         if (visited.contains(key))
             continue;
         visited.insert(key);
-        const QFileInfo resolved(target);
+        const FolderItem resolved = item.details() ? item : FolderItem(QFileInfo(target));
         if (resolved.isFile()) {
             countFile(resolved.size());
             continue;
@@ -121,20 +97,17 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
             ++stats.folders;
             report();
         }
-        std::error_code error;
-        std::filesystem::directory_iterator child(resolved.filesystemAbsoluteFilePath(), error), end;
-        for (; !error && child != end && !canceled(); child.increment(error)) {
+        reader.open(target);
+        while (reader.next()) {
             // Count ordinary files during enumeration, even in a single huge folder.
-            const QFileInfo entry(child->path());
-            if (skipUnwanted && isUnwantedSystemEntry(entry.fileName()))
-                continue;
-            if (!followExternal && !entry.isJunction() && !entry.isSymLink() && entry.isFile())
+            const auto &entry = reader.item();
+            if (!followExternal && !entry.isLink() && entry.isFile())
                 countFile(entry.size());
             else
                 pending.append(entry);
         }
-        if (error)
-            recordFailure(resolved);
+        if (!reader.error().isEmpty())
+            recordFailure(resolved.info());
     }
     return stats;
 }

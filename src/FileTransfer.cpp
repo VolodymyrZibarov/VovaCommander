@@ -2,6 +2,7 @@
 
 #include "FileConflicts.h"
 #include "FileNames.h"
+#include "FolderReader.h"
 #include "UserSettings.h"
 #include "ZipBrowser.h"
 
@@ -102,69 +103,19 @@ bool isWithinFolder(const QFileInfo &source, const QFileInfo &destination, const
     return false;
 }
 
-// A share supplies types and sizes with each listing and contains no links.
-void collectShareFolder(const QString &path, const QString &relative, TransferItem &plan, TransferContext &context)
-{
-    ShareFolder listing;
-    if (!context.conflicts.runWithRetry(path, context.canceled, [&] {
-            listing = readShareFolder(path, context.canceled);
-            return listing.error.isEmpty() ? QString() : QStringLiteral("Cannot read folder: %1").arg(listing.error);
-        }))
-        return;
-    if (relative.isEmpty()) {
-        plan.source = path;
-        plan.directory = true;
-    } else {
-        plan.entries.append({relative, path, 0, true});
-    }
-    for (const auto &entry : std::as_const(listing.entries)) {
-        if (context.canceled())
-            return;
-        if (context.skipUnwantedSystemFiles && isUnwantedSystemEntry(entry.name))
-            continue;
-        const QString child = path + u'/' + entry.name;
-        const QString childPath = relative.isEmpty() ? entry.name : relative + u'/' + entry.name;
-        if (entry.details.folder)
-            collectShareFolder(child, childPath, plan, context);
-        else if (entry.details.file)
-            plan.entries.append({childPath, child, entry.details.size});
-        else
-            context.conflicts.fail(child, QStringLiteral("Unsupported file type."), context.canceled);
-    }
-}
-
-// List the folders that hold many selected items instead of examining each item.
-DetailsByPath selectedShareItems(const QList<QFileInfo> &items, const CancellationCheck &canceled)
-{
-    QHash<QString, int> folders;
-    for (const auto &item : items) {
-        if (listsInOneRequest(item.absoluteFilePath()))
-            ++folders[item.absolutePath()];
-    }
-    DetailsByPath result;
-    for (auto folder = folders.cbegin(); folder != folders.cend() && !canceled(); ++folder) {
-        if (folder.value() < 3)
-            continue;
-        const auto listing = readShareFolder(folder.key(), canceled);
-        for (const auto &entry : listing.entries)
-            result.insert(folder.key() + u'/' + entry.name, entry.details);
-    }
-    return result;
-}
-
-QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan, const QFileInfo &output,
+QString collectEntry(FolderItem item, const QString &relative, TransferItem &plan, const QFileInfo &output,
                      bool move, QSet<QString> &ancestors, TransferContext &context)
 {
     const bool root = relative.isEmpty();
     const QString name = root ? plan.name : relative;
-    const bool linked = item.isSymLink() || item.isJunction();
+    const bool linked = item.isLink();
     if (linked) {
 #ifdef Q_OS_LINUX
-        if (move || !context.conflicts.followLinks(item.filePath(), context.canceled)) {
-            plan.entries.append({name, item.absoluteFilePath(), 0, false, true});
+        if (move || !context.conflicts.followLinks(item.info().filePath(), context.canceled)) {
+            plan.entries.append({name, item.info().absoluteFilePath(), 0, false, true});
             return {};
         }
-        const QString resolved = item.canonicalFilePath();
+        const QString resolved = item.info().canonicalFilePath();
         if (resolved.isEmpty())
             return QStringLiteral("The symbolic link is broken, inaccessible or cyclic.");
         item = QFileInfo(resolved);
@@ -173,13 +124,14 @@ QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan
 #endif
     }
     if (item.isFile()) {
-        plan.entries.append({name, item.absoluteFilePath(), item.size()});
+        plan.entries.append({name, item.info().absoluteFilePath(), item.size()});
         return {};
     }
-    if (!item.isDir())
+    if (!item.isFolder())
         return item.exists() ? QStringLiteral("Unsupported file type.") : QStringLiteral("The item is no longer available.");
 
-    const QString path = item.canonicalFilePath();
+    // Folders listed with their details are not links, so only the root needs resolving.
+    const QString path = !root && item.details() ? item.info().absoluteFilePath() : item.info().canonicalFilePath();
     if (path.isEmpty())
         return QStringLiteral("The source folder is no longer available.");
     if (ancestors.contains(path))
@@ -193,16 +145,10 @@ QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan
             return QStringLiteral("Source and destination folders cannot overlap.");
     }
 
-    if (listsInOneRequest(path)) {
-        collectShareFolder(path, relative, plan, context);
-        return {};
-    }
-
-    std::error_code error;
-    std::filesystem::directory_iterator entry;
+    FolderReader reader(context.canceled, context.skipUnwantedSystemFiles);
     if (!context.conflicts.runWithRetry(path, context.canceled, [&] {
-            entry = std::filesystem::directory_iterator(folder.filesystemAbsoluteFilePath(), error);
-            return error ? QStringLiteral("Cannot read folder: %1").arg(QString::fromLocal8Bit(error.message())) : QString();
+            const QString error = reader.open(path);
+            return error.isEmpty() ? error : QStringLiteral("Cannot read folder: %1").arg(error);
         }))
         return {};
     if (root) {
@@ -212,19 +158,16 @@ QString collectEntry(QFileInfo item, const QString &relative, TransferItem &plan
         plan.entries.append({relative, path, 0, true});
     }
     ancestors.insert(path);
-    const std::filesystem::directory_iterator end;
-    for (; !error && entry != end && !context.canceled(); entry.increment(error)) {
-        const QFileInfo child(entry->path());
-        if (context.skipUnwantedSystemFiles && isUnwantedSystemEntry(child.fileName()))
-            continue;
+    while (reader.next()) {
+        const QFileInfo &child = reader.item().info();
         const QString childPath = root ? child.fileName() : relative + u'/' + child.fileName();
-        const QString reason = collectEntry(child, childPath, plan, output, move, ancestors, context);
+        const QString reason = collectEntry(reader.item(), childPath, plan, output, move, ancestors, context);
         if (!reason.isEmpty())
             context.conflicts.fail(child.absoluteFilePath(), reason, context.canceled);
     }
     ancestors.remove(path);
-    if (error)
-        context.conflicts.fail(path, QStringLiteral("Cannot finish reading folder: %1").arg(QString::fromLocal8Bit(error.message())), context.canceled);
+    if (!reader.error().isEmpty())
+        context.conflicts.fail(path, QStringLiteral("Cannot finish reading folder: %1").arg(reader.error()), context.canceled);
     return {};
 }
 
@@ -604,13 +547,11 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
                 group.value().append(&member);
         }
     }
-    const auto known = archive ? DetailsByPath() : selectedShareItems(items, stop);
-    for (QFileInfo item : items) {
+    const auto selection = archive ? QList<FolderItem>(items.cbegin(), items.cend()) : examineItems(items, stop);
+    for (const FolderItem &selectedItem : selection) {
         if (stop())
             break;
-        item.refresh();
-        const auto details = known.constFind(item.absoluteFilePath());
-        const bool knownFile = details != known.cend() && details->file;
+        const QFileInfo &item = selectedItem.info();
         TransferItem plan;
         plan.name = item.fileName();
         plan.source = item.absoluteFilePath();
@@ -624,7 +565,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
             plan.destinationName = QFileInfo(availableFileName(target.filePath(plan.name))).fileName();
         const QFileInfo output(target.filePath(plan.destinationName));
         // Rename an intact tree before visiting any of its children.
-        if (move && !knownFile && isRegularDirectory(item) && !hasFileSystemEntry(output.filePath())
+        if (move && selectedItem.isFolder() && !selectedItem.isLink() && !hasFileSystemEntry(output.filePath())
             && !isWithinFolder(item, QFileInfo(output.absolutePath()), stop) && !stop()) {
             const auto renamed = tryDirectRename(plan.source, output.filePath());
             if (renamed.status == RenameStatus::Renamed) {
@@ -636,11 +577,9 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         }
         QSet<QString> ancestors;
         const auto failuresBefore = conflicts.failures().size();
-        if (knownFile)
-            plan.entries.append({plan.name, plan.source, details->size});
-        const QString error = knownFile ? QString() : archive
+        const QString error = archive
             ? collectZipEntries(selected[plan.name], *archive, plan, stop)
-            : collectEntry(item, {}, plan, output, move, ancestors, context);
+            : collectEntry(selectedItem, {}, plan, output, move, ancestors, context);
         if (!error.isEmpty()) {
             conflicts.fail(plan.source, error, stop);
             continue;

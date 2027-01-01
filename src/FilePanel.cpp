@@ -9,6 +9,7 @@
 #include "DriveBar.h"
 #include "FilePrograms.h"
 #include "FileNames.h"
+#include "FolderReader.h"
 #include "MultiRename.h"
 #include "FileAttributes.h"
 #include "FileSize.h"
@@ -63,6 +64,7 @@
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QThread>
 #include <QTimer>
 #include <QTreeView>
 #include <QValidator>
@@ -710,18 +712,32 @@ DirectorySnapshot readDirectory(const QString &requested, const CancellationChec
             return listing;
         }
         path = QDir::cleanPath(access.path + u'/' + path.section(u'/', 4));
-    } else if (const auto share = LinuxNetwork::shareForPath(path); share.desktop && !LinuxNetwork::isMounted(share)) {
-        // The share disconnected since this folder was last open. The kernel can briefly keep its old entry.
-        const auto access = LinuxNetwork::openShare(share.server, share.share, canceled);
-        if (access.loginRequired)
-            return {{}, {}, true, access.error, {}, {}, share.server + u'/' + share.share};
-        if (access.error.isEmpty())
-            path = access.path + path.mid(share.path.size());
     }
 #endif
     if (listsInOneRequest(path)) {
         DirectorySnapshot listing{QDir::cleanPath(path), {}, true};
-        const auto folder = readShareFolder(listing.path, canceled);
+        ShareFolder folder;
+#ifdef Q_OS_LINUX
+        // The share may have disconnected since this folder was last open. Its old entry can linger for a moment.
+        const auto share = LinuxNetwork::shareForPath(listing.path);
+        for (int attempt = 0; attempt < 30 && !canceled(); ++attempt) {
+            if (attempt)
+                QThread::msleep(100);
+            if (!LinuxNetwork::isMounted(share)) {
+                const auto access = LinuxNetwork::openShare(share.server, share.share, canceled);
+                if (access.loginRequired)
+                    return {{}, {}, true, access.error, {}, {}, share.server + u'/' + share.share};
+                if (!access.error.isEmpty()) {
+                    folder = {{}, access.error, false};
+                    break;
+                }
+                listing.path = access.path + QDir::cleanPath(path).mid(share.path.size());
+            }
+            folder = readShareFolder(listing.path, canceled);
+            if (!folder.disconnected)
+                break;
+        }
+#endif
         listing.error = folder.error;
         if (!folder.accessible)
             listing.path.clear();
@@ -774,27 +790,15 @@ DirectorySnapshot readDirectory(const QString &requested, const CancellationChec
 }
 
 // Prefer details that came with the listing. QFileInfo asks the server about each file.
-class RowInfo
+class RowInfo : public FolderItem
 {
 public:
-    explicit RowInfo(const QModelIndex &name, const QFileInfo &item) : item_(item)
-    {
-        const auto details = name.data(DetailsRole);
-        if (details.isValid())
-            details_ = details.value<ItemDetails>();
-    }
+    explicit RowInfo(const QModelIndex &name, const QFileInfo &item)
+        : FolderItem(item, name.data(DetailsRole).isValid()
+                               ? std::optional(name.data(DetailsRole).value<ItemDetails>()) : std::nullopt) {}
 
-    bool isFolder() const { return details_ ? details_->folder : item_.isDir() || item_.isJunction(); }
-    bool isFile() const { return details_ ? details_->file : item_.isFile(); }
-    bool isLink() const { return !details_ && item_.isSymLink(); }
-    bool isExecutable() const { return details_ ? details_->executable : executableFile(item_); }
-    qint64 size() const { return details_ ? details_->size : item_.size(); }
-    QDateTime modified() const { return details_ ? details_->modified : item_.lastModified(); }
-    const QFileInfo &item() const { return item_; }
-
-private:
-    QFileInfo item_;
-    std::optional<ItemDetails> details_;
+    bool isFolder() const { return FolderItem::isFolder() || (!details() && info().isJunction()); }
+    bool isExecutable() const { return details() ? details()->executable : executableFile(info()); }
 };
 
 class PanelFileModel final : public QSortFilterProxyModel
@@ -934,7 +938,7 @@ public:
             }
 #ifdef Q_OS_LINUX
             if (item.isLink()) {
-                const QString linkSize = symbolicLinkSize(item.item());
+                const QString linkSize = symbolicLinkSize(item.info());
                 if (name.startsWith(u"lib") && extensionGroup(extension) == u"so")
                     return linkSize;
                 return QStringLiteral("%1 (%2)").arg(linkSize, formatted.isEmpty() ? QStringLiteral("?") : formatted);
@@ -1631,7 +1635,7 @@ void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
         return;
     }
     ++totals.folders;
-    const auto path = item.item().absoluteFilePath();
+    const auto path = item.info().absoluteFilePath();
     if (const auto size = filteredModel_->folderSize(path)) {
         totals.bytes += size->bytes;
         totals.incomplete |= size->incomplete;

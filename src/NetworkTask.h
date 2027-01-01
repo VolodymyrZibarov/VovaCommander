@@ -28,6 +28,7 @@ struct ItemDetails
     bool file = false;
     bool executable = false;
     qint64 size = 0;
+    qint64 allocated = 0;
     QDateTime modified;
     QString attributes;
 };
@@ -43,9 +44,11 @@ struct ShareFolder
     QList<Entry> entries; // Entries read before an error are kept.
     QString error;
     bool accessible = true;
+    bool disconnected = false; // The share went away. Opening it again can help.
 };
 
 // Linux shares mounted through GVfs answer one request for a whole folder much faster than one per file.
+// Use FolderReader to walk folders on any file system.
 bool listsInOneRequest(const QString &path);
 ShareFolder readShareFolder(const QString &path, const CancellationCheck &canceled);
 

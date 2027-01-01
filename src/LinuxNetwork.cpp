@@ -439,7 +439,7 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
     auto *folder = g_file_new_for_path(QFile::encodeName(path).constData());
     GError *error = nullptr;
     auto *children = g_file_enumerate_children(folder,
-        "standard::name,standard::type,standard::size,time::modified,access::can-read,access::can-write,access::can-execute",
+        "standard::name,standard::type,standard::size,standard::allocated-size,time::modified,access::can-read,access::can-write,access::can-execute",
         G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, &error);
     while (children && !error && !canceled()) {
         auto *info = g_file_enumerator_next_file(children, nullptr, &error);
@@ -456,6 +456,9 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
         details.folder = type == G_FILE_TYPE_DIRECTORY;
         details.file = type == G_FILE_TYPE_REGULAR;
         details.size = qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_STANDARD_SIZE));
+        details.allocated = g_file_info_has_attribute(info, G_FILE_ATTRIBUTE_STANDARD_ALLOCATED_SIZE)
+            ? qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_STANDARD_ALLOCATED_SIZE))
+            : (details.size + 511) / 512 * 512;
         details.modified = QDateTime::fromSecsSinceEpoch(
             qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_TIME_MODIFIED)));
         const bool execute = allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_EXECUTE);
@@ -471,6 +474,9 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
     g_object_unref(folder);
     if (error) {
         result.accessible = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+        // GVfs can briefly answer for a mount that has already gone.
+        result.disconnected = error->domain == G_DBUS_ERROR || g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_MOUNTED)
+            || g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CLOSED);
         result.error = QString::fromUtf8(error->message);
         g_error_free(error);
     }

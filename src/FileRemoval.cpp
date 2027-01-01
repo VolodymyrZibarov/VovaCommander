@@ -1,13 +1,11 @@
 #include "FileOperations_p.h"
 #include "FileConflicts.h"
-#include "FileNames.h"
+#include "FolderReader.h"
 #include "UserSettings.h"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-
-#include <filesystem>
 
 namespace FileOperations {
 namespace {
@@ -23,35 +21,28 @@ struct RemovalEntry
     bool incomplete = false;
 };
 
-QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts &conflicts,
+QString collectRemoval(const FolderItem &item, RemovalEntry &entry, FileConflicts &conflicts,
                        const CancellationCheck &canceled, bool skipUnwanted)
 {
-    entry.path = item.absoluteFilePath();
-    entry.link = item.isSymLink() || item.isJunction();
+    entry.path = item.info().absoluteFilePath();
+    entry.link = item.isLink();
     if (!entry.link && !item.exists())
-        return QStringLiteral("“%1” is no longer available.").arg(item.fileName());
-    entry.directory = !entry.link && item.isDir();
+        return QStringLiteral("“%1” is no longer available.").arg(item.info().fileName());
+    entry.directory = !entry.link && item.isFolder();
     if (!entry.directory) {
         entry.files = 1;
         entry.bytes = !entry.link && item.isFile() ? item.size() : 0;
         return {};
     }
 
-    std::error_code error;
-    std::filesystem::directory_iterator child;
-    if (!conflicts.runWithRetry(entry.path, canceled, [&] {
-            child = std::filesystem::directory_iterator(item.filesystemAbsoluteFilePath(), error);
-            return error ? QString::fromLocal8Bit(error.message()) : QString();
-        })) {
+    FolderReader reader(canceled, skipUnwanted);
+    if (!conflicts.runWithRetry(entry.path, canceled, [&] { return reader.open(entry.path); })) {
         entry.incomplete = true;
         return {};
     }
-    const std::filesystem::directory_iterator end;
-    for (; !error && child != end && !canceled(); child.increment(error)) {
-        if (skipUnwanted && isUnwantedSystemEntry(QFileInfo(child->path()).fileName()))
-            continue;
+    while (reader.next()) {
         RemovalEntry next;
-        const QString failure = collectRemoval(QFileInfo(child->path()), next, conflicts, canceled, skipUnwanted);
+        const QString failure = collectRemoval(reader.item(), next, conflicts, canceled, skipUnwanted);
         if (!failure.isEmpty()) {
             conflicts.fail(next.path, failure, canceled);
             entry.incomplete = true;
@@ -62,8 +53,8 @@ QString collectRemoval(const QFileInfo &item, RemovalEntry &entry, FileConflicts
         entry.bytes += next.bytes;
         entry.children.append(std::move(next));
     }
-    if (error)
-        return QStringLiteral("Cannot read folder “%1” — %2").arg(item.filePath(), QString::fromLocal8Bit(error.message()));
+    if (!reader.error().isEmpty())
+        return QStringLiteral("Cannot read folder “%1” — %2").arg(item.info().filePath(), reader.error());
     return {};
 }
 
@@ -187,10 +178,9 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
     const QString parent = QFileInfo(items.constFirst().absolutePath()).canonicalFilePath();
-    for (QFileInfo item : items) {
+    for (const FolderItem &item : examineItems(items, canceled)) {
         if (canceled())
             return conflicts.failures();
-        item.refresh();
         RemovalEntry entry;
         const QString error = collectRemoval(item, entry, conflicts, canceled, skipUnwanted);
         if (!error.isEmpty()) {
