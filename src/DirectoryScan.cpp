@@ -1,5 +1,6 @@
 #include "DirectoryScan.h"
 #include "FileNames.h"
+#include "NetworkTask.h"
 #include "UserSettings.h"
 
 #include <QDir>
@@ -52,11 +53,34 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
             lastUpdate.start();
         }
     };
-    const auto countFile = [&](const QFileInfo &file) {
+    const auto countFile = [&](qint64 size) {
         ++stats.files;
-        stats.bytes += file.size();
+        stats.bytes += size;
         report();
     };
+
+    if (listsInOneRequest(root) && QFileInfo(root).isDir()) {
+        // SMB servers resolve links themselves, so a share contains only files and folders.
+        QStringList folders{root};
+        while (!folders.isEmpty() && !canceled()) {
+            const QString folder = folders.takeLast();
+            const auto listing = readShareFolder(folder, canceled);
+            for (const auto &entry : listing.entries) {
+                if (skipUnwanted && isUnwantedSystemEntry(entry.name))
+                    continue;
+                if (entry.details.folder) {
+                    ++stats.folders;
+                    report();
+                    folders.append(folder + u'/' + entry.name);
+                } else {
+                    countFile(entry.details.size);
+                }
+            }
+            if (!listing.error.isEmpty())
+                recordFailure(QFileInfo(folder));
+        }
+        return stats;
+    }
 
     QList<QFileInfo> pending{QFileInfo(root)};
     QSet<QString> visited;
@@ -90,7 +114,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
         visited.insert(key);
         const QFileInfo resolved(target);
         if (resolved.isFile()) {
-            countFile(resolved);
+            countFile(resolved.size());
             continue;
         }
         if (target != root) {
@@ -105,7 +129,7 @@ DirectoryStats scanDirectory(const QString &path, const std::function<bool()> &c
             if (skipUnwanted && isUnwantedSystemEntry(entry.fileName()))
                 continue;
             if (!followExternal && !entry.isJunction() && !entry.isSymLink() && entry.isFile())
-                countFile(entry);
+                countFile(entry.size());
             else
                 pending.append(entry);
         }

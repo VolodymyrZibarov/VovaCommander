@@ -1,11 +1,14 @@
 #pragma once
 
+#include <QDateTime>
 #include <QFutureWatcher>
+#include <QHash>
 #include <QPromise>
 #include <QWidget>
 #include <QtConcurrentRun>
 
 #include <functional>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -17,6 +20,34 @@ using CancellationCheck = std::function<bool()>;
 bool isNetworkContainer(const QString &path);
 void rememberNetworkServer(const QString &path);
 QStringList networkChildren(const QString &path, const CancellationCheck &canceled, QString &error);
+
+// Details that arrive with a share listing. Asking for them file by file is slow.
+struct ItemDetails
+{
+    bool folder = false;
+    bool file = false;
+    bool executable = false;
+    qint64 size = 0;
+    QDateTime modified;
+    QString attributes;
+};
+using DetailsByPath = QHash<QString, ItemDetails>;
+
+struct ShareFolder
+{
+    struct Entry
+    {
+        QString name;
+        ItemDetails details;
+    };
+    QList<Entry> entries; // Entries read before an error are kept.
+    QString error;
+    bool accessible = true;
+};
+
+// Linux shares mounted through GVfs answer one request for a whole folder much faster than one per file.
+bool listsInOneRequest(const QString &path);
+ShareFolder readShareFolder(const QString &path, const CancellationCheck &canceled);
 
 enum class RenameStatus { Renamed, CopyRequired, Failed };
 struct RenameAttempt

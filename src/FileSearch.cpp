@@ -47,6 +47,7 @@ struct Criteria
 struct Results
 {
     QList<QFileInfo> files;
+    DetailsByPath details;
     int unreadable = 0;
 };
 
@@ -94,37 +95,55 @@ Results search(const QString &root, const Criteria &filter, SearchProgress &prog
 {
     Results results;
     QStringList pending{root}, paths;
+    // Shares supply the details with the listing. Other folders read them as needed.
+    const auto examine = [&](const QFileInfo &item, const ItemDetails *known) {
+        const bool folderMatch = known ? known->folder : item.isDir();
+        if (folderMatch) {
+            pending.append(item.absoluteFilePath());
+            if (filter.type == SearchType::Files)
+                return;
+        } else if (filter.type == SearchType::Folders || !(known ? known->file : item.isFile())) {
+            return;
+        }
+        if (filter.text.isEmpty())
+            ++progress.processed;
+        if (!filter.name.match(item.fileName()).hasMatch())
+            return;
+        const qint64 size = folderMatch ? 0 : known ? known->size : item.size();
+        if (!folderMatch && (size < filter.minimum || size > filter.maximum))
+            return;
+        const auto date = (known ? known->modified : item.lastModified()).date();
+        if ((filter.from.isValid() && date < filter.from)
+            || (filter.through.isValid() && date > filter.through))
+            return;
+        if (known)
+            results.details.insert(item.absoluteFilePath(), *known);
+        if (filter.text.isEmpty()) {
+            results.files.append(item);
+        } else {
+            paths.append(item.absoluteFilePath());
+            ++progress.found;
+        }
+    };
     while (!pending.isEmpty() && !stop()) {
+        const QString path = pending.takeLast();
+        if (listsInOneRequest(path)) {
+            const auto listing = readShareFolder(path, stop);
+            for (const auto &entry : listing.entries) {
+                if (stop())
+                    break;
+                examine(QFileInfo(path + u'/' + entry.name), &entry.details);
+            }
+            if (!listing.error.isEmpty())
+                ++results.unreadable;
+            continue;
+        }
         std::error_code error;
-        const auto folder = QFileInfo(pending.takeLast()).filesystemAbsoluteFilePath();
-        std::filesystem::directory_iterator child(folder, error), end;
+        std::filesystem::directory_iterator child(QFileInfo(path).filesystemAbsoluteFilePath(), error), end;
         for (; !error && child != end && !stop(); child.increment(error)) {
             const QFileInfo item(child->path());
-            if (item.isSymLink() || item.isJunction())
-                continue;
-            const bool folderMatch = item.isDir();
-            if (folderMatch) {
-                pending.append(item.absoluteFilePath());
-                if (filter.type == SearchType::Files)
-                    continue;
-            } else if (filter.type == SearchType::Folders || !item.isFile()) {
-                continue;
-            }
-            if (filter.text.isEmpty())
-                ++progress.processed;
-            if (!filter.name.match(item.fileName()).hasMatch()
-                || (!folderMatch && (item.size() < filter.minimum || item.size() > filter.maximum)))
-                continue;
-            const auto date = item.lastModified().date();
-            if ((filter.from.isValid() && date < filter.from)
-                || (filter.through.isValid() && date > filter.through))
-                continue;
-            if (filter.text.isEmpty()) {
-                results.files.append(item);
-            } else {
-                paths.append(item.absoluteFilePath());
-                ++progress.found;
-            }
+            if (!item.isSymLink() && !item.isJunction())
+                examine(item, nullptr);
         }
         if (error)
             ++results.unreadable;
@@ -224,11 +243,13 @@ void findFiles(FilePanel *panel, SearchSession &session)
         QObject::connect(list, &QTreeWidget::itemActivated, &dialog, &QDialog::accept);
         return list;
     };
-    const auto populate = [](QTreeWidget *list, const QList<QFileInfo> &matches) {
+    const auto populate = [](QTreeWidget *list, const QList<QFileInfo> &matches, const DetailsByPath &details) {
         list->clear();
         list->setSortingEnabled(false);
         for (const auto &item : matches) {
-            const auto label = item.isDir() ? QStringLiteral("[%1]").arg(item.fileName()) : item.fileName();
+            const auto known = details.constFind(item.absoluteFilePath());
+            const bool folder = known != details.cend() ? known->folder : item.isDir();
+            const auto label = folder ? QStringLiteral("[%1]").arg(item.fileName()) : item.fileName();
             auto *row = new QTreeWidgetItem(list, {label, QDir::toNativeSeparators(item.absolutePath())});
             row->setData(0, Qt::UserRole, item.absoluteFilePath());
             row->setToolTip(1, row->text(1));
@@ -241,6 +262,7 @@ void findFiles(FilePanel *panel, SearchSession &session)
     tabs->addTab(list, QStringLiteral("Results"));
     QTreeWidget *previous = nullptr;
     QList<QFileInfo> previousMatches;
+    DetailsByPath previousDetails;
     const auto rememberResults = [&] {
         if (session.matches.isEmpty())
             return;
@@ -249,7 +271,8 @@ void findFiles(FilePanel *panel, SearchSession &session)
             tabs->addTab(previous, QStringLiteral("Previous Results"));
         }
         previousMatches = session.matches;
-        populate(previous, previousMatches);
+        previousDetails = session.details;
+        populate(previous, previousMatches, previousDetails);
     };
     rememberResults();
     auto *bar = new QProgressBar;
@@ -259,6 +282,7 @@ void findFiles(FilePanel *panel, SearchSession &session)
     auto *timer = new QTimer(&dialog);
     std::shared_ptr<SearchProgress> progress;
     QList<QFileInfo> matches;
+    DetailsByPath details;
     bool contentSearch = false;
     const auto refresh = [&] {
         if (!contentSearch) {
@@ -354,9 +378,12 @@ void findFiles(FilePanel *panel, SearchSession &session)
         }, [&](const Results &results) {
             refresh();
             matches = results.files;
-            if (!matches.isEmpty())
+            details = results.details;
+            if (!matches.isEmpty()) {
                 session.matches = matches;
-            populate(list, matches);
+                session.details = details;
+            }
+            populate(list, matches, details);
             const auto summary = QStringLiteral("Items found: %1    Unreadable entries: %2")
                                      .arg(matches.size()).arg(results.unreadable);
             status->setText(!contentSearch ? status->text() + QStringLiteral("    ") + summary : summary);
@@ -379,7 +406,8 @@ void findFiles(FilePanel *panel, SearchSession &session)
     if (worker)
         worker->cancel();
     if (result == feedResult)
-        panel->showResults(tabs->currentIndex() == 0 ? matches : previousMatches);
+        panel->showResults(tabs->currentIndex() == 0 ? matches : previousMatches,
+                           tabs->currentIndex() == 0 ? details : previousDetails);
     else if (result == QDialog::Accepted && activeList()->currentItem())
         panel->revealFile(QFileInfo(activeList()->currentItem()->data(0, Qt::UserRole).toString()));
 }

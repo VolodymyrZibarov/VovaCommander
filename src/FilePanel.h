@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NetworkTask.h"
+
 #include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QList>
@@ -64,10 +66,10 @@ public:
     void freezeListing();
     void resumeListing();
     void unmarkTransferred(const QSet<QString> &paths);
-    void showResults(const QList<QFileInfo> &files);
+    void showResults(const QList<QFileInfo> &files, const DetailsByPath &details = {});
     bool resultView() const { return temporaryView() && !inArchive(); }
     void renameResults(const RenamedItems &renamed);
-    void refreshResultAttributes();
+    void refreshResultAttributes(bool changed = false);
     void removeResults(const QSet<QString> &paths);
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
@@ -137,7 +139,7 @@ private:
     void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
     void leaveTemporary(bool navigating = false);
     void displayResults();
-    void appendVisit(const QString &directory, const QList<QFileInfo> &files = {});
+    void appendVisit(const QString &directory, const QList<QFileInfo> &files = {}, const DetailsByPath &details = {});
     void showArchiveFolder(const QString &cursor = QStringLiteral(".."));
 
     QLabel *pathLabel_;
@@ -192,6 +194,7 @@ private:
         QList<QFileInfo> files;
         QString cursorPath;
         bool results = false;
+        DetailsByPath details;
     };
     QList<Visit> history_;
     qsizetype historyIndex_ = -1;

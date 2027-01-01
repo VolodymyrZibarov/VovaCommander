@@ -149,7 +149,7 @@ Both drive bars and the Alt+F1 and Alt+F2 menus show each server that has at lea
 
 Open `..` at a share root to return to the server's shares, and again for **Network**, which lists the servers with mounted shares. Ctrl+R refreshes either list. Hidden shares ending in `$` open by address. Shares mounted by the system through `cifs` also add their server, but `..` at their root opens the parent folder on disk. Changing the login of a share that is already mounted requires unmounting it first, for example in the desktop file manager.
 
-Share folders load in the background and do not update on their own. Press Ctrl+R to see changes made elsewhere. Reopening a share that was disconnected mounts it again. VovaCommander asks for no passwords at startup and opens the home folder if a remembered share needs one.
+Share folders load in the background and do not update on their own. Folder sizes, searches and copy or move preparation request whole folders at a time to stay fast on slow connections. Press Ctrl+R to see changes made elsewhere. Reopening a share that was disconnected mounts it again. VovaCommander asks for no passwords at startup and opens the home folder if a remembered share needs one.
 
 ## First milestone
 

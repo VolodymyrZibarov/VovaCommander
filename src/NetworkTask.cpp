@@ -78,6 +78,27 @@ QString serverName(const QString &path)
 }
 #endif
 
+bool listsInOneRequest(const QString &path)
+{
+#ifdef Q_OS_LINUX
+    return LinuxNetwork::onDesktopShare(path);
+#else
+    Q_UNUSED(path);
+    return false;
+#endif
+}
+
+ShareFolder readShareFolder(const QString &path, const CancellationCheck &canceled)
+{
+#ifdef Q_OS_LINUX
+    return LinuxNetwork::readFolder(path, canceled);
+#else
+    Q_UNUSED(path);
+    Q_UNUSED(canceled);
+    return {};
+#endif
+}
+
 void rememberNetworkServer(const QString &path)
 {
 #ifdef Q_OS_WIN

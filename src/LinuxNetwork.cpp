@@ -317,6 +317,11 @@ NetworkShare LinuxNetwork::shareForPath(const QString &path)
     return result;
 }
 
+bool LinuxNetwork::onDesktopShare(const QString &path)
+{
+    return path.startsWith(desktopRoot() + QStringLiteral("smb-share:"));
+}
+
 bool LinuxNetwork::isMounted(const NetworkShare &share)
 {
     const auto mounted = mountedShares();
@@ -455,7 +460,7 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
             qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_TIME_MODIFIED)));
         const bool execute = allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_EXECUTE);
         details.executable = details.file && execute;
-        entry.attributes = QStringLiteral("%1%2%3%4------").arg(details.folder ? u'd' : details.file ? u'-' : u'?')
+        details.attributes = QStringLiteral("%1%2%3%4------").arg(details.folder ? u'd' : details.file ? u'-' : u'?')
             .arg(allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_READ) ? u'r' : u'-')
             .arg(allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE) ? u'w' : u'-').arg(execute ? u'x' : u'-');
         result.entries.append(entry);
@@ -465,7 +470,6 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
         g_object_unref(children);
     g_object_unref(folder);
     if (error) {
-        result.entries.clear();
         result.accessible = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
         result.error = QString::fromUtf8(error->message);
         g_error_free(error);

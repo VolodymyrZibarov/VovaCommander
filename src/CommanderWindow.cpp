@@ -354,7 +354,7 @@ CommanderWindow::CommanderWindow()
         changeFileAttributes(this, items, [this, items] {
             for (auto *pane : {leftPanel_, rightPanel_}) {
                 if (pane->resultView())
-                    pane->refreshResultAttributes();
+                    pane->refreshResultAttributes(true);
                 else if (pane->fileSystemView() && std::any_of(items.cbegin(), items.cend(), [pane](const auto &item) {
                     return pane->directory().compare(item.absolutePath(), Qt::CaseInsensitive) == 0;
                 }))

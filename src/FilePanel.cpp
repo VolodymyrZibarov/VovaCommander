@@ -83,9 +83,7 @@ struct DirectorySnapshot
     QStringList networkNames;
     QStringList attributes;
     QString loginAddress;
-#ifdef Q_OS_LINUX
     QList<ItemDetails> details;
-#endif
 };
 
 namespace {
@@ -119,9 +117,7 @@ const auto attributeSample = QStringLiteral("rahs");
 constexpr int attrColumn = static_cast<int>(FilePanel::SortColumn::Attributes);
 constexpr int NetworkTargetRole = Qt::UserRole + 56;
 constexpr int ModifiedRole = Qt::UserRole + 58;
-#ifdef Q_OS_LINUX
 constexpr int DetailsRole = Qt::UserRole + 59;
-#endif
 constexpr int ExecutableRole = Qt::UserRole + 54;
 #ifdef Q_OS_LINUX
 constexpr int SymbolicLinkRole = Qt::UserRole + 55;
@@ -722,23 +718,25 @@ DirectorySnapshot readDirectory(const QString &requested, const CancellationChec
         if (access.error.isEmpty())
             path = access.path + path.mid(share.path.size());
     }
-    if (LinuxNetwork::shareForPath(path).desktop) {
+#endif
+    if (listsInOneRequest(path)) {
         DirectorySnapshot listing{QDir::cleanPath(path), {}, true};
-        const auto folder = LinuxNetwork::readFolder(listing.path, canceled);
+        const auto folder = readShareFolder(listing.path, canceled);
         listing.error = folder.error;
         if (!folder.accessible)
             listing.path.clear();
         const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
         for (const auto &entry : folder.entries) {
+            if (!folder.error.isEmpty())
+                break;
             if (skipUnwanted && isUnwantedSystemEntry(entry.name))
                 continue;
             listing.items.append(QFileInfo(listing.path + u'/' + entry.name));
-            listing.attributes.append(entry.attributes);
+            listing.attributes.append(entry.details.attributes);
             listing.details.append(entry.details);
         }
         return listing;
     }
-#endif
     if (isNetworkContainer(path)) {
         DirectorySnapshot listing{path, {}, true};
         listing.networkNames = networkChildren(path, canceled, listing.error);
@@ -781,36 +779,22 @@ class RowInfo
 public:
     explicit RowInfo(const QModelIndex &name, const QFileInfo &item) : item_(item)
     {
-#ifdef Q_OS_LINUX
         const auto details = name.data(DetailsRole);
         if (details.isValid())
             details_ = details.value<ItemDetails>();
-#else
-        Q_UNUSED(name);
-#endif
     }
 
-#ifdef Q_OS_LINUX
-    bool isFolder() const { return details_ ? details_->folder : item_.isDir(); }
+    bool isFolder() const { return details_ ? details_->folder : item_.isDir() || item_.isJunction(); }
     bool isFile() const { return details_ ? details_->file : item_.isFile(); }
     bool isLink() const { return !details_ && item_.isSymLink(); }
     bool isExecutable() const { return details_ ? details_->executable : executableFile(item_); }
     qint64 size() const { return details_ ? details_->size : item_.size(); }
     QDateTime modified() const { return details_ ? details_->modified : item_.lastModified(); }
-#else
-    bool isFolder() const { return item_.isDir() || item_.isJunction(); }
-    bool isFile() const { return item_.isFile(); }
-    bool isExecutable() const { return executableFile(item_); }
-    qint64 size() const { return item_.size(); }
-    QDateTime modified() const { return item_.lastModified(); }
-#endif
     const QFileInfo &item() const { return item_; }
 
 private:
     QFileInfo item_;
-#ifdef Q_OS_LINUX
     std::optional<ItemDetails> details_;
-#endif
 };
 
 class PanelFileModel final : public QSortFilterProxyModel
@@ -2005,14 +1989,12 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
     }
     for (qsizetype i = 0; i < listing.items.size(); ++i) {
         const auto &item = listing.items.at(i);
-#ifdef Q_OS_LINUX
         if (i < listing.details.size()) {
             const auto &details = listing.details.at(i);
             add(details.folder ? folderIcon : fileIcon, item.fileName(), item, {}, listing.attributes.value(i));
             networkModel_->item(networkModel_->rowCount() - 1)->setData(QVariant::fromValue(details), DetailsRole);
             continue;
         }
-#endif
         const bool dir = item.isDir();
         add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()),
             listing.attributes.value(i));
@@ -2506,10 +2488,10 @@ void FilePanel::showArchiveFolder(const QString &cursor)
     emit locationChanged();
 }
 
-void FilePanel::appendVisit(const QString &directory, const QList<QFileInfo> &files)
+void FilePanel::appendVisit(const QString &directory, const QList<QFileInfo> &files, const DetailsByPath &details)
 {
     history_.resize(historyIndex_ + 1);
-    history_.append(Visit{directory, files, {}, !files.isEmpty()});
+    history_.append(Visit{directory, files, {}, !files.isEmpty(), details});
     historyIndex_ = history_.size() - 1;
 }
 
@@ -2538,13 +2520,13 @@ void FilePanel::removeResults(const QSet<QString> &paths)
     }
 }
 
-void FilePanel::showResults(const QList<QFileInfo> &files)
+void FilePanel::showResults(const QList<QFileInfo> &files, const DetailsByPath &details)
 {
     if (files.isEmpty() || loadingDirectory_ || inArchive())
         return;
     if (resultView())
         history_[historyIndex_].cursorPath = currentItem().absoluteFilePath();
-    appendVisit(directory_, files);
+    appendVisit(directory_, files, details);
     displayResults();
 }
 
@@ -2561,7 +2543,11 @@ void FilePanel::displayResults()
     const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
     const auto folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
     for (const auto &file : files) {
-        auto *entry = new QStandardItem(file.isDir() ? folderIcon : icon, file.fileName());
+        const auto known = visit.details.constFind(file.absoluteFilePath());
+        const bool dir = known != visit.details.cend() ? known->folder : file.isDir();
+        auto *entry = new QStandardItem(dir ? folderIcon : icon, file.fileName());
+        if (known != visit.details.cend())
+            entry->setData(QVariant::fromValue(*known), DetailsRole);
         entry->setData(file.fileName(), QFileSystemModel::FileNameRole);
         entry->setData(file.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(file), FileInfoRole);
@@ -2615,22 +2601,32 @@ void FilePanel::renameResults(const RenamedItems &renamed)
     }
 }
 
-void FilePanel::refreshResultAttributes()
+void FilePanel::refreshResultAttributes(bool changed)
 {
+    // Attributes found by the search are out of date once the user changes them.
+    if (changed) {
+        for (auto &visit : history_)
+            for (auto &item : visit.details)
+                item.attributes.clear();
+    }
     if (!resultView())
         return;
     if (attributeReader_)
         attributeReader_->cancel();
     const auto &files = history_.at(historyIndex_).files;
+    const auto &details = history_.at(historyIndex_).details;
     auto *model = temporaryModel_;
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     // Search results may span slow shares. Keep attribute reads off the UI thread.
-    attributeReader_ = startTask<QStringList>(this, {}, [files](const auto &canceled) {
+    attributeReader_ = startTask<QStringList>(this, {}, [files, details](const auto &canceled) {
         QStringList result;
         for (const auto &file : files) {
             if (canceled())
                 break;
-            result.append(fileAttributeText(file.absoluteFilePath()));
+            const auto path = file.absoluteFilePath();
+            const auto known = details.constFind(path);
+            result.append(known != details.cend() && !known->attributes.isEmpty()
+                              ? known->attributes : fileAttributeText(path));
         }
         return result;
     }, [target = QPointer<QStandardItemModel>(model), files](const QStringList &values) {

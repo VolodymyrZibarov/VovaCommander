@@ -7,6 +7,10 @@
 - [ ] On Linux, check Connect to server against a real Windows PC and a NAS, including a domain login, a guest share and a server that goes offline while a share is open. Check a share mounted through `cifs`.
 - [ ] On Windows, add File > Connect to server and a button for each server with a connected share. Linux already has both.
 
+### SSH servers
+
+- [ ] Connect to SSH servers and browse, copy, move, rename and delete remote files over SFTP in either pane, as WinSCP and Midnight Commander do. Support password, key and agent logins, and ask before trusting an unknown host key. Extend Connect to server with its saved connections, server buttons and keyring passwords. On Linux, GVfs already mounts `sftp://` addresses, so evaluate it first. Windows needs an SFTP library with a compatible license.
+
 ## Linux and shared desktop checks
 
 - [ ] On a real two-volume SD card, verify both drive bars and Alt+F1/Alt+F2 show root and both volumes without Snap mounts. Unmount one via its context menu. It should remain visible and clickable for remounting while the other stays accessible. Check remount, busy errors and removal.
@@ -16,6 +20,7 @@
 
 ## Windows implementation and tests
 
+- [ ] Use the sizes, dates and attributes that Windows returns with each folder listing in pane listings, folder size counts, searches and transfer plans, instead of reading them again for each file. Measure a network share and a local drive before and after. Linux shares already do this.
 - [ ] Detect active SMB connections with or without mapped drive letters. Compare results with `Get-SmbConnection`. Verify server buttons and per-share free space on UNC paths and mapped drives, including two panes on different shares of one server.
 
 ### Windows desktop acceptance

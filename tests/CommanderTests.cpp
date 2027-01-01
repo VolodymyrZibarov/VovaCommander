@@ -71,6 +71,7 @@
 #include <QToolButton>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QShortcut>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStyleHints>
@@ -1897,7 +1898,7 @@ exit 1
             if (entry.details.file)
                 QCOMPARE(entry.details.size, item.size());
             QCOMPARE(entry.details.modified, item.lastModified());
-            QCOMPARE(entry.attributes, fileAttributeText(item.absoluteFilePath()));
+            QCOMPARE(entry.details.attributes, fileAttributeText(item.absoluteFilePath()));
         }
         QVERIFY(!QtConcurrent::run([root] {
             return LinuxNetwork::readFolder(root + "/missing", [] { return false; });
@@ -1936,6 +1937,92 @@ exit 1
         QCOMPARE(output.readAll(), "contents");
         output.close();
         QVERIFY(output.remove());
+
+        // Scans, searches and transfer plans read whole folders. Compare them with a local copy.
+        QDir tree(temp.filePath("tree"));
+        QVERIFY(tree.mkpath("deep/er") && tree.mkpath("empty"));
+        for (const QString path : {"one.txt", "two.dat", "three.txt", "four.txt", "deep/five.txt", "deep/er/six, 7%.txt"}) {
+            QFile file(tree.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(path.size() * 10, 'x'));
+        }
+        const auto transfer = [&](const QFileInfoList &items, const QString &source, const QString &target) {
+            FileOperations::TransferProgress state;
+            auto job = QtConcurrent::run([&] {
+                return FileOperations::runTransfer(items, source, target, {}, TransferMode::Copy, state, conflicts,
+                                                   [] { return false; });
+            });
+            QDeadlineTimer limit(15000);
+            while (!job.isFinished() && !limit.hasExpired())
+                QTest::qWait(20);
+            job.waitForFinished();
+            return job.result().failures;
+        };
+        const auto removeTree = qScopeGuard([&] { QDir(root + "/tree").removeRecursively(); });
+        QCOMPARE(transfer({QFileInfo(tree.path())}, temp.path(), root), QStringList());
+        const auto never = [] { return false; };
+        const auto local = scanDirectory(tree.path(), never);
+        const auto remote = scanDirectory(root + "/tree", never);
+        QCOMPARE(remote.folders, 3);
+        QCOMPARE(remote.folders, local.folders);
+        QCOMPARE(remote.files, local.files);
+        QCOMPARE(remote.bytes, local.bytes);
+        QVERIFY(!remote.incomplete);
+        QVERIFY(scanDirectory(root + "/missing", never).incomplete);
+
+        QVERIFY(QDir(temp.path()).mkdir("back") && QDir(temp.path()).mkdir("flat"));
+        QCOMPARE(transfer({QFileInfo(root + "/tree")}, root, temp.filePath("back")), QStringList());
+        const auto returned = scanDirectory(temp.filePath("back/tree"), never);
+        QCOMPARE(returned.folders, local.folders);
+        QCOMPARE(returned.files, local.files);
+        QCOMPARE(returned.bytes, local.bytes);
+        const auto flat = QDir(root + "/tree").entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot);
+        QCOMPARE(flat.size(), 6);
+        QCOMPARE(transfer(flat, root + "/tree", temp.filePath("flat")), QStringList());
+        QCOMPARE(scanDirectory(temp.filePath("flat"), never).bytes, local.bytes);
+        QCOMPARE(QFileInfo(temp.filePath("flat/deep/er/six, 7%.txt")).size(), 190);
+
+        QVERIFY(panel->openDirectory(root + "/tree"));
+        QTRY_COMPARE(panel->directory(), root + "/tree");
+        QTimer searching;
+        bool started = false;
+        connect(&searching, &QTimer::timeout, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Find files")
+                return;
+            QPushButton *go = nullptr, *feed = nullptr;
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (button->text() == "Search")
+                    go = button;
+                if (button->text() == "Files to listbox")
+                    feed = button;
+            }
+            if (!started) {
+                started = true;
+                for (auto *edit : dialog->findChildren<QLineEdit *>())
+                    if (edit->placeholderText().startsWith("Name fragment"))
+                        edit->setText("*.txt");
+                go->click();
+            } else if (feed->isEnabled()) {
+                feed->click();
+            }
+        });
+        searching.start(50);
+        // Offscreen windows can lose activation, so run the shortcut itself.
+        QShortcut *findShortcut = nullptr;
+        for (auto *shortcut : window.findChildren<QShortcut *>())
+            if (shortcut->key() == QKeySequence(Qt::ALT | Qt::Key_F7))
+                findShortcut = shortcut;
+        QVERIFY(findShortcut);
+        QVERIFY(QMetaObject::invokeMethod(findShortcut, "activated"));
+        searching.stop();
+        QVERIFY(panel->resultView());
+        QCOMPARE(view->model()->rowCount(view->rootIndex()), 5);
+        QVERIFY(find("six, 7%.txt"));
+        const auto sizeCell = view->currentIndex().siblingAtColumn(int(FilePanel::SortColumn::Size));
+        QCOMPARE(sizeCell.data().toString(), formatByteCount(190));
+        QTRY_VERIFY(view->currentIndex().siblingAtColumn(int(FilePanel::SortColumn::Attributes)).data().toString().startsWith("-rw"));
+        capture(&window, "share-results");
 
         serverButton()->click();
         QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);
