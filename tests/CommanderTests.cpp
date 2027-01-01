@@ -23,6 +23,13 @@
 #include <QTabWidget>
 #include "DirectoryScan.h"
 #include "DriveBar.h"
+#ifdef Q_OS_LINUX
+#include "LinuxNetwork.h"
+#include <QListWidget>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 #include "FilePanel.h"
 #include "FileTransfer.h"
 #include "FileOperations_p.h"
@@ -90,6 +97,15 @@ class CommanderTests : public QObject
         if (!path.isEmpty())
             widget->grab().save(QDir(path).filePath(name + ".png"));
     }
+
+#ifdef Q_OS_LINUX
+    static void connectToServer(const QWidget &window)
+    {
+        for (auto *action : window.findChildren<QAction *>())
+            if (action->text() == "Connect to server...")
+                action->trigger();
+    }
+#endif
 
     static bool applyMask(QTreeView *view, Qt::Key key, const QString &mask, bool accept = true)
     {
@@ -1049,6 +1065,10 @@ exit 1
         const auto path = qgetenv("PATH");
         const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
         qputenv("PATH", temp.path().toUtf8() + ':' + path);
+        // Keep shares mounted on the development machine out of the drive list.
+        const auto runtime = qgetenv("XDG_RUNTIME_DIR");
+        const auto restoreRuntime = qScopeGuard([&] { qputenv("XDG_RUNTIME_DIR", runtime); });
+        qputenv("XDG_RUNTIME_DIR", temp.path().toUtf8());
         userSettings().setValue("panes/left", temp.path());
         userSettings().setValue("panes/right", temp.path());
         CommanderWindow window;
@@ -1648,6 +1668,293 @@ exit 1
         QVERIFY(removal.result().isEmpty());
         QVERIFY(!root.exists("out"));
         QVERIFY(temp.remove());
+    }
+#endif
+
+#ifdef Q_OS_LINUX
+    void serverAddresses()
+    {
+        QCOMPARE(LinuxNetwork::addressPath(" nas "), "//nas");
+        QCOMPARE(LinuxNetwork::addressPath("nas/Media Files/"), "//nas/Media Files");
+        QCOMPARE(LinuxNetwork::addressPath("\\\\nas\\media\\new"), "//nas/media/new");
+        QCOMPARE(LinuxNetwork::addressPath("smb://nas:1445/Media%20Files"), "//nas:1445/Media Files");
+        for (const auto *invalid : {"", "//", "ftp://nas", "me@nas", "two words", "nas/../other"})
+            QVERIFY2(LinuxNetwork::addressPath(invalid).isEmpty(), invalid);
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto runtime = qgetenv("XDG_RUNTIME_DIR");
+        const auto restore = qScopeGuard([&] { qputenv("XDG_RUNTIME_DIR", runtime); });
+        qputenv("XDG_RUNTIME_DIR", temp.path().toUtf8());
+        const QString root = temp.filePath("gvfs/smb-share:domain=HOME,port=1445,server=nas,share=media%20files,user=me");
+        QVERIFY(QDir().mkpath(root + "/new"));
+        QVERIFY(QDir().mkpath(temp.filePath("gvfs/smb-share:server=backup,share=daily")));
+        QVERIFY(QDir().mkpath(temp.filePath("gvfs/sftp:host=elsewhere")));
+        QCOMPARE(LinuxNetwork::mountedShares().size(), 2);
+        QCOMPARE(LinuxNetwork::connectedServers(), QStringList({"backup", "nas:1445"}));
+        const auto share = LinuxNetwork::shareForPath(root + "/new");
+        QCOMPARE(share.server, "nas:1445");
+        QCOMPARE(share.share, "media files");
+        QCOMPARE(share.user, "me");
+        QCOMPARE(share.domain, "HOME");
+        QCOMPARE(share.path, root);
+        QCOMPARE(LinuxNetwork::displayPath(root + "/new"), "//nas:1445/media files/new");
+        QCOMPARE(DriveBar::mountForPath(root + "/new"), "//nas:1445");
+        QVERIFY(isNetworkPath(root));
+        QVERIFY(!isNetworkPath(temp.path()));
+
+        // The server list, an open share and its parents need no server when it is already mounted.
+        userSettings().setValue("panes/left", root + "/new");
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto panes = window.findChildren<FilePanel *>();
+        if (!panes.first()->isAncestorOf(QApplication::focusWidget()))
+            panes.swapItemsAt(0, 1);
+        QTRY_COMPARE(panes.first()->directory(), root + "/new");
+        QVERIFY(panes.first()->openDirectory(".."));
+        QTRY_COMPARE(panes.first()->directory(), root);
+        QVERIFY(panes.first()->openDirectory("//"));
+        QTRY_COMPARE(panes.first()->directory(), "//");
+        QCOMPARE(panes.first()->findChild<QTreeView *>()->model()->rowCount(), 2);
+        QVERIFY(panes.first()->openDirectory("//NAS:1445/Media Files/new"));
+        QTRY_COMPARE(panes.first()->directory(), root + "/new");
+        QCOMPARE(panes.last()->directory(), temp.path());
+        window.focusActivePanel();
+        QTest::keyClick(&window, Qt::Key_Backslash, Qt::ControlModifier);
+        QTRY_COMPARE(panes.first()->directory(), root);
+    }
+
+    void savedServers()
+    {
+        for (const auto *address : {"old", "nas/media", "nas"})
+            LinuxNetwork::saveConnection(address);
+        LinuxNetwork::saveConnection("NAS/media");
+        QCOMPARE(LinuxNetwork::savedConnections().size(), 3);
+        QCOMPARE(LinuxNetwork::savedConnections().first().address, "NAS/media");
+        CommanderWindow window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        bool removed = false;
+        QTimer::singleShot(200, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto *list = dialog->findChild<QListWidget *>();
+            auto *address = dialog->findChildren<QLineEdit *>().first();
+            capture(dialog, "connect-server");
+            list->setCurrentRow(1);
+            const QString selected = address->text();
+            QTest::keyClick(list, Qt::Key_Delete);
+            for (auto *button : dialog->findChildren<QPushButton *>())
+                if (button->text() == "Remove")
+                    button->click();
+            removed = selected == "nas" && list->count() == 1;
+            dialog->resize(760, 520);
+            capture(dialog, "connect-server-large");
+            dialog->reject();
+        });
+        connectToServer(window);
+        QVERIFY(removed);
+        QCOMPARE(LinuxNetwork::savedConnections().size(), 1);
+        LinuxNetwork::removeConnection(LinuxNetwork::savedConnections().first().address);
+    }
+
+    void unresponsiveServer()
+    {
+        // Accept the connection without ever answering it.
+        const int listener = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const auto release = qScopeGuard([listener] { ::close(listener); });
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t length = sizeof(address);
+        QCOMPARE(::bind(listener, reinterpret_cast<sockaddr *>(&address), length), 0);
+        QCOMPARE(::listen(listener, 5), 0);
+        QCOMPARE(::getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length), 0);
+        QElapsedTimer clock;
+        clock.start();
+        auto job = QtConcurrent::run([&] {
+            return LinuxNetwork::openShare(QString("127.0.0.1:%1").arg(ntohs(address.sin_port)), "none",
+                                           [&] { return clock.hasExpired(700); });
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(job.isFinished(), 4000);
+        QVERIFY(!job.result().error.isEmpty());
+        QVERIFY(job.result().path.isEmpty());
+    }
+
+    void smbShares()
+    {
+        // Needs a server with the writable share "private" and the shares "other" and "Public Files".
+        // An optional share "locked" must reject the user.
+        const QString server = qEnvironmentVariable("COMMANDER_SMB_SERVER");
+        const QString user = qEnvironmentVariable("COMMANDER_SMB_USER");
+        const QString password = qEnvironmentVariable("COMMANDER_SMB_PASSWORD");
+        if (server.isEmpty())
+            QSKIP("Set COMMANDER_SMB_SERVER, COMMANDER_SMB_USER and COMMANDER_SMB_PASSWORD.");
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        userSettings().setValue("panes/left", temp.path());
+        userSettings().setValue("panes/right", temp.path());
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto panes = window.findChildren<FilePanel *>();
+        if (!panes.first()->isAncestorOf(QApplication::focusWidget()))
+            panes.swapItemsAt(0, 1);
+        auto *panel = panes.first();
+        auto *view = panel->findChild<QTreeView *>();
+        QTRY_COMPARE(panel->directory(), temp.path());
+        const auto cursor = [&] { return view->currentIndex().data(QFileSystemModel::FileNameRole).toString(); };
+        const auto find = [&](const QString &name) {
+            for (int row = 0; row < view->model()->rowCount(view->rootIndex()); ++row) {
+                const auto index = view->model()->index(row, 0, view->rootIndex());
+                if (index.data(QFileSystemModel::FileNameRole).toString() == name) {
+                    view->setCurrentIndex(index);
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto serverButton = [&]() -> QToolButton * {
+            for (auto *button : panel->findChild<DriveBar *>()->findChildren<QToolButton *>())
+                if (button->isVisible() && button->text() == server)
+                    return button;
+            return nullptr;
+        };
+
+        int prompts = 0;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            if (auto *box = qobject_cast<QMessageBox *>(dialog)) {
+                qWarning().noquote() << "Unexpected message:" << box->text();
+                return box->reject();
+            }
+            auto fields = dialog->findChildren<QLineEdit *>();
+            QPushButton *ok = nullptr;
+            for (auto *button : dialog->findChildren<QPushButton *>())
+                if (button->text() == "Connect")
+                    ok = button;
+            if (!ok)
+                return;
+            if (dialog->windowTitle() == "Connect to server") {
+                fields[0]->setText(server);
+                fields[1]->setText(user);
+                fields[3]->setText("wrong");
+            } else {
+                if (++prompts > 2)
+                    return dialog->reject();
+                capture(dialog, "server-login");
+                if (fields[0]->text() != user || ok->isEnabled())
+                    return dialog->reject();
+                fields[2]->setText(password);
+                dialog->findChild<QCheckBox *>()->setChecked(qEnvironmentVariableIsSet("COMMANDER_SMB_KEYRING"));
+            }
+            ok->click();
+        });
+        answer.start(50);
+        connectToServer(window);
+        QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);
+        QCOMPARE(prompts, 1);
+        QVERIFY(find("private") && find("other") && find("Public Files"));
+        QVERIFY(!find("hidden$"));
+        QCOMPARE(LinuxNetwork::savedConnections().size(), 1);
+        QCOMPARE(LinuxNetwork::savedConnections().first().user, user);
+        userSettings().sync();
+        QFile stored(userSettings().fileName());
+        QVERIFY(stored.open(QIODevice::ReadOnly));
+        QVERIFY(!stored.readAll().contains(password.toUtf8()));
+        capture(&window, "server-shares");
+
+        // Opening shares mounts them with the same login.
+        for (const QString name : {"Public Files", "private"}) {
+            QVERIFY(find(name));
+            QTest::keyClick(view, Qt::Key_Return);
+            QTRY_VERIFY_WITH_TIMEOUT(LinuxNetwork::shareForPath(panel->directory()).share.compare(name, Qt::CaseInsensitive) == 0, 10000);
+            QCOMPARE(prompts, 1);
+            if (name == "private")
+                break;
+            QTest::keyClick(view, Qt::Key_Backspace);
+            QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);
+            QCOMPARE(cursor(), name);
+        }
+        const QString root = panel->directory();
+        QTRY_VERIFY(serverButton() && serverButton()->isChecked());
+        QVERIFY(window.windowTitle().startsWith("//" + server + "/private"));
+        capture(&window, "server-share");
+        window.resize(880, 540);
+        capture(&window, "server-share-small");
+        QCOMPARE(panes.last()->directory(), temp.path());
+
+        // File operations go through the share's folder.
+        const QString name = "VovaCommander-test.txt";
+        QFile sample(temp.filePath(name));
+        QVERIFY(sample.open(QIODevice::WriteOnly) && sample.write("contents") == 8);
+        sample.close();
+        FileOperations::TransferProgress progress;
+        FileConflicts conflicts(&window, "SMB");
+        QStringList answers{"Abort"};
+        QTimer errors;
+        answerOperation(errors, answers);
+        auto copy = QtConcurrent::run([&] {
+            return FileOperations::runTransfer({QFileInfo(sample)}, temp.path(), root, name, TransferMode::Copy,
+                                               progress, conflicts, [] { return false; });
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(copy.isFinished(), 10000);
+        QVERIFY2(copy.result().failures.isEmpty(), qPrintable(copy.result().failures.join('\n')));
+        QCOMPARE(answers.size(), 1);
+        answers.clear();
+        panel->refresh();
+        QTRY_VERIFY(find(name));
+        const QString renamed = root + "/VovaCommander-renamed.txt";
+        QCOMPARE(tryDirectRename(root + '/' + name, renamed).status, RenameStatus::Renamed);
+        QFile output(renamed);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        QCOMPARE(output.readAll(), "contents");
+        output.close();
+        QVERIFY(output.remove());
+
+        serverButton()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);
+        QTest::keyClick(view, Qt::Key_Backspace);
+        QTRY_COMPARE(panel->directory(), "//");
+        QCOMPARE(cursor(), server);
+        QVERIFY(!find(".."));
+        capture(&window, "connected-servers");
+
+        // A share that rejects the server's login asks for another one without affecting other shares.
+        QVERIFY(panel->openDirectory("//" + server));
+        QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), "//" + server, 10000);
+        if (find("locked")) {
+            QTest::keyClick(view, Qt::Key_Return);
+            QTRY_COMPARE_WITH_TIMEOUT(prompts, 3, 10000);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            QCOMPARE(panel->directory(), "//" + server);
+            QCOMPARE(LinuxNetwork::knownLogin(server, "private").password, password);
+            prompts = 1;
+        }
+
+        // A share that was disconnected outside the application reconnects.
+        QCOMPARE(QProcess::execute("gio", {"mount", "-u", "smb://" + user + "@" + server + "/private"}), 0);
+        QVERIFY(panel->openDirectory(root));
+        QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), root, 10000);
+        QCOMPARE(prompts, 1);
+
+        if (qEnvironmentVariableIsSet("COMMANDER_SMB_KEYRING")) {
+            // Forget the password in memory. The keyring must supply it.
+            QCOMPARE(QProcess::execute("gio", {"mount", "-u", "smb://" + user + "@" + server + "/private"}), 0);
+            LinuxNetwork::setLogin(server, {}, {user, {}, {}});
+            LinuxNetwork::setLogin(server, "private", {user, {}, {}});
+            QVERIFY(panel->openDirectory("//" + server + "/private"));
+            QTRY_COMPARE_WITH_TIMEOUT(panel->directory(), root, 10000);
+            QCOMPARE(prompts, 1);
+        }
     }
 #endif
 

@@ -26,7 +26,7 @@ jobs:
           version: '6.10.3'
           arch: linux_gcc_64
       - name: Install virtual display and window manager
-        run: sudo apt-get install -y ninja-build xvfb xauth openbox libxcb-cursor0
+        run: sudo apt-get install -y ninja-build pkg-config libglib2.0-dev xvfb xauth openbox libxcb-cursor0
       - name: Build application and tests
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOVACOMMANDER_TESTS=ON 2>&1 | tee checks.log

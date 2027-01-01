@@ -3,6 +3,7 @@
 #include "AppColors.h"
 #include "NetworkTask.h"
 #ifdef Q_OS_LINUX
+#include "LinuxNetwork.h"
 #include "LinuxVolumes.h"
 #endif
 
@@ -179,7 +180,7 @@ void DriveBar::refresh()
         const auto volume = volumes.at(buttons_.size());
         button->setText(escaped(volume.label));
         button->setAccessibleName(volume.label);
-        button->setToolTip(volume.device.isEmpty() ? "/" : volume.device + "  "
+        button->setToolTip(volume.device.isEmpty() ? "/" : isNetworkContainer(volume.device) ? volume.device : volume.device + "  "
             + (volume.mount.isEmpty() ? "Unmounted" : volume.mount));
         if (volume.mount.isEmpty()) {
             button->setCheckable(false);
@@ -228,6 +229,10 @@ QString DriveBar::mountForPath(const QString &path)
 {
     if (!path.startsWith('/'))
         return {};
+    if (path.startsWith("//"))
+        return path.section('/', 0, 2);
+    if (const auto share = LinuxNetwork::shareForPath(path); !share.server.isEmpty())
+        return "//" + share.server;
     QString best = "/";
     for (const auto &volume : LinuxVolumes::instance().volumes()) {
         if (volume.mount.size() > best.size() && (path == volume.mount || path.startsWith(volume.mount + '/')))

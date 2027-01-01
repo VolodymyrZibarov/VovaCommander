@@ -49,6 +49,7 @@ public:
     void showDriveMenu();
     bool openDirectory(const QString &path, const QString &cursorName = QStringLiteral(".."));
     void restoreDirectory(const QString &path);
+    void connectServer(const QString &path);
     void focusRenamedItem(const QFileInfo &item, const QString &name);
     void focusCreatedFolder(const QString &directory, const QString &name);
     void stepHistory(int direction);
@@ -131,6 +132,7 @@ private:
     void openItem(const QModelIndex &index);
     void goUp();
     bool openExistingParent();
+    void showDirectoryPath();
     void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
     void leaveTemporary(bool navigating = false);
     void displayResults();
@@ -177,6 +179,7 @@ private:
     quint64 directoryRequest_ = 0;
     bool loadingDirectory_ = false;
     QString requestedDirectory_;
+    QString connectingServer_;
     QFutureWatcher<DirectoryStats> *folderSizeWatcher_;
     QQueue<QString> pendingFolders_;
     QString runningFolder_;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QFutureWatcher>
 #include <QProcess>
 #include <QSet>
 
@@ -26,6 +27,7 @@ public:
     const QList<LinuxVolume> &volumes() const { return volumes_; }
     void mount(const LinuxVolume &volume, QWidget *owner);
     void unmount(const LinuxVolume &volume, QWidget *owner);
+    void scanServers();
 
 signals:
     void changed();
@@ -34,8 +36,12 @@ signals:
 private:
     LinuxVolumes();
     void scan();
+    void update();
     void runUDisks(const LinuxVolume &volume, QWidget *owner, bool mounting);
     QSet<QString> pending_;
     QProcess scan_;
-    QList<LinuxVolume> volumes_{{{}, "/", "/", false}};
+    QFutureWatcher<QStringList> serverScan_;
+    QList<LinuxVolume> blockVolumes_{{{}, "/", "/", false}};
+    QStringList servers_;
+    QList<LinuxVolume> volumes_ = blockVolumes_;
 };

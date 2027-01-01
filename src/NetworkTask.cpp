@@ -11,6 +11,7 @@
 #include <qt_windows.h>
 #include <lm.h>
 #elif defined(Q_OS_LINUX)
+#include "LinuxNetwork.h"
 #include <cerrno>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -45,6 +46,8 @@ bool isNetworkPath(const QString &path)
         const QString root = QDir::toNativeSeparators(normalized.left(3));
         return GetDriveTypeW(reinterpret_cast<const wchar_t *>(root.utf16())) == DRIVE_REMOTE;
     }
+#elif defined(Q_OS_LINUX)
+    return path.startsWith(QStringLiteral("//")) || !LinuxNetwork::shareForPath(path).path.isEmpty();
 #else
     Q_UNUSED(path);
 #endif
@@ -53,7 +56,7 @@ bool isNetworkPath(const QString &path)
 
 bool isNetworkContainer(const QString &path)
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     return path.startsWith(QStringLiteral("//")) && path.indexOf(u'/', 2) < 0;
 #else
     Q_UNUSED(path);
@@ -132,6 +135,12 @@ QStringList networkChildren(const QString &path, const CancellationCheck &cancel
         if (data)
             NetApiBufferFree(data);
     } while (status == ERROR_MORE_DATA);
+#elif defined(Q_OS_LINUX)
+    if (path == u"//")
+        return LinuxNetwork::connectedServers();
+    const auto result = LinuxNetwork::listShares(path.mid(2), canceled);
+    names = result.names;
+    error = result.error;
 #else
     Q_UNUSED(path);
     Q_UNUSED(canceled);
@@ -284,8 +293,12 @@ QString transferFile(const QString &source, const QString &destination,
     if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return output.errorString();
     auto cleanup = qScopeGuard([&] { output.remove(); });
-    if (!output.setPermissions(file.permissions()))
-        return output.errorString();
+    if (!output.setPermissions(file.permissions())) {
+        // Network shares can lack Unix permissions. GVfs always rejects them.
+        if (!isNetworkPath(destination))
+            return output.errorString();
+        output.unsetError();
+    }
     QByteArray buffer(1024 * 1024, Qt::Uninitialized);
     qint64 copied = 0;
     while (!canceled()) {

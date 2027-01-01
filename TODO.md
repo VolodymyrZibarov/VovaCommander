@@ -4,10 +4,8 @@
 
 ### Network shares
 
-- [ ] When a pane first opens a shared folder successfully, add a server button alongside the drives in both panes. For example, opening `\\uranus.fp.local\share\folder` adds `\\uranus.fp.local`. Reuse one button across shares on the same server. Clicking it should show the server's shares in that pane and leave the other pane unchanged.
-- [ ] Discover connected shares at startup and update the drive bar as connections change. Merge discovered servers with first-visit buttons. Keep first-visit shortcuts working even when the OS cannot list a connection.
-  - On Linux, check `/proc/self/mountinfo` for network mounts and investigate GIO volume monitoring for desktop mounts and unmounts.
-- [ ] Verify Linux network mount parent navigation and per-share free space, including two panes browsing different shares on the same server.
+- [ ] On Linux, check Connect to server against a real Windows PC and a NAS, including a domain login, a guest share and a server that goes offline while a share is open. Check a share mounted through `cifs`.
+- [ ] On Windows, add File > Connect to server and a button for each server with a connected share. Linux already has both.
 
 ## Linux and shared desktop checks
 

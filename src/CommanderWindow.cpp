@@ -1,5 +1,9 @@
 #include "CommanderWindow.h"
 #include "DriveBar.h"
+#ifdef Q_OS_LINUX
+#include "LinuxNetwork.h"
+#include "ServerDialog.h"
+#endif
 #include "AppColors.h"
 
 #include "CommandLine.h"
@@ -284,6 +288,12 @@ CommanderWindow::CommanderWindow()
         connect(panel, &FilePanel::trashRequested, trashAction_, &QAction::trigger);
     addCommand(QStringLiteral("F9 Terminal"), Qt::Key_F9, [this] {
         const QString directory = activePanel_->directory();
+#ifdef Q_OS_LINUX
+        if (activePanel_->networkContainer()) {
+            QMessageBox::information(this, QStringLiteral("Open terminal"), QStringLiteral("Open a share to start a terminal in it."));
+            return;
+        }
+#endif
         const QString program = FilePrograms::terminalProgram();
         const auto launch = [directory, program](const auto &canceled) {
             return !canceled() && openTerminal(directory, program);
@@ -355,6 +365,14 @@ CommanderWindow::CommanderWindow()
     attributesAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_T));
     file->addSeparator();
 #endif
+#ifdef Q_OS_LINUX
+    file->addAction(QStringLiteral("Connect to server..."), this, [this] {
+        const QString path = askServerConnection(this);
+        if (!path.isEmpty())
+            activePanel_->connectServer(path);
+    });
+    file->addSeparator();
+#endif
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
     auto *options = menuBar()->addMenu(QStringLiteral("Options"));
     options->addAction(QStringLiteral("Settings"), this, [this] { FilePrograms::configure(this); });
@@ -422,7 +440,11 @@ CommanderWindow::CommanderWindow()
                   [this] { openOppositeFolder(rightPanel_); });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_Backslash), this, [this] {
         const auto path = activePanel_->directory();
-        const auto root = path.startsWith(QStringLiteral("//")) ? path.section(u'/', 0, 3) : driveRoot(path);
+        auto root = path.startsWith(QStringLiteral("//")) ? path.section(u'/', 0, 3) : driveRoot(path);
+#ifdef Q_OS_LINUX
+        if (const auto share = LinuxNetwork::shareForPath(path); !share.path.isEmpty())
+            root = share.path;
+#endif
         if (!root.isEmpty())
             activePanel_->openDirectory(root);
     });
@@ -479,6 +501,13 @@ void CommanderWindow::rememberDrivePath(const QString &directory)
 
 bool CommanderWindow::changeDrive(FilePanel *panel, const QString &drive)
 {
+    if (isNetworkContainer(drive)) {
+        // A server button always lists the server's shares.
+        panel->openDirectory(drive);
+        setActivePanel(panel);
+        focusActivePanel();
+        return true;
+    }
     const QString other = oppositePanel(panel)->directory();
     const QString root = driveRoot(drive);
     const QString remembered = driveRoot(other) == root ? other : lastDrivePaths_.value(root);
@@ -530,6 +559,12 @@ void CommanderWindow::runCommand(const QString &command)
         return;
     }
     const QString directory = activePanel_->directory();
+#ifdef Q_OS_LINUX
+    if (activePanel_->networkContainer()) {
+        QMessageBox::information(this, QStringLiteral("Run command"), QStringLiteral("Open a share to run commands in it."));
+        return;
+    }
+#endif
     const auto launch = [command, directory](const auto &canceled) {
         if (canceled())
             return false;
@@ -556,7 +591,11 @@ void CommanderWindow::focusActivePanel()
 
 void CommanderWindow::updateWindowTitle()
 {
-    const auto folder = QDir::toNativeSeparators(shortFolderPath(activePanel_->location()));
+    QString location = activePanel_->location();
+#ifdef Q_OS_LINUX
+    location = LinuxNetwork::displayPath(location);
+#endif
+    const auto folder = QDir::toNativeSeparators(shortFolderPath(location));
     setWindowTitle(QStringLiteral("%1 - VC %2").arg(folder, QApplication::applicationVersion()));
 }
 

@@ -141,6 +141,16 @@ On Windows, drive buttons and the Alt+F1 and Alt+F2 menus show the letter and vo
 
 Right-click a row or empty space for the classic Windows Explorer menu. Installed shell extensions determine the available verbs. Drag files between panes or into applications that accept file URLs, such as VzLogView. Dropping into a pane copies into its current folder. Holding Shift during an internal drop requests a move. External drops use copy.
 
+### Network shares on Linux
+
+On Linux, choose **File > Connect to server...** to open Windows (SMB) shares in the active pane. Enter `server`, `server/share` or an `smb://` address with an optional user name, domain and password. A server address lists its shares. Successful connections appear in **Previous connections** the next time. Select one and choose Connect, or press Delete or **Remove** to take it off the list. Removing an entry leaves any password already saved in the keyring.
+
+Both drive bars and the Alt+F1 and Alt+F2 menus show each server that has at least one mounted share, including shares mounted by the desktop file manager. Click a server to list its shares. Enter opens a share and mounts it first if needed, using the login that worked for the server. If that login is missing or rejected, a prompt asks for another one and applies it to that share. Check **Save user name and password** to store the login in the desktop keyring. Otherwise VovaCommander keeps the password in memory until it closes. It never writes passwords to its own settings.
+
+Open `..` at a share root to return to the server's shares, and again for **Network**, which lists the servers with mounted shares. Ctrl+R refreshes either list. Hidden shares ending in `$` open by address. Shares mounted by the system through `cifs` also add their server, but `..` at their root opens the parent folder on disk. Changing the login of a share that is already mounted requires unmounting it first, for example in the desktop file manager.
+
+Share folders load in the background and do not update on their own. Press Ctrl+R to see changes made elsewhere. Reopening a share that was disconnected mounts it again. VovaCommander asks for no passwords at startup and opens the home folder if a remembered share needs one.
+
 ## First milestone
 
 - Local Windows folders open with generic file and folder icons. Windows icons load in the background for visible rows, so you can browse while they appear.
@@ -208,7 +218,7 @@ Use **Options → Settings** to choose programs for F4 and F9. On Windows, leave
 
 ## Build on Linux
 
-Run this build on Linux only. Use the Qt 6.10.3 desktop kit, a C++17 compiler, CMake 3.22+ and Ninja. Adjust the Qt path for your installation. It produces a Linux application; use the Windows instructions on a Windows host for a Windows build.
+Run this build on Linux only. Use the Qt 6.10.3 desktop kit, a C++17 compiler, CMake 3.22+, Ninja, pkg-config and the GIO development files (`libglib2.0-dev` on Ubuntu). Adjust the Qt path for your installation. It produces a Linux application; use the Windows instructions on a Windows host for a Windows build.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/Qt/6.10.3/gcc_64"
@@ -216,7 +226,7 @@ cmake --build build
 ./install/VovaCommander
 ```
 
-The default Release build recreates the repository's `install/` directory. Keep personal files outside it. Copy the entire directory with `cp -a` to preserve symbolic links and executable permissions. Run `VovaCommander` at the top of the copy. The package includes Qt libraries and plugins. The destination needs a compatible Linux system with the same architecture, system runtime and desktop libraries.
+The default Release build recreates the repository's `install/` directory. Keep personal files outside it. Copy the entire directory with `cp -a` to preserve symbolic links and executable permissions. Run `VovaCommander` at the top of the copy. The package includes Qt libraries and plugins. The destination needs a compatible Linux system with the same architecture, system runtime and desktop libraries. Connecting to network shares needs GVfs with its SMB and FUSE support (`gvfs-backends` and `gvfs-fuse` on Ubuntu).
 
 ### Ubuntu application launcher and dock icon
 

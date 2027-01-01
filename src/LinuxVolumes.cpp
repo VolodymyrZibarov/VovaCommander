@@ -1,5 +1,7 @@
 #include "LinuxVolumes.h"
 
+#include "LinuxNetwork.h"
+
 #include <QApplication>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -9,6 +11,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
+#include <QtConcurrentRun>
 
 namespace {
 
@@ -71,11 +74,12 @@ LinuxVolumes::LinuxVolumes() : QObject(qApp)
         const QJsonValue devices = QJsonDocument::fromJson(scan_.readAllStandardOutput()).object()["blockdevices"];
         if (!devices.isArray())
             return;
-        const auto next = readVolumes(devices.toArray());
-        if (next != volumes_) {
-            volumes_ = next;
-            emit changed();
-        }
+        blockVolumes_ = readVolumes(devices.toArray());
+        update();
+    });
+    connect(&serverScan_, &QFutureWatcherBase::finished, this, [this] {
+        servers_ = serverScan_.result();
+        update();
     });
     auto *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &LinuxVolumes::scan);
@@ -83,8 +87,28 @@ LinuxVolumes::LinuxVolumes() : QObject(qApp)
     scan();
 }
 
+void LinuxVolumes::update()
+{
+    auto next = blockVolumes_;
+    for (const auto &server : std::as_const(servers_)) {
+        const QString path = QStringLiteral("//") + server;
+        next.append({path, path, server, false});
+    }
+    if (next != volumes_) {
+        volumes_ = next;
+        emit changed();
+    }
+}
+
+void LinuxVolumes::scanServers()
+{
+    if (!serverScan_.isRunning())
+        serverScan_.setFuture(QtConcurrent::run(LinuxNetwork::connectedServers));
+}
+
 void LinuxVolumes::scan()
 {
+    scanServers();
     if (scan_.state() == QProcess::NotRunning)
         scan_.start("lsblk", {"-Jlp", "-o", "NAME,TYPE,RM,HOTPLUG,LABEL,FSTYPE,MOUNTPOINT,PKNAME,TRAN,PARTTYPE", "-e", "7"});
 }

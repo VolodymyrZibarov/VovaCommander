@@ -13,6 +13,11 @@
 #include "FileAttributes.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
+#ifdef Q_OS_LINUX
+#include "LinuxNetwork.h"
+#include "LinuxVolumes.h"
+#include "ServerDialog.h"
+#endif
 #include "UserSettings.h"
 #include "ZipBrowser.h"
 #ifdef Q_OS_WIN
@@ -77,6 +82,7 @@ struct DirectorySnapshot
     QString error;
     QStringList networkNames;
     QStringList attributes;
+    QString loginAddress;
 };
 
 namespace {
@@ -645,7 +651,7 @@ private:
 
 bool hasParent(const QString &path)
 {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     if (path.startsWith(QStringLiteral("//")))
         return path.size() > 2;
 #endif
@@ -656,10 +662,25 @@ QString parentPath(const QString &path)
 {
     if (isNetworkContainer(path))
         return QStringLiteral("//");
+#ifdef Q_OS_LINUX
+    // A GVfs folder name holds connection details. Its parent is the virtual server folder.
+    if (const auto share = LinuxNetwork::shareForPath(path); share.desktop && share.path == path)
+        return QStringLiteral("//") + share.server;
+#endif
     QString parent = path.left(path.lastIndexOf(u'/'));
     if (parent.isEmpty() || parent.endsWith(u':'))
         parent += u'/';
     return parent;
+}
+
+// The name that identifies a folder in its parent listing.
+QString childName(const QString &path)
+{
+#ifdef Q_OS_LINUX
+    if (const auto share = LinuxNetwork::shareForPath(path); share.desktop && share.path == path)
+        return share.share;
+#endif
+    return path.section(u'/', -1);
 }
 
 QString linkTarget(const QFileInfo &item)
@@ -671,8 +692,31 @@ QString linkTarget(const QFileInfo &item)
     return item.absoluteFilePath();
 }
 
-DirectorySnapshot readDirectory(const QString &path, const CancellationCheck &canceled)
+DirectorySnapshot readDirectory(const QString &requested, const CancellationCheck &canceled)
 {
+    QString path = requested;
+#ifdef Q_OS_LINUX
+    if (path.startsWith(QStringLiteral("//")) && path.size() > 2) {
+        const QString server = path.section(u'/', 2, 2);
+        const QString share = path.section(u'/', 3, 3);
+        const auto access = share.isEmpty() ? LinuxNetwork::listShares(server, canceled)
+                                            : LinuxNetwork::openShare(server, share, canceled);
+        if (share.isEmpty() || !access.error.isEmpty()) {
+            DirectorySnapshot listing{access.path, {}, true, access.error, access.names};
+            if (access.loginRequired)
+                listing.loginAddress = path.section(u'/', 2, 3);
+            return listing;
+        }
+        path = QDir::cleanPath(access.path + u'/' + path.section(u'/', 4));
+    } else if (const auto share = LinuxNetwork::shareForPath(path); share.desktop && !LinuxNetwork::isMounted(share)) {
+        // The share disconnected since this folder was last open. The kernel can briefly keep its old entry.
+        const auto access = LinuxNetwork::openShare(share.server, share.share, canceled);
+        if (access.loginRequired)
+            return {{}, {}, true, access.error, {}, {}, share.server + u'/' + share.share};
+        if (access.error.isEmpty())
+            path = access.path + path.mid(share.path.size());
+    }
+#endif
     if (isNetworkContainer(path)) {
         DirectorySnapshot listing{path, {}, true};
         listing.networkNames = networkChildren(path, canceled, listing.error);
@@ -1707,6 +1751,13 @@ void FilePanel::restoreDirectory(const QString &path)
     openDirectory(path, QStringLiteral(".."), resetHistory);
 }
 
+void FilePanel::connectServer(const QString &path)
+{
+    if (openDirectory(path))
+        connectingServer_ = path.section(u'/', 2, 3);
+    focusList();
+}
+
 void FilePanel::stepHistory(int direction)
 {
     const qsizetype next = historyIndex_ + direction;
@@ -1714,7 +1765,7 @@ void FilePanel::stepHistory(int direction)
         return;
     const QString target = history_.at(next).directory;
     QString cursor = hasParent(directory_) && parentPath(directory_) == target
-        ? directory_.section(u'/', -1) : QStringLiteral("..");
+        ? childName(directory_) : QStringLiteral("..");
     if (!history_.at(next).results && !history_.at(next).cursorPath.isEmpty())
         cursor = QFileInfo(history_.at(next).cursorPath).fileName();
     if (openDirectory(target, cursor, next))
@@ -1732,6 +1783,7 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
     leaveTemporary(true);
     renameCursorOffset_ = -1;
     revealPath_.clear();
+    connectingServer_.clear();
     QString absolutePath = QDir::isAbsolutePath(enteredPath)
         ? enteredPath : QDir(directory_.isEmpty() ? QDir::homePath() : directory_).absoluteFilePath(enteredPath);
 #ifdef Q_OS_WIN
@@ -1747,9 +1799,23 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
         while (absolutePath.size() > 2 && absolutePath.endsWith(u'/'))
             absolutePath.chop(1);
     }
+#elif defined(Q_OS_LINUX)
+    if (enteredPath == u".." && isNetworkPath(directory_)) {
+        absolutePath = parentPath(directory_);
+    } else if (enteredPath != u"//" && (enteredPath.startsWith(QStringLiteral("//")) || enteredPath.startsWith(QStringLiteral("\\\\"))
+                                         || enteredPath.startsWith(QStringLiteral("smb://"), Qt::CaseInsensitive))) {
+        absolutePath = LinuxNetwork::addressPath(enteredPath);
+        if (absolutePath.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Enter a valid server address."));
+            return false;
+        }
+    } else if (networkContainer() && !QDir::isAbsolutePath(enteredPath)) {
+        absolutePath = directory_ + (directory_ == u"//" ? QString() : QStringLiteral("/")) + enteredPath;
+    }
 #endif
+    const QString cleanedPath = absolutePath.startsWith(QStringLiteral("//")) ? absolutePath : QDir::cleanPath(absolutePath);
     if (!loadingDirectory_ && localModel_ && historyDestination == newVisit
-        && cursorName == QStringLiteral("..") && QDir::cleanPath(absolutePath) == directory_
+        && cursorName == QStringLiteral("..") && cleanedPath == directory_
         && !history_.at(historyIndex_).results) {
         return true;
     }
@@ -1764,7 +1830,7 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
         filteredModel_->setRowsVisible(false);
     }
     closeSearch();
-    requestedDirectory_ = QDir::cleanPath(absolutePath);
+    requestedDirectory_ = cleanedPath;
     const quint64 request = ++directoryRequest_;
     QTimer::singleShot(1000, this, [this, request] {
         if (!loadingDirectory_ || request != directoryRequest_ || directoryProgress_)
@@ -1772,7 +1838,12 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
         focusBeforeProgress_ = QApplication::focusWidget();
         directoryProgress_ = createOperationProgress(window(), QStringLiteral("Opening folder"),
                                                      QStringLiteral("Loading folder contents…"));
-        connect(directoryProgress_, &QProgressDialog::canceled, this, &FilePanel::cancelDirectoryLoad);
+        connect(directoryProgress_, &QProgressDialog::canceled, this, [this] {
+            cancelDirectoryLoad();
+            // A canceled startup folder has nothing to return to.
+            if (directory_.isEmpty())
+                openDirectory(QDir::homePath());
+        });
         directoryProgress_->show();
     });
 
@@ -1781,6 +1852,24 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
     }, [this, request, path, cursorName, historyDestination](const DirectorySnapshot &listing) {
         if (request != directoryRequest_)
             return;
+#ifdef Q_OS_LINUX
+        if (!listing.loginAddress.isEmpty()) {
+            const QString connecting = connectingServer_.isEmpty() ? listing.loginAddress : connectingServer_;
+            cancelDirectoryLoad();
+            // Starting the application never asks for a password.
+            if (historyDestination != resetHistory
+                && askServerLogin(window(), listing.loginAddress.section(u'/', 0, 0),
+                                  listing.loginAddress.section(u'/', 1, 1), listing.error)) {
+                if (openDirectory(path, cursorName, historyDestination))
+                    connectingServer_ = connecting;
+            } else if (!listing.networkNames.isEmpty()) {
+                applySnapshotDirectory(listing, cursorName, historyDestination);
+            } else if (directory_.isEmpty()) {
+                openDirectory(QDir::homePath());
+            }
+            return;
+        }
+#endif
         if (listing.path.isEmpty()) {
             cancelDirectoryLoad();
             if (historyDestination == resetHistory && directory_.isEmpty()) {
@@ -1824,6 +1913,12 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
     }
     if (listing.error.isEmpty())
         rememberNetworkServer(listing.path);
+#ifdef Q_OS_LINUX
+    if (listing.error.isEmpty() && !connectingServer_.isEmpty())
+        LinuxNetwork::saveConnection(connectingServer_);
+    connectingServer_.clear();
+    LinuxVolumes::instance().scanServers();
+#endif
     const bool computers = listing.path == u"//";
     for (const auto &name : listing.networkNames) {
         const auto icon = computers ? style()->standardIcon(QStyle::SP_ComputerIcon) : folderIcon;
@@ -1840,7 +1935,7 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
             listing.attributes.value(i));
     }
     applyDirectory(listing.path, cursorName, historyDestination, networkModel_, {});
-    if (!listing.error.isEmpty() && userSettings().value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool()) {
+    if (!listing.error.isEmpty() && listing.loginAddress.isEmpty() && userSettings().value(QStringLiteral("navigation/showFolderReadWarnings"), true).toBool()) {
         QMessageBox warning(QMessageBox::Warning, QStringLiteral("Cannot read folder"),
                             QStringLiteral("Cannot read folder:\n%1\n%2").arg(QDir::toNativeSeparators(listing.path), listing.error),
                             QMessageBox::Ok, this);
@@ -2059,10 +2154,7 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
     revealPath_.clear();
 
-    const QString nativePath = directory_ == u"//" ? QStringLiteral("Network") : QDir::toNativeSeparators(directory_);
-    pathLabel_->setText(nativePath);
-    pathLabel_->setToolTip(QStringLiteral("Click to edit or copy the path\n%1").arg(nativePath));
-    pathEdit_->setText(nativePath);
+    showDirectoryPath();
     pathStack_->setCurrentWidget(pathLabel_);
     driveBar_->setDirectory(directory_);
     finishDirectoryLoad();
@@ -2072,6 +2164,18 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         emit directoryChanged(directory_);
         emit locationChanged();
     }
+}
+
+void FilePanel::showDirectoryPath()
+{
+    const QString nativePath = directory_ == u"//" ? QStringLiteral("Network") : QDir::toNativeSeparators(directory_);
+#ifdef Q_OS_LINUX
+    pathLabel_->setText(directory_ == u"//" ? nativePath : LinuxNetwork::displayPath(directory_));
+#else
+    pathLabel_->setText(nativePath);
+#endif
+    pathLabel_->setToolTip(QStringLiteral("Click to edit or copy the path\n%1").arg(nativePath));
+    pathEdit_->setText(nativePath);
 }
 
 void FilePanel::unmarkTransferred(const QSet<QString> &paths)
@@ -2271,8 +2375,7 @@ void FilePanel::leaveTemporary(bool navigating)
     filteredModel_->setFolder(model, root, hasParent(directory_), false);
     view_->setRootIndex(filteredModel_->mapFromSource(root));
     static_cast<FileTreeView *>(view_)->fitFolderColumns();
-    pathLabel_->setText(QDir::toNativeSeparators(directory_));
-    pathLabel_->setToolTip(pathLabel_->text());
+    showDirectoryPath();
     previousMarks_.swap(savedMarks_);
     restoreMarks(previousMarks_);
     previousMarks_.clear();
@@ -2563,7 +2666,7 @@ bool FilePanel::openExistingParent()
     while (hasParent(child)) {
         const QString parent = parentPath(child);
         if ((!localModel_ && !missingFolder_) || QFileInfo(parent).isDir())
-            return openDirectory(parent, child.section(u'/', -1));
+            return openDirectory(parent, childName(child));
         child = parent;
     }
     return false;
