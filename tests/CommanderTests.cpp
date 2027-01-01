@@ -1885,6 +1885,23 @@ exit 1
             QCOMPARE(cursor(), name);
         }
         const QString root = panel->directory();
+        const auto folder = QtConcurrent::run([root] {
+            return LinuxNetwork::readFolder(root, [] { return false; });
+        }).result();
+        QVERIFY(folder.error.isEmpty() && !folder.entries.isEmpty());
+        for (const auto &entry : folder.entries) {
+            const QFileInfo item(root + '/' + entry.name);
+            QCOMPARE(entry.details.folder, item.isDir());
+            QCOMPARE(entry.details.file, item.isFile());
+            QCOMPARE(entry.details.executable, executableFile(item));
+            if (entry.details.file)
+                QCOMPARE(entry.details.size, item.size());
+            QCOMPARE(entry.details.modified, item.lastModified());
+            QCOMPARE(entry.attributes, fileAttributeText(item.absoluteFilePath()));
+        }
+        QVERIFY(!QtConcurrent::run([root] {
+            return LinuxNetwork::readFolder(root + "/missing", [] { return false; });
+        }).result().accessible);
         QTRY_VERIFY(serverButton() && serverButton()->isChecked());
         QVERIFY(window.windowTitle().startsWith("//" + server + "/private"));
         capture(&window, "server-share");

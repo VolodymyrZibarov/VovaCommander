@@ -426,6 +426,53 @@ ShareAccess LinuxNetwork::openShare(const QString &server, const QString &share,
     return result;
 }
 
+ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationCheck &canceled)
+{
+    ShareFolder result;
+    const WorkerContext worker;
+    // GVfs recognizes its own folder and talks to the share directly.
+    auto *folder = g_file_new_for_path(QFile::encodeName(path).constData());
+    GError *error = nullptr;
+    auto *children = g_file_enumerate_children(folder,
+        "standard::name,standard::type,standard::size,time::modified,access::can-read,access::can-write,access::can-execute",
+        G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS, nullptr, &error);
+    while (children && !error && !canceled()) {
+        auto *info = g_file_enumerator_next_file(children, nullptr, &error);
+        if (!info)
+            break;
+        // The mounted folder also grants access unless the server denies it.
+        const auto allowed = [info](const char *attribute) {
+            return !g_file_info_has_attribute(info, attribute) || g_file_info_get_attribute_boolean(info, attribute);
+        };
+        ShareFolder::Entry entry;
+        entry.name = QFile::decodeName(g_file_info_get_name(info));
+        const auto type = GFileType(g_file_info_get_attribute_uint32(info, G_FILE_ATTRIBUTE_STANDARD_TYPE));
+        auto &details = entry.details;
+        details.folder = type == G_FILE_TYPE_DIRECTORY;
+        details.file = type == G_FILE_TYPE_REGULAR;
+        details.size = qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_STANDARD_SIZE));
+        details.modified = QDateTime::fromSecsSinceEpoch(
+            qint64(g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_TIME_MODIFIED)));
+        const bool execute = allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_EXECUTE);
+        details.executable = details.file && execute;
+        entry.attributes = QStringLiteral("%1%2%3%4------").arg(details.folder ? u'd' : details.file ? u'-' : u'?')
+            .arg(allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_READ) ? u'r' : u'-')
+            .arg(allowed(G_FILE_ATTRIBUTE_ACCESS_CAN_WRITE) ? u'w' : u'-').arg(execute ? u'x' : u'-');
+        result.entries.append(entry);
+        g_object_unref(info);
+    }
+    if (children)
+        g_object_unref(children);
+    g_object_unref(folder);
+    if (error) {
+        result.entries.clear();
+        result.accessible = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+        result.error = QString::fromUtf8(error->message);
+        g_error_free(error);
+    }
+    return result;
+}
+
 void LinuxNetwork::setLogin(const QString &server, const QString &share, const ServerLogin &login)
 {
     const QMutexLocker lock(&loginMutex);

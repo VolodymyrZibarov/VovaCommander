@@ -83,6 +83,9 @@ struct DirectorySnapshot
     QStringList networkNames;
     QStringList attributes;
     QString loginAddress;
+#ifdef Q_OS_LINUX
+    QList<ItemDetails> details;
+#endif
 };
 
 namespace {
@@ -116,6 +119,9 @@ const auto attributeSample = QStringLiteral("rahs");
 constexpr int attrColumn = static_cast<int>(FilePanel::SortColumn::Attributes);
 constexpr int NetworkTargetRole = Qt::UserRole + 56;
 constexpr int ModifiedRole = Qt::UserRole + 58;
+#ifdef Q_OS_LINUX
+constexpr int DetailsRole = Qt::UserRole + 59;
+#endif
 constexpr int ExecutableRole = Qt::UserRole + 54;
 #ifdef Q_OS_LINUX
 constexpr int SymbolicLinkRole = Qt::UserRole + 55;
@@ -716,6 +722,22 @@ DirectorySnapshot readDirectory(const QString &requested, const CancellationChec
         if (access.error.isEmpty())
             path = access.path + path.mid(share.path.size());
     }
+    if (LinuxNetwork::shareForPath(path).desktop) {
+        DirectorySnapshot listing{QDir::cleanPath(path), {}, true};
+        const auto folder = LinuxNetwork::readFolder(listing.path, canceled);
+        listing.error = folder.error;
+        if (!folder.accessible)
+            listing.path.clear();
+        const bool skipUnwanted = skipUnwantedSystemFilesEnabled();
+        for (const auto &entry : folder.entries) {
+            if (skipUnwanted && isUnwantedSystemEntry(entry.name))
+                continue;
+            listing.items.append(QFileInfo(listing.path + u'/' + entry.name));
+            listing.attributes.append(entry.attributes);
+            listing.details.append(entry.details);
+        }
+        return listing;
+    }
 #endif
     if (isNetworkContainer(path)) {
         DirectorySnapshot listing{path, {}, true};
@@ -752,6 +774,44 @@ DirectorySnapshot readDirectory(const QString &requested, const CancellationChec
 }
 
 }
+
+// Prefer details that came with the listing. QFileInfo asks the server about each file.
+class RowInfo
+{
+public:
+    explicit RowInfo(const QModelIndex &name, const QFileInfo &item) : item_(item)
+    {
+#ifdef Q_OS_LINUX
+        const auto details = name.data(DetailsRole);
+        if (details.isValid())
+            details_ = details.value<ItemDetails>();
+#else
+        Q_UNUSED(name);
+#endif
+    }
+
+#ifdef Q_OS_LINUX
+    bool isFolder() const { return details_ ? details_->folder : item_.isDir(); }
+    bool isFile() const { return details_ ? details_->file : item_.isFile(); }
+    bool isLink() const { return !details_ && item_.isSymLink(); }
+    bool isExecutable() const { return details_ ? details_->executable : executableFile(item_); }
+    qint64 size() const { return details_ ? details_->size : item_.size(); }
+    QDateTime modified() const { return details_ ? details_->modified : item_.lastModified(); }
+#else
+    bool isFolder() const { return item_.isDir() || item_.isJunction(); }
+    bool isFile() const { return item_.isFile(); }
+    bool isExecutable() const { return executableFile(item_); }
+    qint64 size() const { return item_.size(); }
+    QDateTime modified() const { return item_.lastModified(); }
+#endif
+    const QFileInfo &item() const { return item_; }
+
+private:
+    QFileInfo item_;
+#ifdef Q_OS_LINUX
+    std::optional<ItemDetails> details_;
+#endif
+};
 
 class PanelFileModel final : public QSortFilterProxyModel
 {
@@ -794,6 +854,8 @@ public:
         return sourceFileInfo(mapToSource(index));
     }
 
+    RowInfo rowInfo(const QModelIndex &index) const { return sourceRowInfo(mapToSource(index)); }
+
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override
     {
         if (orientation == Qt::Horizontal && role == Qt::InitialSortOrderRole)
@@ -832,7 +894,7 @@ public:
                 return int(Qt::AlignRight | Qt::AlignVCenter);
         }
         if (index.isValid() && role == ModifiedRole)
-            return fileInfo(index).lastModified();
+            return rowInfo(index).modified();
         if (index.isValid() && role == ExecutableRole) {
             const auto nameIndex = index.siblingAtColumn(0);
             const auto virtualFolder = nameIndex.data(VirtualFolderRole);
@@ -843,11 +905,11 @@ public:
                 return false;
 #endif
             }
-            return executableFile(fileInfo(index));
+            return rowInfo(index).isExecutable();
         }
 #ifdef Q_OS_LINUX
         if (index.isValid() && role == SymbolicLinkRole)
-            return !index.siblingAtColumn(0).data(VirtualFolderRole).isValid() && fileInfo(index).isSymLink();
+            return !index.siblingAtColumn(0).data(VirtualFolderRole).isValid() && rowInfo(index).isLink();
 #endif
         if (role != Qt::DisplayRole || !index.isValid())
             return QSortFilterProxyModel::data(index, role);
@@ -855,9 +917,9 @@ public:
         const QModelIndex nameIndex = index.siblingAtColumn(0);
         const QString name = nameIndex.data(QFileSystemModel::FileNameRole).toString();
         const QVariant virtualFolder = nameIndex.data(VirtualFolderRole);
-        const QFileInfo item = fileInfo(index);
+        const RowInfo item = rowInfo(index);
         const bool folder = name == QStringLiteral("..")
-            || (virtualFolder.isValid() ? virtualFolder.toBool() : item.isDir() || item.isJunction());
+            || (virtualFolder.isValid() ? virtualFolder.toBool() : item.isFolder());
         const QStringView extension = folder ? QStringView() : fileExtension(name);
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Name)) {
             if (folder)
@@ -873,7 +935,7 @@ public:
             return QSortFilterProxyModel::data(index, role);
         }
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Modified))
-            return item.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            return item.modified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         if (index.column() == static_cast<int>(FilePanel::SortColumn::Size)) {
             const auto size = sizes_.constFind(nameIndex.data(QFileSystemModel::FilePathRole).toString());
             QString formatted;
@@ -887,8 +949,8 @@ public:
                 formatted = formatByteCount(item.size());
             }
 #ifdef Q_OS_LINUX
-            if (item.isSymLink()) {
-                const QString linkSize = symbolicLinkSize(item);
+            if (item.isLink()) {
+                const QString linkSize = symbolicLinkSize(item.item());
                 if (name.startsWith(u"lib") && extensionGroup(extension) == u"so")
                     return linkSize;
                 return QStringLiteral("%1 (%2)").arg(linkSize, formatted.isEmpty() ? QStringLiteral("?") : formatted);
@@ -972,6 +1034,11 @@ private:
         return files ? files->fileInfo(name) : name.data(FileInfoRole).value<QFileInfo>();
     }
 
+    RowInfo sourceRowInfo(const QModelIndex &index) const
+    {
+        return RowInfo(index.siblingAtColumn(0), sourceFileInfo(index));
+    }
+
     void notifyFolderSizeChanged(const QString &path)
     {
         for (int row = 0; row < rowCount(mapFromSource(folder_)); ++row) {
@@ -1013,11 +1080,11 @@ protected:
         if (leftIsParent != rightIsParent)
             return ascending ? leftIsParent : rightIsParent;
 
-        const QFileInfo leftInfo = sourceFileInfo(leftNameIndex);
-        const QFileInfo rightInfo = sourceFileInfo(rightNameIndex);
+        const RowInfo leftInfo = sourceRowInfo(leftNameIndex);
+        const RowInfo rightInfo = sourceRowInfo(rightNameIndex);
         const bool virtualRows = leftNameIndex.data(VirtualFolderRole).isValid();
-        const bool leftIsFolder = virtualRows ? leftNameIndex.data(VirtualFolderRole).toBool() : leftInfo.isDir() || leftInfo.isJunction();
-        const bool rightIsFolder = virtualRows ? rightNameIndex.data(VirtualFolderRole).toBool() : rightInfo.isDir() || rightInfo.isJunction();
+        const bool leftIsFolder = virtualRows ? leftNameIndex.data(VirtualFolderRole).toBool() : leftInfo.isFolder();
+        const bool rightIsFolder = virtualRows ? rightNameIndex.data(VirtualFolderRole).toBool() : rightInfo.isFolder();
         if (leftIsFolder != rightIsFolder)
             return ascending ? leftIsFolder : rightIsFolder;
         if (leftIsFolder) {
@@ -1056,8 +1123,8 @@ protected:
             break;
         }
         case FilePanel::SortColumn::Modified:
-            if (!virtualRows && leftInfo.lastModified() != rightInfo.lastModified())
-                return leftInfo.lastModified() < rightInfo.lastModified();
+            if (!virtualRows && leftInfo.modified() != rightInfo.modified())
+                return leftInfo.modified() < rightInfo.modified();
             break;
         case FilePanel::SortColumn::Attributes: {
             const int order = attributes(leftNameIndex).compare(attributes(rightNameIndex));
@@ -1443,7 +1510,7 @@ void FilePanel::selectByMask(int key)
         if (!(index.flags() & Qt::ItemIsSelectable))
             continue;
         if (invert && (inArchive() ? index.data(VirtualFolderRole).toBool()
-                                   : !filteredModel_->fileInfo(index).isFile()))
+                                   : !filteredModel_->rowInfo(index).isFile()))
             continue;
         if (pattern.match(index.data(QFileSystemModel::FileNameRole).toString()).hasMatch())
             rows.select(index, index);
@@ -1469,7 +1536,7 @@ void FilePanel::scanFolderSizes()
         if (!(index.flags() & Qt::ItemIsSelectable))
             continue;
         const auto item = filteredModel_->fileInfo(index);
-        if (!item.isDir() && !item.isJunction())
+        if (!filteredModel_->rowInfo(index).isFolder())
             break; // Folders always precede files.
         if (row == cursor)
             start = folders.size();
@@ -1573,14 +1640,14 @@ void FilePanel::countRow(Totals &totals, const QModelIndex &index) const
         }
         return;
     }
-    const auto item = filteredModel_->fileInfo(index);
-    if (!item.isDir() && !item.isJunction()) {
+    const auto item = filteredModel_->rowInfo(index);
+    if (!item.isFolder()) {
         ++totals.files;
         totals.bytes += item.size();
         return;
     }
     ++totals.folders;
-    const auto path = item.absoluteFilePath();
+    const auto path = item.item().absoluteFilePath();
     if (const auto size = filteredModel_->folderSize(path)) {
         totals.bytes += size->bytes;
         totals.incomplete |= size->incomplete;
@@ -1724,6 +1791,14 @@ QList<QFileInfo> FilePanel::selectedItems() const
             items.append(current);
     }
     return items;
+}
+
+bool FilePanel::singleFileSelected() const
+{
+    const auto marked = view_->selectionModel()->selectedRows();
+    const auto index = marked.isEmpty() ? view_->currentIndex() : marked.constFirst();
+    return marked.size() <= 1 && index.isValid() && index.parent() == view_->rootIndex()
+        && (index.flags() & Qt::ItemIsSelectable) && filteredModel_->rowInfo(index).isFile();
 }
 
 QList<QFileInfo> FilePanel::operationItems() const
@@ -1930,6 +2005,14 @@ void FilePanel::applySnapshotDirectory(const DirectorySnapshot &listing, const Q
     }
     for (qsizetype i = 0; i < listing.items.size(); ++i) {
         const auto &item = listing.items.at(i);
+#ifdef Q_OS_LINUX
+        if (i < listing.details.size()) {
+            const auto &details = listing.details.at(i);
+            add(details.folder ? folderIcon : fileIcon, item.fileName(), item, {}, listing.attributes.value(i));
+            networkModel_->item(networkModel_->rowCount() - 1)->setData(QVariant::fromValue(details), DetailsRole);
+            continue;
+        }
+#endif
         const bool dir = item.isDir();
         add(dir ? folderIcon : fileIcon, item.fileName(), item, dir ? QString() : formatByteCount(item.size()),
             listing.attributes.value(i));
@@ -2606,7 +2689,7 @@ void FilePanel::openItem(const QModelIndex &index)
         return;
     }
     const QFileInfo entry = filteredModel_->fileInfo(index);
-    if (entry.isDir() || entry.isJunction()) {
+    if (filteredModel_->rowInfo(index).isFolder()) {
         openDirectory(entry.absoluteFilePath());
         return;
     }

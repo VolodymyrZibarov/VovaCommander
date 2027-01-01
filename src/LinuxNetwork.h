@@ -2,6 +2,7 @@
 
 #include "NetworkTask.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -34,6 +35,29 @@ struct ServerConnection
     QString domain;
 };
 
+// Details that arrive with a share listing. Asking for them file by file is slow.
+struct ItemDetails
+{
+    bool folder = false;
+    bool file = false;
+    bool executable = false;
+    qint64 size = 0;
+    QDateTime modified;
+};
+
+struct ShareFolder
+{
+    struct Entry
+    {
+        QString name;
+        QString attributes;
+        ItemDetails details;
+    };
+    QList<Entry> entries;
+    QString error;
+    bool accessible = true;
+};
+
 struct ShareAccess
 {
     QString path;
@@ -58,6 +82,9 @@ QString addressPath(const QString &address);
 // Blocking calls for worker threads.
 ShareAccess listShares(const QString &server, const CancellationCheck &canceled);
 ShareAccess openShare(const QString &server, const QString &share, const CancellationCheck &canceled);
+
+// Reads a folder of a GVfs share with all details in one request.
+ShareFolder readFolder(const QString &path, const CancellationCheck &canceled);
 
 // Logins stay in memory. GVfs writes saved passwords to the desktop keyring.
 void setLogin(const QString &server, const QString &share, const ServerLogin &login);

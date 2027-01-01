@@ -78,6 +78,7 @@ public:
     bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
+    bool singleFileSelected() const;
     QList<QFileInfo> operationItems() const;
     QList<QFileInfo> markedItems() const;
 

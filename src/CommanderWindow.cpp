@@ -646,7 +646,7 @@ void CommanderWindow::updateActions()
 {
     const QList<QFileInfo> items = activePanel_->selectedItems();
     const qsizetype count = items.size();
-    const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
+    const bool singleFile = !activePanel_->inArchive() && activePanel_->singleFileSelected();
     const bool writable = activePanel_->fileSystemView();
     const bool fileItems = writable || activePanel_->resultView();
     if (attributesAction_)
