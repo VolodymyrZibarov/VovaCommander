@@ -20,6 +20,7 @@
 #include <QTableView>
 #include <QScopeGuard>
 #include <QMessageBox>
+#include <QTabWidget>
 #include "DirectoryScan.h"
 #include "DriveBar.h"
 #include "FilePanel.h"
@@ -3735,11 +3736,37 @@ exit 1
                 auto *dialog = QApplication::activeModalWidget();
                 if (!dialog)
                     return;
-                auto *tree = dialog->findChild<QTreeWidget *>();
+                auto *tabs = dialog->findChild<QTabWidget *>();
+                auto *tree = tabs ? qobject_cast<QTreeWidget *>(tabs->widget(0)) : nullptr;
                 if (!tree)
                     return;
                 if (!started) {
                     started = true;
+                    QCOMPARE(tabs->count(), exact ? 1 : 2);
+                    if (!exact) {
+                        QCOMPARE(tabs->tabText(1), QString("Previous Results"));
+                        tabs->setCurrentIndex(1);
+                        QCOMPARE(qobject_cast<QTreeWidget *>(tabs->currentWidget())->topLevelItemCount(), content ? 3 : 2);
+                        capture(dialog, "previous");
+                    }
+                    for (auto *edit : dialog->findChildren<QLineEdit *>()) {
+                        if (edit->placeholderText().startsWith("Name fragment")) {
+                            if (!exact)
+                                QCOMPARE(edit->text(), QString("*.txt"));
+                            edit->setText("*.txt");
+                        }
+                        if (edit->placeholderText().contains("UTF-8")) {
+                            QVERIFY(!edit->isEnabled());
+                            if (!exact)
+                                QCOMPARE(edit->text(), QStringLiteral("\u00e4bcd"));
+                        }
+                    }
+                    for (auto *box : dialog->findChildren<QCheckBox *>()) {
+                        if (box->text() == "Contains") {
+                            QVERIFY(!box->isChecked());
+                            box->setChecked(content);
+                        }
+                    }
                     if (content) {
                         for (auto *edit : dialog->findChildren<QLineEdit *>())
                             if (edit->placeholderText().contains("UTF-8"))
@@ -3759,6 +3786,7 @@ exit 1
                 if (tree->topLevelItemCount() != (exact ? 2 : 3))
                     return;
                 poll.stop();
+                QCOMPARE(tabs->currentIndex(), 0);
                 QCOMPARE(tree->columnCount(), 2);
                 QCOMPARE(tree->topLevelItem(0)->text(0), QString("report.txt"));
                 QVERIFY(tree->topLevelItem(0)->text(1) != tree->topLevelItem(1)->text(1));
@@ -3856,6 +3884,12 @@ exit 1
         QVERIFY(panel->markedItems().isEmpty());
         capture(&window, "search-jump-small");
         QTRY_VERIFY(window.isActiveWindow());
+        QTest::keyClick(view, Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(panel->resultView());
+        QCOMPARE(panel->currentItem().absoluteFilePath(), root.filePath("docs/notes/second.txt"));
+        QTest::keyClick(view, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(panel->directory(), root.filePath("docs/notes"));
+        QCOMPARE(panel->currentItem().fileName(), QString("second.txt"));
         QString dialogTitle;
         QTimer::singleShot(100, &window, [&] {
             if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
@@ -3873,6 +3907,74 @@ exit 1
                 menu->close();
             }
         }
+        userSettings().clear();
+    }
+
+    void searchResultOperations()
+    {
+        QTemporaryDir temp;
+        QDir root(temp.path());
+        QVERIFY(temp.isValid());
+        QVERIFY(root.mkpath("nested"));
+        QVERIFY(root.mkpath("out"));
+        const auto first = root.filePath("same.txt");
+        const auto second = root.filePath("nested/same.txt");
+        QVERIFY(QFile(first).open(QIODevice::WriteOnly));
+        QVERIFY(QFile(second).open(QIODevice::WriteOnly));
+        userSettings().setValue("panes/left", root.path());
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.path());
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 4);
+        panel->showResults({QFileInfo(first), QFileInfo(second)});
+        const auto moved = panel->currentItem().absoluteFilePath();
+        const auto remaining = moved == first ? second : first;
+        QString prompt;
+        auto respond = [&](QMessageBox::StandardButton answer) {
+            prompt.clear();
+            QTimer::singleShot(100, &window, [answer, &prompt] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    prompt = box->windowTitle();
+                    box->button(answer)->click();
+                }
+            });
+        };
+        respond(QMessageBox::Cancel);
+        QTest::keyClick(view, Qt::Key_F6);
+        QCOMPARE(prompt, QString("Move items"));
+        QVERIFY(root.exists(moved));
+        QTRY_VERIFY(window.isActiveWindow());
+        respond(QMessageBox::Yes);
+        QTest::keyClick(view, Qt::Key_F6);
+        QTRY_VERIFY(root.exists("out/same.txt"));
+        QTRY_COMPARE(view->model()->rowCount(), 1);
+        QCOMPARE(panel->currentItem().absoluteFilePath(), remaining);
+        QTest::keyClick(view, Qt::Key_Escape);
+        QTest::keyClick(view, Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(panel->resultView());
+        QCOMPARE(view->model()->rowCount(), 1);
+        QTRY_VERIFY(window.isActiveWindow());
+        if (QFile::supportsMoveToTrash()) {
+            for (auto key : {Qt::Key_F8, Qt::Key_Delete}) {
+                respond(QMessageBox::Cancel);
+                QTest::keyClick(view, key);
+                QCOMPARE(prompt, QString("Move to trash"));
+                QVERIFY(root.exists(remaining));
+                QTRY_VERIFY(window.isActiveWindow());
+            }
+        }
+        respond(QMessageBox::Yes);
+        QTest::keyClick(view, Qt::Key_Delete, Qt::ShiftModifier);
+        QTRY_VERIFY(!root.exists(remaining));
+        QTRY_COMPARE(view->model()->rowCount(), 0);
+        QVERIFY(panel->resultView());
         userSettings().clear();
     }
 
@@ -3907,7 +4009,8 @@ exit 1
                 auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 if (!dialog)
                     return;
-                auto *tree = dialog->findChild<QTreeWidget *>();
+                auto *tabs = dialog->findChild<QTabWidget *>();
+                auto *tree = tabs ? qobject_cast<QTreeWidget *>(tabs->widget(0)) : nullptr;
                 auto *field = dialog->findChild<QLineEdit *>();
                 if (!tree || !field)
                     return;

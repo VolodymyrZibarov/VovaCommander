@@ -422,7 +422,7 @@ CommanderWindow::CommanderWindow()
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_R), this, [this] { activePanel_->refresh(); });
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_F7), this, [this] {
         if (!activePanel_->inArchive() && !activePanel_->networkContainer())
-            findFiles(activePanel_);
+            findFiles(activePanel_, search_);
     });
     new QShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_U), this, this, &CommanderWindow::swapDirectories);
     new QShortcut(QKeySequence(Qt::AltModifier | Qt::Key_Left), this, [this] { activePanel_->stepHistory(-1); });
@@ -612,8 +612,9 @@ void CommanderWindow::updateActions()
     renameAction_->setEnabled(writable && count == 1);
     editAction_->setEnabled(singleFile || activePanel_->inArchive());
     copyAction_->setEnabled(count > 0);
-    moveAction_->setEnabled(writable && count > 0);
-    trashAction_->setEnabled(writable && count > 0 && QFile::supportsMoveToTrash());
+    const bool removable = writable || activePanel_->resultView();
+    moveAction_->setEnabled(removable && count > 0);
+    trashAction_->setEnabled(removable && count > 0 && QFile::supportsMoveToTrash());
 
 }
 
@@ -760,14 +761,14 @@ void CommanderWindow::transferFiles(TransferMode mode, bool rename)
     }
 
     const FilePanel *otherPanel = oppositePanel(activePanel_);
-    if ((!localName && !otherPanel->fileSystemView()) || (move && !panel->fileSystemView())) {
+    if ((!localName && !otherPanel->fileSystemView()) || (move && !panel->fileSystemView() && !panel->resultView())) {
         QMessageBox::warning(this, QStringLiteral("Transfer"), QStringLiteral("Choose a regular destination folder first."));
         return;
     }
     const QString source = localName ? items.constFirst().absolutePath() : panel->directory();
     QDir destination(localName ? source : otherPanel->directory());
     const QString title = move ? QStringLiteral("Move items") : QStringLiteral("Copy items");
-    if (move && !rename && (otherPanel->directory().isEmpty() || destination.absolutePath() == source)) {
+    if (move && !rename && (otherPanel->directory().isEmpty() || (!panel->resultView() && destination.absolutePath() == source))) {
         QMessageBox::warning(this, title, QStringLiteral("Open a different destination folder in the opposite pane."));
         return;
     }
@@ -901,10 +902,12 @@ void CommanderWindow::beginTransfer(const QList<QFileInfo> &items, const QString
                 rightPanel_->resumeListing();
             };
         }
-        state->itemsCompleted = [this, sourcePanel, pending = cutUrls, version = revision]
+        state->itemsCompleted = [this, sourcePanel, move, pending = cutUrls, version = revision]
                                 (const QSet<QString> &paths, bool background) mutable {
             if (!background)
                 sourcePanel->unmarkTransferred(paths);
+            if (move)
+                removeSearchHits(paths);
             // Leave skipped items available to retry. Never replace a newer clipboard.
             if (pending.isEmpty() || version != clipboardRevision_)
                 return;
@@ -994,7 +997,7 @@ void CommanderWindow::createFolder()
 
 void CommanderWindow::deleteItems(bool permanently)
 {
-    if (!activePanel_->fileSystemView())
+    if (!activePanel_->fileSystemView() && !activePanel_->resultView())
         return;
     confirmRemoval(activePanel_->selectedItems(), permanently);
 }
@@ -1017,7 +1020,7 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
     confirmation.setEscapeButton(QMessageBox::Cancel);
     QStringList names;
     for (const QFileInfo &item : items)
-        names.append(item.fileName());
+        names.append(activePanel_->resultView() ? QDir::toNativeSeparators(item.absoluteFilePath()) : item.fileName());
     confirmation.setInformativeText(names.constFirst());
     if (names.size() > 1)
         confirmation.setDetailedText(names.join(u'\n'));
@@ -1045,12 +1048,11 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
 
     QPointer<SpaceAnalyzer> view(analyzer);
     operations_->submit(queued, title, queueSource(items), {}, [=](auto state, auto done) {
-        if (view) {
-            state->itemsCompleted = [view](const QSet<QString> &paths, bool) {
-                if (view)
-                    view->markRemoved(paths);
-            };
-        }
+        state->itemsCompleted = [this, view](const QSet<QString> &paths, bool) {
+            if (view)
+                view->markRemoved(paths);
+            removeSearchHits(paths);
+        };
         startFileRemoval(this, items, permanently, [this, title](const QStringList &failures) {
             reportFailures(this, title, QStringLiteral("deleted"), failures);
         }, [this, done, view, state] {
@@ -1061,6 +1063,13 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
             done();
         }, state);
     }, unmarkOnQueue(analyzer ? nullptr : activePanel_, items));
+}
+
+void CommanderWindow::removeSearchHits(const QSet<QString> &paths)
+{
+    search_.matches.removeIf([&](const QFileInfo &file) { return paths.contains(file.absoluteFilePath()); });
+    leftPanel_->removeResults(paths);
+    rightPanel_->removeResults(paths);
 }
 
 void CommanderWindow::refreshNetworkPanels()

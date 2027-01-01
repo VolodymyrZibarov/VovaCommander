@@ -1,5 +1,7 @@
 #pragma once
 
+#include "FileSearch.h"
+
 #include <QHash>
 #include <QKeySequence>
 #include <QUrl>
@@ -25,6 +27,7 @@ public:
     void focusActivePanel();
 
 private:
+    SearchSession search_;
     void closeEvent(QCloseEvent *event) override;
     FilePanel *oppositePanel(FilePanel *panel) const;
     void rememberDrivePath(const QString &directory);
@@ -33,6 +36,7 @@ private:
     void swapDirectories();
     void runCommand(const QString &command);
     void refreshNetworkPanels();
+    void removeSearchHits(const QSet<QString> &paths);
     void updateWindowTitle();
     void setActivePanel(FilePanel *panel);
     void updateQuickView();

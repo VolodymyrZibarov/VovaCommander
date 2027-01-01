@@ -26,7 +26,16 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 ### Search results
 
-Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. **Contains** ignores case by default. Check **Case sensitive** to match capitalization in file contents. The checkbox resets each time you open the dialog. Name, size and date searches show the number of files checked in a single pass. Text searches count candidates that match the other filters and show processed / total while reading them. **Files to listbox** opens the results in the active pane. The full path follows the cursor below the selection totals. Mark files and copy with F5 or Ctrl+C. Enter in the search dialog or results pane opens the containing folder and puts the cursor on the file without marking it. Escape or Backspace restores the previous folder and its marks.
+Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Alt+F7 remembers the last submitted filename and text across both panes for this session. Check **Contains** to search inside files. Check **Case sensitive** to match capitalization. Both checkboxes start unchecked each time you open the dialog.
+
+New searches use the first tab, **Results**. Name, size and date searches show the number of files checked in a single pass. Text searches count matching candidates and show processed / total while reading them. **Previous Results** appears when a previous search has hits and shows the last nonempty list. Both tabs support **Go to file** and **Files to listbox**.
+
+**Files to listbox** opens the selected tab in the active pane. The full path follows the cursor below the selection totals. Enter in the dialog or results pane reveals the file in its folder without marking it. Escape or Backspace restores the original folder and its marks. Alt+Left returns to the list and restores the cursor by full path. Alt+Right goes forward again.
+
+- Mark and sort hits as usual. F4 edits one file, Ctrl+Q previews the current hit and **Compare files** accepts two to five marked files. Ctrl+N copies paths and Ctrl+Enter inserts the current name.
+- F5 copies, Shift+F5 duplicates one hit in its own folder and Ctrl+C copies files to the clipboard. You can drag files out to copy them.
+- F6 moves to the opposite folder. F8 or Delete sends files to the trash where supported. Shift+Delete removes them permanently. These commands affect the actual files. Completed moves and deletions remove matching paths from the list and its history.
+- The results pane cannot accept transfers, drops or paste. Cut, rename, multi-rename, changing Windows attributes, creating files or folders, and folder space commands are unavailable. Enter reveals the file for those operations. Alt+F7 and F9 use the pane’s underlying folder. Ctrl+R does not rerun the search.
 
 ### Inspect used space
 

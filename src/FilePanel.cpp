@@ -1699,24 +1699,26 @@ void FilePanel::stepHistory(int direction)
     const qsizetype next = historyIndex_ + direction;
     if (next < 0 || next >= history_.size())
         return;
-    const QString target = history_.at(next);
-    const QString cursor = hasParent(directory_) && parentPath(directory_) == target
+    const QString target = history_.at(next).directory;
+    QString cursor = hasParent(directory_) && parentPath(directory_) == target
         ? directory_.section(u'/', -1) : QStringLiteral("..");
+    if (!history_.at(next).results && !history_.at(next).cursorPath.isEmpty())
+        cursor = QFileInfo(history_.at(next).cursorPath).fileName();
     if (openDirectory(target, cursor, next))
         focusList();
 }
 
 bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qsizetype historyDestination)
 {
-    leaveTemporary();
-    renameCursorOffset_ = -1;
-    revealPath_.clear();
     const QString enteredPath = QDir::fromNativeSeparators(path);
     if (enteredPath.isEmpty()) {
         QMessageBox::warning(this, QStringLiteral("Open folder"), QStringLiteral("Enter a folder path."));
         return false;
     }
 
+    leaveTemporary(true);
+    renameCursorOffset_ = -1;
+    revealPath_.clear();
     QString absolutePath = QDir::isAbsolutePath(enteredPath)
         ? enteredPath : QDir(directory_.isEmpty() ? QDir::homePath() : directory_).absoluteFilePath(enteredPath);
 #ifdef Q_OS_WIN
@@ -1734,7 +1736,8 @@ bool FilePanel::openDirectory(const QString &path, const QString &cursorName, qs
     }
 #endif
     if (!loadingDirectory_ && localModel_ && historyDestination == newVisit
-        && cursorName == QStringLiteral("..") && QDir::cleanPath(absolutePath) == directory_) {
+        && cursorName == QStringLiteral("..") && QDir::cleanPath(absolutePath) == directory_
+        && !history_.at(historyIndex_).results) {
         return true;
     }
     if (directoryListing_)
@@ -1991,6 +1994,8 @@ void FilePanel::cancelDirectoryLoad()
     restoreMarks(previousMarks_);
     restoreCursor(previousCursor_, previousCursorRow_);
     finishDirectoryLoad();
+    if (historyIndex_ >= 0 && history_.at(historyIndex_).results)
+        displayResults();
 }
 
 void FilePanel::applyDirectory(const QString &directory, const QString &cursorName, qsizetype historyDestination,
@@ -1999,14 +2004,12 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     const bool changed = directory != directory_;
     if (historyDestination >= 0) {
         historyIndex_ = historyDestination;
-        history_[historyIndex_] = directory;
+        history_[historyIndex_].directory = directory;
     } else if (historyDestination == resetHistory) {
-        history_ = {directory};
+        history_ = {Visit{directory, {}, {}}};
         historyIndex_ = 0;
-    } else if (changed) {
-        history_.resize(historyIndex_ + 1);
-        history_.append(directory);
-        historyIndex_ = history_.size() - 1;
+    } else if (changed || historyIndex_ < 0 || history_.at(historyIndex_).results) {
+        appendVisit(directory);
     }
     const bool resetSizes = changed || historyDestination >= 0;
     if (resetSizes) {
@@ -2036,6 +2039,8 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
         const int step = view_->verticalScrollMode() == QAbstractItemView::ScrollPerPixel ? rowHeight : 1;
         view_->verticalScrollBar()->setValue((index.row() - renameCursorOffset_) * step);
     }
+    if (!revealPath_.isEmpty())
+        history_[historyIndex_].cursorPath = revealPath_;
     // Enter on a search result moves the cursor without marking the hit.
     if (!revealPath_.isEmpty() && currentItem().absoluteFilePath() == revealPath_)
         view_->selectionModel()->select(view_->currentIndex(), QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
@@ -2048,6 +2053,8 @@ void FilePanel::applyDirectory(const QString &directory, const QString &cursorNa
     pathStack_->setCurrentWidget(pathLabel_);
     driveBar_->setDirectory(directory_);
     finishDirectoryLoad();
+    if (history_.at(historyIndex_).results)
+        displayResults();
     if (changed) {
         emit directoryChanged(directory_);
         emit locationChanged();
@@ -2178,7 +2185,8 @@ void FilePanel::restoreCursor(const QString &name, int fallbackRow)
         for (int row = 0; row < count; ++row) {
             const QModelIndex item = filteredModel_->index(row, 0, root);
             const auto sensitivity = networkContainer() ? Qt::CaseInsensitive : Qt::CaseSensitive;
-            if (item.data(QFileSystemModel::FileNameRole).toString().compare(name, sensitivity) == 0) {
+            const int role = resultView() ? QFileSystemModel::FilePathRole : QFileSystemModel::FileNameRole;
+            if (item.data(role).toString().compare(name, sensitivity) == 0) {
                 destination = item;
                 break;
             }
@@ -2228,10 +2236,15 @@ void FilePanel::showTemporary(QStandardItemModel *model, const QString &title, c
     focusList();
 }
 
-void FilePanel::leaveTemporary()
+void FilePanel::leaveTemporary(bool navigating)
 {
     if (!temporaryView())
         return;
+    if (resultView()) {
+        history_[historyIndex_].cursorPath = currentItem().absoluteFilePath();
+        if (!navigating)
+            appendVisit(directory_);
+    }
     temporaryModel_->deleteLater();
     temporaryModel_ = nullptr;
     archive_.reset();
@@ -2294,10 +2307,50 @@ void FilePanel::showArchiveFolder(const QString &cursor)
     emit locationChanged();
 }
 
+void FilePanel::appendVisit(const QString &directory, const QList<QFileInfo> &files)
+{
+    history_.resize(historyIndex_ + 1);
+    history_.append(Visit{directory, files, {}, !files.isEmpty()});
+    historyIndex_ = history_.size() - 1;
+}
+
+void FilePanel::removeResults(const QSet<QString> &paths)
+{
+    for (auto &visit : history_) {
+        if (!visit.results)
+            continue;
+        const auto removed = visit.files.removeIf([&](const QFileInfo &file) {
+            return paths.contains(file.absoluteFilePath());
+        });
+        if (!removed || !resultView() || &visit != &history_.at(historyIndex_))
+            continue;
+        for (int row = temporaryModel_->rowCount() - 1; row >= 0; --row) {
+            if (paths.contains(temporaryModel_->item(row)->data(QFileSystemModel::FilePathRole).toString()))
+                temporaryModel_->removeRow(row);
+        }
+        const auto title = QStringLiteral("Search results (%1) - %2").arg(visit.files.size())
+                               .arg(QDir::toNativeSeparators(directory_));
+        pathLabel_->setText(title);
+        pathLabel_->setToolTip(title);
+        scheduleListingUpdate();
+        emit currentItemChanged();
+    }
+}
+
 void FilePanel::showResults(const QList<QFileInfo> &files)
 {
     if (files.isEmpty() || loadingDirectory_ || inArchive())
         return;
+    if (resultView())
+        history_[historyIndex_].cursorPath = currentItem().absoluteFilePath();
+    appendVisit(directory_, files);
+    displayResults();
+}
+
+void FilePanel::displayResults()
+{
+    const auto &visit = history_.at(historyIndex_);
+    const auto &files = visit.files;
     auto *model = new QStandardItemModel(this);
     model->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Ext"),
                                       QStringLiteral("Size"), QStringLiteral("Date Modified")});
@@ -2325,17 +2378,24 @@ void FilePanel::showResults(const QList<QFileInfo> &files)
             result.append(fileAttributeText(file.absoluteFilePath()));
         }
         return result;
-    }, [target = QPointer<QStandardItemModel>(model)](const QStringList &values) {
+    }, [target = QPointer<QStandardItemModel>(model), files](const QStringList &values) {
         if (!target)
             return;
-        for (int row = 0; row < values.size(); ++row)
-            target->item(row)->setData(values.at(row), AttributesRole);
+        // Completed moves and deletions may have removed rows during the read.
+        int row = 0;
+        for (int i = 0; i < values.size() && row < target->rowCount(); ++i) {
+            auto *entry = target->item(row);
+            if (entry->data(QFileSystemModel::FilePathRole).toString() == files.at(i).absoluteFilePath()) {
+                entry->setData(values.at(i), AttributesRole);
+                ++row;
+            }
+        }
     });
     connect(model, &QObject::destroyed, reader, &QFutureWatcherBase::cancel);
 #endif
     resultPath_->show();
     showTemporary(model, QStringLiteral("Search results (%1) - %2").arg(files.size())
-                             .arg(QDir::toNativeSeparators(directory_)), {});
+                             .arg(QDir::toNativeSeparators(directory_)), visit.cursorPath);
 }
 
 void FilePanel::revealFile(const QFileInfo &file)

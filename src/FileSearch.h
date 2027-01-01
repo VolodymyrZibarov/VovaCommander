@@ -1,4 +1,15 @@
 #pragma once
 
+#include <QFileInfo>
+#include <QList>
+
 class FilePanel;
-void findFiles(FilePanel *panel);
+
+struct SearchSession
+{
+    QString mask = QStringLiteral("*");
+    QString text;
+    QList<QFileInfo> matches;
+};
+
+void findFiles(FilePanel *panel, SearchSession &session);

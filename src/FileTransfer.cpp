@@ -515,7 +515,7 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         return item.absolutePath() != source;
     });
     const bool allowSameFolder = move
-        ? items.size() == 1 && !targetName.isEmpty() && targetName != items.first().fileName()
+        ? mixedSources || (items.size() == 1 && !targetName.isEmpty() && targetName != items.first().fileName())
         : paste || archive || mixedSources || !targetName.isEmpty();
     const QString targetPath = resolveDestination(source, destination, allowSameFolder);
     result.validDestination = !targetPath.isEmpty();
@@ -557,6 +557,8 @@ FileTransferResult runTransfer(const QList<QFileInfo> &items, const QString &sou
         plan.name = item.fileName();
         plan.source = item.absoluteFilePath();
         plan.originalPath = plan.source;
+        if (move && mixedSources && targetName.isEmpty() && item.absoluteDir().canonicalPath() == targetPath)
+            continue;
         plan.destinationName = targetName.isEmpty() ? plan.name : targetName;
         // Decide per item in the worker, including mixed clipboard selections
         // and pastes queued behind a previous copy into this folder.

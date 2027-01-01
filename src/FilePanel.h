@@ -63,6 +63,8 @@ public:
     void resumeListing();
     void unmarkTransferred(const QSet<QString> &paths);
     void showResults(const QList<QFileInfo> &files);
+    bool resultView() const { return temporaryView() && !inArchive(); }
+    void removeResults(const QSet<QString> &paths);
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
     void showArchiveNotice();
@@ -125,7 +127,9 @@ private:
     void goUp();
     bool openExistingParent();
     void showTemporary(QStandardItemModel *model, const QString &title, const QString &cursor);
-    void leaveTemporary();
+    void leaveTemporary(bool navigating = false);
+    void displayResults();
+    void appendVisit(const QString &directory, const QList<QFileInfo> &files = {});
     void showArchiveFolder(const QString &cursor = QStringLiteral(".."));
 
     QLabel *pathLabel_;
@@ -173,6 +177,12 @@ private:
     bool detectingLinks_ = false;
     bool runningFolderValid_ = false;
     QString directory_;
-    QStringList history_;
+    struct Visit {
+        QString directory;
+        QList<QFileInfo> files;
+        QString cursorPath;
+        bool results = false;
+    };
+    QList<Visit> history_;
     qsizetype historyIndex_ = -1;
 };

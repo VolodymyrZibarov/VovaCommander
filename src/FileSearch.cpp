@@ -15,6 +15,8 @@
 #include <QHeaderView>
 #include <QProgressBar>
 #include <QStringDecoder>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTimer>
 #include <QTreeWidget>
 #include <atomic>
@@ -140,7 +142,7 @@ Results search(const QString &root, const Criteria &filter, SearchProgress &prog
 
 }
 
-void findFiles(FilePanel *panel)
+void findFiles(FilePanel *panel, SearchSession &session)
 {
     const auto root = panel->directory();
     if (root.isEmpty())
@@ -158,14 +160,19 @@ void findFiles(FilePanel *panel)
     auto *fields = new QGridLayout(filters);
     fields->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(filters, 1, 0, 1, 4);
-    auto *mask = new QLineEdit(QStringLiteral("*"));
+    auto *mask = new QLineEdit(session.mask);
     mask->setPlaceholderText(QStringLiteral("Name fragment or wildcard (e.g. zip or *.zip)"));
-    auto *text = new QLineEdit;
+    auto *text = new QLineEdit(session.text);
     text->setPlaceholderText(QStringLiteral("Optional UTF-8 text"));
     auto *caseSensitive = new QCheckBox(QStringLiteral("Case sensitive"));
     fields->addWidget(new QLabel(QStringLiteral("File name")), 1, 0);
     fields->addWidget(mask, 1, 1, 1, 3);
-    fields->addWidget(new QLabel(QStringLiteral("Contains")), 2, 0);
+    auto *contains = new QCheckBox(QStringLiteral("Contains"));
+    fields->addWidget(contains, 2, 0);
+    text->setEnabled(false);
+    caseSensitive->setEnabled(false);
+    QObject::connect(contains, &QCheckBox::toggled, text, &QWidget::setEnabled);
+    QObject::connect(contains, &QCheckBox::toggled, caseSensitive, &QWidget::setEnabled);
     fields->addWidget(text, 2, 1, 1, 2);
     fields->addWidget(caseSensitive, 2, 3);
     QLineEdit *sizes[2];
@@ -185,14 +192,46 @@ void findFiles(FilePanel *panel)
         fields->addWidget(dates[i], 4, i * 2);
         fields->addWidget(values[i], 4, i * 2 + 1);
     }
-    auto *list = new QTreeWidget;
-    list->setRootIsDecorated(false);
-    list->setUniformRowHeights(true);
-    list->setHeaderLabels({QStringLiteral("Filename"), QStringLiteral("Path")});
-    list->setColumnWidth(0, 190);
-    list->setTextElideMode(Qt::ElideMiddle);
-    list->setSortingEnabled(true);
-    list->sortByColumn(0, Qt::AscendingOrder);
+    auto *tabs = new QTabWidget;
+    const auto makeList = [&] {
+        auto *list = new QTreeWidget;
+        list->setRootIsDecorated(false);
+        list->setUniformRowHeights(true);
+        list->setHeaderLabels({QStringLiteral("Filename"), QStringLiteral("Path")});
+        list->setColumnWidth(0, 190);
+        list->setTextElideMode(Qt::ElideMiddle);
+        list->setSortingEnabled(true);
+        list->sortByColumn(0, Qt::AscendingOrder);
+        QObject::connect(list, &QTreeWidget::itemActivated, &dialog, &QDialog::accept);
+        return list;
+    };
+    const auto populate = [](QTreeWidget *list, const QList<QFileInfo> &matches) {
+        list->clear();
+        list->setSortingEnabled(false);
+        for (const auto &item : matches) {
+            auto *row = new QTreeWidgetItem(list, {item.fileName(), QDir::toNativeSeparators(item.absolutePath())});
+            row->setData(0, Qt::UserRole, item.absoluteFilePath());
+            row->setToolTip(1, row->text(1));
+        }
+        list->setSortingEnabled(true);
+        if (!matches.isEmpty())
+            list->setCurrentItem(list->topLevelItem(0));
+    };
+    auto *list = makeList();
+    tabs->addTab(list, QStringLiteral("Results"));
+    QTreeWidget *previous = nullptr;
+    QList<QFileInfo> previousMatches;
+    const auto rememberResults = [&] {
+        if (session.matches.isEmpty())
+            return;
+        if (!previous) {
+            previous = makeList();
+            tabs->addTab(previous, QStringLiteral("Previous Results"));
+        }
+        previousMatches = session.matches;
+        populate(previous, previousMatches);
+    };
+    rememberResults();
     auto *bar = new QProgressBar;
     bar->hide();
     layout->addWidget(bar, 4, 0, 1, 4);
@@ -200,8 +239,9 @@ void findFiles(FilePanel *panel)
     auto *timer = new QTimer(&dialog);
     std::shared_ptr<SearchProgress> progress;
     QList<QFileInfo> matches;
+    bool contentSearch = false;
     const auto refresh = [&] {
-        if (text->text().isEmpty()) {
+        if (!contentSearch) {
             status->setText(QStringLiteral("Files checked: %1").arg(progress->processed.load()));
             return;
         }
@@ -223,18 +263,27 @@ void findFiles(FilePanel *panel)
     auto *go = buttons->addButton(QStringLiteral("Go to file"), QDialogButtonBox::ActionRole);
     go->setEnabled(false);
     start->setDefault(true);
-    layout->addWidget(list, 5, 0, 1, 4);
+    layout->addWidget(tabs, 5, 0, 1, 4);
     layout->addWidget(status, 6, 0, 1, 4);
     layout->addWidget(buttons, 7, 0, 1, 4);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     constexpr int feedResult = 2;
     QObject::connect(feed, &QPushButton::clicked, &dialog, [&] { dialog.done(feedResult); });
     QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
-    QObject::connect(list, &QTreeWidget::itemActivated, &dialog, &QDialog::accept);
+    const auto activeList = [&] { return tabs->currentIndex() == 0 ? list : previous; };
+    const auto updateButtons = [&] {
+        const bool available = activeList()->currentItem() != nullptr;
+        go->setEnabled(available);
+        feed->setEnabled(available);
+        status->setVisible(tabs->currentIndex() == 0);
+        bar->setVisible(tabs->currentIndex() == 0 && contentSearch);
+    };
+    QObject::connect(tabs, &QTabWidget::currentChanged, &dialog, updateButtons);
     QPointer<QFutureWatcher<Results>> worker;
     QObject::connect(start, &QPushButton::clicked, &dialog, [&] {
         if (worker) {
             timer->stop();
+            contentSearch = false;
             bar->hide();
             worker->cancel();
             status->setText(QStringLiteral("Search canceled."));
@@ -243,7 +292,7 @@ void findFiles(FilePanel *panel)
         }
         bool okMin = true, okMax = true;
         Criteria filter{filenamePattern(mask->text()),
-                        text->text(),
+                        contains->isChecked() ? text->text() : QString(),
                         caseSensitive->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive,
                         sizes[0]->text().isEmpty() ? 0 : sizes[0]->text().toLongLong(&okMin),
                         sizes[1]->text().isEmpty() ? std::numeric_limits<qint64>::max() : sizes[1]->text().toLongLong(&okMax),
@@ -254,6 +303,12 @@ void findFiles(FilePanel *panel)
             status->setText(QStringLiteral("Check the file mask, size and date ranges."));
             return;
         }
+        session.mask = mask->text();
+        session.text = text->text();
+        if (!matches.isEmpty())
+            rememberResults();
+        tabs->setCurrentIndex(0);
+        tabs->tabBar()->setEnabled(false);
         list->clear();
         matches.clear();
         feed->setEnabled(false);
@@ -261,7 +316,8 @@ void findFiles(FilePanel *panel)
         start->setText(QStringLiteral("Stop"));
         progress = std::make_shared<SearchProgress>();
         bar->setRange(0, 0);
-        bar->setVisible(!filter.text.isEmpty());
+        contentSearch = !filter.text.isEmpty();
+        bar->setVisible(contentSearch);
         refresh();
         timer->start(100);
         filters->setEnabled(false);
@@ -270,18 +326,13 @@ void findFiles(FilePanel *panel)
         }, [&](const Results &results) {
             refresh();
             matches = results.files;
-            list->setSortingEnabled(false);
-            for (const auto &item : matches) {
-                auto *row = new QTreeWidgetItem(list, {item.fileName(), QDir::toNativeSeparators(item.absolutePath())});
-                row->setData(0, Qt::UserRole, item.absoluteFilePath());
-                row->setToolTip(1, row->text(1));
-            }
-            list->setSortingEnabled(true);
+            if (!matches.isEmpty())
+                session.matches = matches;
+            populate(list, matches);
             const auto summary = QStringLiteral("Files found: %1    Unreadable entries: %2")
                                      .arg(matches.size()).arg(results.unreadable);
-            status->setText(text->text().isEmpty() ? status->text() + QStringLiteral("    ") + summary : summary);
+            status->setText(!contentSearch ? status->text() + QStringLiteral("    ") + summary : summary);
             if (!matches.isEmpty()) {
-                list->setCurrentItem(list->topLevelItem(0));
                 list->setFocus();
                 go->setEnabled(true);
                 feed->setEnabled(true);
@@ -289,6 +340,7 @@ void findFiles(FilePanel *panel)
         }, {}, [&] {
             timer->stop();
             worker.clear();
+            tabs->tabBar()->setEnabled(true);
             start->setEnabled(true);
             start->setText(QStringLiteral("Search"));
             filters->setEnabled(true);
@@ -299,7 +351,7 @@ void findFiles(FilePanel *panel)
     if (worker)
         worker->cancel();
     if (result == feedResult)
-        panel->showResults(matches);
-    else if (result == QDialog::Accepted && list->currentItem())
-        panel->revealFile(QFileInfo(list->currentItem()->data(0, Qt::UserRole).toString()));
+        panel->showResults(tabs->currentIndex() == 0 ? matches : previousMatches);
+    else if (result == QDialog::Accepted && activeList()->currentItem())
+        panel->revealFile(QFileInfo(activeList()->currentItem()->data(0, Qt::UserRole).toString()));
 }
