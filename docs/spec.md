@@ -1,6 +1,6 @@
 # VovaCommander product specification
 
-## Windows v0.6.2
+## Windows v0.6.3
 
 ### Distribution
 
@@ -513,3 +513,5 @@ Alt+F7 history and result operations (2027-01-01). Linux Qt 6.10.3 Release passe
 Search result editing (2027-01-01). Linux Qt 6.10.3 Release passed 20 focused Qt results on Xephyr. Verified Ctrl+. on two folder hits, retained sizes and marks after renaming both folders and their same-named children together, cross-folder rollback, inline rename, Previous Results, permissions and cutting to the opposite folder. The portable app opened and closed on isolated X11. Drag copied one hit and Shift-drag moved the other. Ctrl+T added group write to two files while preserving their different owner execute bits. Inspected default and resized captures in build/result-actions. Windows, Wayland, external drag targets and the full suite remain unverified.
 
 Alt+F7 search type (2027-01-01). Linux Qt 6.10.3 Release passed six focused Qt results on Xephyr. Verified All on reopen, nested folders and files, wildcards, empty matches and content search. Inspected both widget sizes in build/search-type. The initial portable check timed out reading the previous tab. Targeting the first tab verified byte limits across all three modes and normal close. Windows remains unverified.
+
+Version 0.6.3 (2027-01-01). Includes recovery from missing folders, Alt+F7 search types and session history, editing and transferring search results, and Linux permission editing. Linux Qt 6.10.3 Release refreshed the portable install. On Xephyr with a test D-Bus machine ID the visible app showed VC 0.6.3 and closed normally. All 79 Qt results passed with no skips at 0.8× and 25 ms key delay. CTest passed 1/1. Logs are in build/release-063. Windows build, tests and packaging remain unverified.
