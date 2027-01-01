@@ -76,6 +76,7 @@
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStyleHints>
+#include <QStorageInfo>
 #include <QTemporaryDir>
 #include <QHeaderView>
 #include <QTest>
@@ -5655,6 +5656,97 @@ exit 1
             QCOMPARE(failures.size(), abort ? 1 : 12);
             QCOMPARE(root.exists("tree"), abort);
         }
+    }
+
+    void changedItems()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        const auto write = [&](const QString &path, const QByteArray &data) {
+            QVERIFY(root.mkpath(QFileInfo(path).path()));
+            QFile file(root.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(data), data.size());
+        };
+        const auto read = [&](const QString &path) {
+            QFile file(root.filePath(path));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("unreadable");
+        };
+        // Change the files once the operation is planned but before it touches them.
+        QString output = root.filePath("out");
+        const auto run = [&](std::optional<TransferMode> mode, const QStringList &replies) {
+            write("tree/gone", "gone");
+            write("tree/grown", "old");
+            write("tree/same", "same");
+            QWidget owner;
+            QStringList answers = replies;
+            QTimer timer;
+            answerOperation(timer, answers);
+            FileConflicts conflicts(&owner, "Test");
+            FileOperations::TransferProgress state;
+            bool changed = false;
+            const CancellationCheck change = [&] {
+                if (!changed && !state.snapshot().preparing) {
+                    changed = true;
+                    QFile::remove(root.filePath("tree/gone"));
+                    QFile file(root.filePath("tree/grown"));
+                    if (file.open(QIODevice::Append))
+                        file.write(" and new");
+                }
+                return false;
+            };
+            const QFileInfo tree(root.filePath("tree"));
+            auto job = QtConcurrent::run([&] {
+                return mode ? FileOperations::runTransfer({tree}, root.path(), output, {}, *mode, state,
+                                                          conflicts, change).failures
+                            : FileOperations::runRemoval({tree}, true, state, conflicts, change);
+            });
+            while (!job.isFinished())
+                QTest::qWait(5);
+            return job.result();
+        };
+        QVERIFY(root.mkdir("out"));
+        auto failures = run(TransferMode::Copy, {"Skip"});
+        QCOMPARE(failures.size(), 1);
+        QVERIFY(failures.first().contains("gone"));
+        QVERIFY(!failures.first().contains("planned"));
+        QCOMPARE(read("out/tree/grown"), "old and new");
+        QCOMPARE(read("out/tree/same"), "same");
+
+        // Overwriting must not remove the destination of a file that has gone.
+        write("out/tree/gone", "keep");
+        write("out/tree/grown", "replace");
+        failures = run(TransferMode::Copy, {"Overwrite all", "Skip all"});
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(read("out/tree/gone"), "keep");
+        QCOMPARE(read("out/tree/grown"), "old and new");
+
+        QVERIFY(QDir(root.filePath("out/tree")).removeRecursively());
+        write("out/tree/other", "merge");
+        failures = run(TransferMode::Move, {"Skip"});
+        QCOMPARE(failures.size(), 1);
+        QCOMPARE(read("out/tree/grown"), "old and new");
+        QVERIFY(!root.exists("tree"));
+
+#ifdef Q_OS_LINUX
+        // A different file system copies each file before removing its source.
+        QTemporaryDir other("/dev/shm/commander-XXXXXX");
+        if (other.isValid() && QStorageInfo(other.path()).device() != QStorageInfo(temp.path()).device()) {
+            output = other.path();
+            failures = run(TransferMode::Move, {"Skip"});
+            QCOMPARE(failures.size(), 1);
+            QCOMPARE(read(other.filePath("tree/grown")), "old and new");
+            QVERIFY(!root.exists("tree"));
+        }
+#endif
+
+        failures = run({}, {"Skip"});
+        QCOMPARE(failures.size(), 1);
+        QVERIFY(failures.first().contains("gone"));
+        // A failed item keeps its folder. Changed files are still deleted.
+        QCOMPARE(QDir(root.filePath("tree")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList());
+        QVERIFY(root.exists("tree"));
     }
 
     void failureSummary_data()

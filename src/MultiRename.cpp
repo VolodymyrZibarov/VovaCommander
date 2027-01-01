@@ -103,8 +103,6 @@ QString applyNames(const QList<QFileInfo> &items, const QStringList &names, cons
     for (const auto &item : items) {
         if (stop && stop())
             return {};
-        if (!hasFileSystemEntry(item.absoluteFilePath()))
-            return QStringLiteral("The selection changed. Refresh and try again.");
         originals.insert(nameKey(item, item.fileName()));
     }
     struct Change { QString from, temporary, to; };

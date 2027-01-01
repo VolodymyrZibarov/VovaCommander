@@ -3,7 +3,6 @@
 #include "FolderReader.h"
 #include "UserSettings.h"
 
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 
@@ -58,29 +57,21 @@ QString collectRemoval(const FolderItem &item, RemovalEntry &entry, FileConflict
     return {};
 }
 
-QString removeEntry(const RemovalEntry &entry, const QString &parent, bool permanently,
+// Assumes that planned items are still in place. The file system reports those that are not.
+QString removeEntry(const RemovalEntry &entry, bool permanently,
                     TransferProgress &progress, FileConflicts &conflicts, const CancellationCheck &canceled)
 {
     if (canceled())
         return {};
-    const QFileInfo item(entry.path);
-    const bool isLink = item.isSymLink() || item.isJunction();
-    if (isLink != entry.link || (!isLink && (!item.exists() || item.isDir() != entry.directory))
-        || QFileInfo(item.absolutePath()).canonicalFilePath() != parent) {
-        return QStringLiteral("“%1” changed after the removal was planned.").arg(item.fileName());
-    }
     // Trash acts on a whole tree. Never include a child skipped during planning.
     if (!permanently && entry.incomplete)
         return {};
     if (permanently && entry.directory) {
-        const QString folder = item.canonicalFilePath();
-        if (folder.isEmpty())
-            return QStringLiteral("Cannot open “%1”.").arg(item.fileName());
         const auto before = conflicts.failures().size();
         for (const RemovalEntry &child : entry.children) {
             if (canceled())
                 return {};
-            const QString error = removeEntry(child, folder, true, progress, conflicts, canceled);
+            const QString error = removeEntry(child, true, progress, conflicts, canceled);
             if (!error.isEmpty())
                 conflicts.fail(child.path, error, canceled);
         }
@@ -99,21 +90,14 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         state.fileFinished = false;
         state.fileBusy = true;
     });
-    const auto modified = item.lastModified();
     bool skipped = false;
 #ifdef Q_OS_WIN
     bool approved = false;
 #endif
     const bool removed = conflicts.runWithRetry(entry.path, canceled, [&]() -> QString {
-        const QFileInfo current(entry.path);
-        if ((current.isSymLink() || current.isJunction()) != isLink
-            || (!isLink && (!current.exists() || current.isDir() != entry.directory))
-            || current.absoluteDir().canonicalPath() != parent
-            || (!entry.directory && !isLink && (current.size() != bytes || current.lastModified() != modified)))
-            return QStringLiteral("The item changed after the removal was planned.");
         QFile file(entry.path);
 #ifdef Q_OS_WIN
-        if (!entry.directory && !isLink && isReadOnlyFile(entry.path)) {
+        if (!entry.directory && !entry.link && isReadOnlyFile(entry.path)) {
             const auto conflict = permanently ? ReadOnlyConflict::Delete : ReadOnlyConflict::Trash;
             if (!approved)
                 approved = conflicts.confirmReadOnly(entry.path, conflict, canceled);
@@ -140,7 +124,10 @@ QString removeEntry(const RemovalEntry &entry, const QString &parent, bool perma
         if (permanently) {
             bool removeDirectory = entry.directory;
 #ifdef Q_OS_WIN
-            removeDirectory |= current.isJunction() || (current.isSymbolicLink() && current.isDir());
+            if (entry.link) {
+                const QFileInfo link(entry.path);
+                removeDirectory = link.isJunction() || (link.isSymbolicLink() && link.isDir());
+            }
 #endif
             if (removeDirectory)
                 return QDir().rmdir(entry.path) ? QString()
@@ -177,7 +164,6 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
     QList<RemovalEntry> plans;
     qint64 totalFiles = 0;
     qint64 totalBytes = 0;
-    const QString parent = QFileInfo(items.constFirst().absolutePath()).canonicalFilePath();
     for (const FolderItem &item : examineItems(items, canceled)) {
         if (canceled())
             return conflicts.failures();
@@ -199,7 +185,7 @@ QStringList runRemoval(const QList<QFileInfo> &items, bool permanently, Transfer
     for (const RemovalEntry &entry : std::as_const(plans)) {
         if (canceled())
             break;
-        const QString error = removeEntry(entry, parent, permanently, progress, conflicts, canceled);
+        const QString error = removeEntry(entry, permanently, progress, conflicts, canceled);
         if (!error.isEmpty())
             conflicts.fail(entry.path, error, canceled);
     }

@@ -105,7 +105,7 @@ On Windows, after you approve an overwrite, Copy asks separately if the destinat
 
 On Windows, when a move is blocked by a read-only file, choose **Move**, **Move all**, **Skip** or **Skip all**. The choice applies only to read-only conflicts in this operation. A moved read-only file keeps its flag. A successful direct rename needs no extra prompt.
 
-When a copy, move or deletion is blocked, **Retry** (R) repeats the failed step after you fix the problem. For a move that already copied the file, Retry attempts source removal again. If the copy is missing or its size or modification time has changed, the source stays in place.
+When a copy, move or deletion is blocked, **Retry** (R) repeats the failed step after you fix the problem. Files that change after the operation has counted them are copied, moved or deleted as they are at that moment, and files that have gone are reported as errors. For a move that already copied the file, Retry attempts source removal again. If the copy is missing or its size or modification time has changed, the source stays in place.
 
 On Windows, **Show process** (P) is available on access and sharing errors. A read-only prompt offers the override first. If access is still denied after the override, **Show process** opens a separate dialog listing applications and process IDs that Windows Restart Manager finds using the file. For transfers it checks both paths when applicable. Close the result to return to the original prompt. If Windows cannot identify a process, the dialog says so. Access can also be denied because of file permissions or a read-only flag.
 
