@@ -130,14 +130,10 @@ QString removeEntry(const RemovalEntry &entry, bool permanently,
             }
 #endif
             if (removeDirectory)
-                return QDir().rmdir(entry.path) ? QString()
-                    : QStringLiteral("Cannot remove folder. Check permissions and remaining contents.");
-            if (file.remove())
-                return {};
-        } else if (file.moveToTrash()) {
-            return {};
+                return removeFolder(entry.path);
+            return removeFile(entry.path);
         }
-        return file.errorString();
+        return file.moveToTrash() ? QString() : file.errorString();
     }) && !skipped;
     if (removed && progress.trackRemovals)
         progress.completeItem(entry.path);

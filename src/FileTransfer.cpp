@@ -273,23 +273,22 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
             return ok && direct.status == RenameStatus::Renamed;
     }
 
-    const auto removeFile = [&](const QString &path, bool destination) -> QString {
-        QFile file(path);
+    const auto removeApproved = [&](const QString &path, bool destination) -> QString {
 #ifdef Q_OS_WIN
         if (isReadOnlyFile(path)) {
             if (!allowReadOnly(destination))
                 return {};
-            bool removed = false;
+            QString reason;
             const auto error = withReadOnlyCleared(path, [&] {
-                removed = file.remove();
-                return removed;
+                reason = removeFile(path);
+                return reason.isEmpty();
             });
-            return !error.isEmpty() || removed ? error : file.errorString();
+            return error.isEmpty() ? reason : error;
         }
 #else
         Q_UNUSED(destination);
 #endif
-        return file.remove() ? QString() : file.errorString();
+        return removeFile(path);
     };
 
     const QString inputPath = entry.member ? context.archivePath : source;
@@ -317,7 +316,7 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
                     return QStringLiteral("Cannot rename the existing file. %1").arg(renamed.error);
                 return {};
             }
-            return removeFile(target.path, true);
+            return removeApproved(target.path, true);
         }, target.path);
         if (!ready || !skipReason.isEmpty())
             return false;
@@ -344,7 +343,7 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
                 || output.size() != copy->size() || output.lastModified() != copy->lastModified())
                 return QStringLiteral("The destination changed. The source was not removed.");
         }
-        const QString reason = removeFile(source, false);
+        const QString reason = removeApproved(source, false);
         if (reason.isEmpty())
             return {};
         if (!copy) {
@@ -356,12 +355,14 @@ bool copyToTarget(const Entry &entry, const FileTarget &target, bool move, Trans
 }
 
 QString transferEntry(const Entry &entry, const QString &destination, bool move,
-                      TransferContext &context)
+                      TransferContext &context, bool unused = false)
 {
     const QString &source = entry.source;
     if (entry.member && QFileInfo(destination) == QFileInfo(context.archivePath))
         return QStringLiteral("Cannot overwrite the source ZIP archive.");
-    const FileTarget target = context.conflicts.resolve(source, destination, context.batch, context.canceled);
+    // Creating the file reports a name that someone else has taken since.
+    const FileTarget target = unused ? FileTarget{destination, FileConflictAction::KeepName, {}}
+                                     : context.conflicts.resolve(source, destination, context.batch, context.canceled);
     if (!target.error.isEmpty() || target.action == FileConflictAction::Abort)
         return target.error;
     const auto skipEntry = [&](const QString &reason) {
@@ -424,9 +425,12 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
     if (context.canceled())
         return {};
     if (!merge && !context.conflicts.runWithRetry(item.source, context.canceled, [&] {
-            return destination.mkdir(item.destinationName) ? QString() : QStringLiteral("Cannot create the destination folder.");
+            return createFolder(target);
         }, target))
         return {};
+    // Names in a new folder are free, so skip looking each one up on a share.
+    const bool newShareFolder = !merge && listsInOneRequest(target);
+    QSet<QString> usedNames;
     QString skippedFolder;
     QSet<QString> createdFolders;
     for (const Entry &entry : item.entries) {
@@ -438,27 +442,34 @@ QString transferItem(const TransferItem &item, const QDir &destination, bool mov
         const QString outputPath = output.filePath(entry.relativePath);
         if (entry.directory) {
             if (!context.conflicts.runWithRetry(entry.source, context.canceled, [&] {
-                    return output.mkdir(entry.relativePath) || isRegularDirectory(QFileInfo(outputPath))
-                        ? QString() : QStringLiteral("Cannot create the destination folder.");
+                    const QString error = createFolder(outputPath);
+                    return error.isEmpty() || isRegularDirectory(QFileInfo(outputPath)) ? QString() : error;
                 }, outputPath))
                 skippedFolder = entry.relativePath + u'/';
             else if (move)
                 createdFolders.insert(entry.source);
-        } else if (const QString reason = transferEntry(entry, outputPath, move, context); !reason.isEmpty()) {
-            context.conflicts.fail(QDir(item.source).filePath(entry.relativePath), reason, context.canceled);
+        } else {
+            // Servers usually ignore case, so names that differ only in case still conflict.
+            const QString name = entry.relativePath.toCaseFolded();
+            const bool unused = newShareFolder && !usedNames.contains(name);
+            usedNames.insert(name);
+            const QString reason = transferEntry(entry, outputPath, move, context, unused);
+            if (!reason.isEmpty())
+                context.conflicts.fail(QDir(item.source).filePath(entry.relativePath), reason, context.canceled);
         }
     }
     // Only prune folders with a destination. Skipped children keep their parents.
     if (move && !context.canceled()) {
         const auto prune = [&](const QString &path) {
             context.conflicts.runWithRetry(path, context.canceled, [&] {
-                if (QDir().rmdir(path))
-                    return QString();
+                const QString error = removeFolder(path);
+                if (error.isEmpty())
+                    return error;
                 std::error_code ec;
                 const bool empty = std::filesystem::is_empty(QFileInfo(path).filesystemAbsoluteFilePath(), ec);
                 if (ec)
                     return QString::fromLocal8Bit(ec.message());
-                return empty ? QStringLiteral("Cannot remove empty source folder.") : QString();
+                return empty ? error : QString();
             });
         };
         for (auto it = item.entries.crbegin(); it != item.entries.crend() && !context.canceled(); ++it)

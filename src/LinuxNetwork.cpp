@@ -180,13 +180,17 @@ gboolean checkCanceled(gpointer data)
 
 QString takeError(GError *error)
 {
-    if (!error)
-        return {};
-    const QString text = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED)
-        ? QStringLiteral("Windows shares need GVfs. Install gvfs-backends and gvfs-fuse.")
-        : QString::fromUtf8(error->message);
-    g_error_free(error);
+    const QString text = error ? QString::fromUtf8(error->message) : QString();
+    g_clear_error(&error);
     return text;
+}
+
+QString takeMountError(GError *error)
+{
+    if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED))
+        return takeError(error);
+    g_error_free(error);
+    return QStringLiteral("Windows shares need GVfs. Install gvfs-backends and gvfs-fuse.");
 }
 
 // The calling worker thread runs its own event loop so the login answers never touch the UI thread.
@@ -221,7 +225,7 @@ ShareAccess mountLocation(GFile *file, GMainContext *context, const ServerLogin 
     } else if (g_error_matches(request.error, G_IO_ERROR, G_IO_ERROR_ALREADY_MOUNTED)) {
         g_clear_error(&request.error);
     } else {
-        result.error = takeError(request.error);
+        result.error = takeMountError(request.error);
     }
     return result;
 }
@@ -375,7 +379,7 @@ ShareAccess LinuxNetwork::listShares(const QString &server, const CancellationCh
         }
         if (children)
             g_object_unref(children);
-        result.error = takeError(error);
+        result.error = takeMountError(error);
     }
     // Keep connected shares reachable when the server refuses to list them.
     for (const auto &share : mountedShares()) {
@@ -481,6 +485,62 @@ ShareFolder LinuxNetwork::readFolder(const QString &path, const CancellationChec
         g_error_free(error);
     }
     return result;
+}
+
+QString LinuxNetwork::removeItem(const QString &path)
+{
+    auto *item = g_file_new_for_path(QFile::encodeName(path).constData());
+    GError *error = nullptr;
+    g_file_delete(item, nullptr, &error);
+    g_object_unref(item);
+    return takeError(error);
+}
+
+QString LinuxNetwork::makeFolder(const QString &path)
+{
+    auto *folder = g_file_new_for_path(QFile::encodeName(path).constData());
+    GError *error = nullptr;
+    g_file_make_directory(folder, nullptr, &error);
+    g_object_unref(folder);
+    return takeError(error);
+}
+
+QString LinuxNetwork::copyFile(const QString &source, const QString &destination, const CancellationCheck &canceled,
+                               const std::function<void(qint64)> &progress)
+{
+    GError *error = nullptr;
+    auto *from = g_file_new_for_path(QFile::encodeName(source).constData());
+    auto *input = G_INPUT_STREAM(g_file_read(from, nullptr, &error));
+    g_object_unref(from);
+    if (!input)
+        return takeError(error);
+    const bool local = !onDesktopShare(destination);
+    auto *to = g_file_new_for_path(QFile::encodeName(destination).constData());
+    auto *output = G_OUTPUT_STREAM(g_file_create(to, local ? G_FILE_CREATE_PRIVATE : G_FILE_CREATE_NONE, nullptr, &error));
+    if (output) {
+        QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+        qint64 copied = 0;
+        while (!canceled()) {
+            const auto count = g_input_stream_read(input, buffer.data(), gsize(buffer.size()), nullptr, &error);
+            if (count <= 0
+                || !g_output_stream_write_all(output, buffer.constData(), gsize(count), nullptr, nullptr, &error))
+                break;
+            copied += count;
+            progress(copied);
+        }
+        // Closing sends the remaining data, so it can fail too.
+        g_output_stream_close(output, nullptr, error ? nullptr : &error);
+        g_object_unref(output);
+        if (error || canceled()) {
+            g_file_delete(to, nullptr, nullptr);
+        } else if (local) {
+            // Shares have no Unix permissions. Use those their mounted folder shows.
+            QFile::setPermissions(destination, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+    }
+    g_object_unref(to);
+    g_object_unref(input);
+    return takeError(error);
 }
 
 void LinuxNetwork::setLogin(const QString &server, const QString &share, const ServerLogin &login)

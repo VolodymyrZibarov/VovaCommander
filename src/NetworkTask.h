@@ -67,6 +67,10 @@ QString withReadOnlyCleared(const QString &path, const std::function<bool()> &re
 #endif
 
 RenameAttempt tryDirectRename(const QString &source, const QString &destination, bool replace = false);
+// These return an error or an empty string.
+QString removeFile(const QString &path);
+QString removeFolder(const QString &path); // Only an empty folder.
+QString createFolder(const QString &path);
 QString transferFile(const QString &source, const QString &destination,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress);
 QProgressDialog *createOperationProgress(QWidget *owner, const QString &title, const QString &message);

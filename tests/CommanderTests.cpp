@@ -1999,6 +1999,75 @@ exit 1
         QCOMPARE(scanDirectory(temp.filePath("flat"), never).bytes, local.bytes);
         QCOMPARE(QFileInfo(temp.filePath("flat/deep/er/six, 7%.txt")).size(), 190);
 
+        // Copies talk to GVfs directly. Check contents, existing names, cancellation and moves in both directions.
+        const auto contents = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("unreadable");
+        };
+        QByteArray large(5 * 1024 * 1024 + 123, Qt::Uninitialized);
+        for (qsizetype i = 0; i < large.size(); ++i)
+            large[i] = char(i * 31 + i / 4096);
+        QFile big(temp.filePath("big"));
+        QVERIFY(big.open(QIODevice::WriteOnly) && big.write(large) == large.size());
+        big.close();
+        const auto ignore = [](qint64) {};
+        const QString remoteBig = root + "/tree/big";
+        qint64 reported = 0;
+        QCOMPARE(transferFile(big.fileName(), remoteBig, never, [&](qint64 bytes) { reported = bytes; }), QString());
+        QCOMPARE(reported, large.size());
+        QCOMPARE(contents(remoteBig), large);
+        QVERIFY(!transferFile(temp.filePath("tree/one.txt"), remoteBig, never, ignore).isEmpty());
+        QVERIFY(!transferFile(root + "/tree/missing", temp.filePath("missing"), never, ignore).isEmpty());
+        QVERIFY(!QFileInfo::exists(temp.filePath("missing")));
+        QCOMPARE(transferFile(remoteBig, temp.filePath("big-back"), never, ignore), QString());
+        QCOMPARE(contents(temp.filePath("big-back")), large);
+        QCOMPARE(QFileInfo(temp.filePath("big-back")).permissions(), QFileInfo(remoteBig).permissions());
+        bool stop = false;
+        for (const QString target : {root + "/tree/stopped", temp.filePath("stopped")}) {
+            stop = false;
+            transferFile(target.startsWith(root) ? big.fileName() : remoteBig, target, [&] { return stop; },
+                         [&](qint64) { stop = true; });
+            QVERIFY(stop);
+            QVERIFY(!QDir(QFileInfo(target).path()).entryList(QDir::Files).contains("stopped"));
+        }
+        QVERIFY(!removeFolder(root + "/tree").isEmpty());
+        QVERIFY(!createFolder(root + "/tree").isEmpty());
+        QCOMPARE(removeFile(remoteBig), QString());
+        QVERIFY(!removeFile(remoteBig).isEmpty());
+
+        // Names that differ only in case belong to one file on the server.
+        QDir twins(temp.filePath("twins"));
+        QVERIFY(twins.mkpath("sub"));
+        for (const QString name : {"sub/Name", "sub/name", "other"}) {
+            QFile file(twins.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("x") == 1);
+        }
+        const auto move = [&](const QString &item, const QString &target) {
+            FileOperations::TransferProgress state;
+            FileConflicts answers(&window, "Move");
+            QStringList replies{"Skip"};
+            QTimer timer;
+            answerOperation(timer, replies);
+            auto job = QtConcurrent::run([&] {
+                return FileOperations::runTransfer({QFileInfo(item)}, QFileInfo(item).path(), target, {},
+                                                   TransferMode::Move, state, answers, never);
+            });
+            QDeadlineTimer limit(15000);
+            while (!job.isFinished() && !limit.hasExpired())
+                QTest::qWait(20);
+            job.waitForFinished();
+            return job.result();
+        };
+        const auto moved = move(twins.path(), root + "/tree");
+        QCOMPARE(moved.failures, QStringList());
+        QCOMPARE(moved.skippedFiles.size(), 1);
+        QCOMPARE(twins.entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList("sub"));
+        QCOMPARE(QDir(twins.filePath("sub")).entryList(QDir::Files).size(), 1);
+        QVERIFY(QDir(temp.path()).mkdir("moved"));
+        QCOMPARE(move(root + "/tree/twins", temp.filePath("moved")).failures, QStringList());
+        QCOMPARE(scanDirectory(temp.filePath("moved/twins"), never).files, 2);
+        QVERIFY(!QDir(root + "/tree").entryList(QDir::Dirs).contains("twins"));
+
         QVERIFY(panel->openDirectory(root + "/tree"));
         QTRY_COMPARE(panel->directory(), root + "/tree");
         QTimer searching;

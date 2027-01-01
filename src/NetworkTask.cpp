@@ -281,6 +281,34 @@ RenameAttempt tryDirectRename(const QString &source, const QString &destination,
 #endif
 }
 
+QString removeFile(const QString &path)
+{
+#ifdef Q_OS_LINUX
+    if (LinuxNetwork::onDesktopShare(path))
+        return LinuxNetwork::removeItem(path);
+#endif
+    QFile file(path);
+    return file.remove() ? QString() : file.errorString();
+}
+
+QString removeFolder(const QString &path)
+{
+#ifdef Q_OS_LINUX
+    if (LinuxNetwork::onDesktopShare(path))
+        return LinuxNetwork::removeItem(path);
+#endif
+    return QDir().rmdir(path) ? QString() : QStringLiteral("Cannot remove folder. Check permissions and remaining contents.");
+}
+
+QString createFolder(const QString &path)
+{
+#ifdef Q_OS_LINUX
+    if (LinuxNetwork::onDesktopShare(path))
+        return LinuxNetwork::makeFolder(path);
+#endif
+    return QDir().mkdir(path) ? QString() : QStringLiteral("Cannot create the destination folder.");
+}
+
 QString transferFile(const QString &source, const QString &destination,
                      const CancellationCheck &canceled, const std::function<void(qint64)> &progress)
 {
@@ -307,6 +335,10 @@ QString transferFile(const QString &source, const QString &destination,
         return QString::fromLocal8Bit(std::system_category().message(static_cast<int>(GetLastError())).c_str());
     return {};
 #else
+#ifdef Q_OS_LINUX
+    if (LinuxNetwork::onDesktopShare(source) || LinuxNetwork::onDesktopShare(destination))
+        return LinuxNetwork::copyFile(source, destination, canceled, progress);
+#endif
     QFile file(source);
     if (!file.open(QIODevice::ReadOnly))
         return file.errorString();

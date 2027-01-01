@@ -60,6 +60,13 @@ QString addressPath(const QString &address);
 ShareAccess listShares(const QString &server, const CancellationCheck &canceled);
 ShareAccess openShare(const QString &server, const QString &share, const CancellationCheck &canceled);
 
+// Ask GVfs directly for items on its shares. The mounted folder adds several lookups to each request.
+// These return an error or an empty string.
+QString removeItem(const QString &path); // A file or an empty folder.
+QString makeFolder(const QString &path);
+// Creates a new file. Either path can be local. Removes the unfinished file on failure or cancellation.
+QString copyFile(const QString &source, const QString &destination, const CancellationCheck &canceled,
+                 const std::function<void(qint64)> &progress);
 ShareFolder readFolder(const QString &path, const CancellationCheck &canceled);
 
 // Logins stay in memory. GVfs writes saved passwords to the desktop keyring.
