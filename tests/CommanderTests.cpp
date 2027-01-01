@@ -3798,7 +3798,7 @@ exit 1
                 } else {
                     const auto labels = dialog->findChildren<QLabel *>();
                     QVERIFY(std::any_of(labels.begin(), labels.end(), [](auto *label) {
-                        return label->text().contains("Files checked: 3");
+                        return label->text().contains("Items checked: 4");
                     }));
                 }
                 if (openHit) {
@@ -3945,9 +3945,9 @@ exit 1
                 return;
             if (!started) {
                 started = true;
-                for (auto *box : dialog->findChildren<QCheckBox *>())
-                    if (box->text() == "Include folders")
-                        box->setChecked(true);
+                auto *type = dialog->findChild<QComboBox *>();
+                QVERIFY(type);
+                QCOMPARE(type->currentText(), QString("All"));
                 for (auto *button : dialog->findChildren<QPushButton *>())
                     if (button->text() == "Search")
                         button->click();
@@ -4158,12 +4158,19 @@ exit 1
         auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
         QVERIFY(panel);
         QTRY_COMPARE(panel->directory(), temp.path());
-        const QList<QPair<QString, QStringList>> cases{
-            {"zip", {"file.zip", "zip", "ZIPper.txt"}}, {"*.zip", {"file.zip"}},
-            {".zip", {"file.zip"}}, {"", {"file.zip", "notes.txt", "zip", "ZIPper.txt"}},
-            {"absent", {}}
+        QVERIFY(QDir(temp.path()).mkpath("zip-dir/subzip"));
+        QVERIFY(QFile(temp.filePath("zip-dir/deep.zip")).open(QIODevice::WriteOnly));
+        struct Case { QString mask, type; QStringList expected; };
+        const QList<Case> cases{
+            {"zip", "Files only", {"deep.zip", "file.zip", "zip", "ZIPper.txt"}},
+            {"zip", "Folders only", {"[subzip]", "[zip-dir]"}},
+            {"zip", "All", {"[subzip]", "[zip-dir]", "deep.zip", "file.zip", "zip", "ZIPper.txt"}},
+            {"*.zip", "All", {"deep.zip", "file.zip"}},
+            {".zip", "All", {"deep.zip", "file.zip"}},
+            {"", "Files only", {"deep.zip", "file.zip", "notes.txt", "zip", "ZIPper.txt"}},
+            {"absent", "Folders only", {}}
         };
-        for (const auto &[mask, expected] : cases) {
+        for (const auto &[mask, type, expected] : cases) {
             bool started = false, checked = false;
             QTimer poll;
             connect(&poll, &QTimer::timeout, [&] {
@@ -4177,6 +4184,11 @@ exit 1
                     return;
                 if (!started) {
                     started = true;
+                    auto *scope = dialog->findChild<QComboBox *>();
+                    QVERIFY(scope);
+                    QCOMPARE(scope->currentText(), QString("All"));
+                    scope->setCurrentText(type);
+                    QCOMPARE(scope->currentText(), type);
                     field->setText(mask);
                     for (auto *button : dialog->findChildren<QPushButton *>())
                         if (button->text() == "Search")
@@ -4185,7 +4197,7 @@ exit 1
                 }
                 const auto labels = dialog->findChildren<QLabel *>();
                 if (std::none_of(labels.begin(), labels.end(), [](auto *label) {
-                        return label->text().contains("Files found:");
+                        return label->text().contains("Items found:");
                     }))
                     return;
                 poll.stop();
@@ -4196,7 +4208,7 @@ exit 1
                 names.sort(Qt::CaseInsensitive);
                 QCOMPARE(names, expected);
                 if (mask == "zip")
-                    capture(dialog, "filename-fragment");
+                    capture(dialog, "filename-fragment-" + type);
                 checked = true;
             });
             QTimer::singleShot(5000, &poll, [] {

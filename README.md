@@ -28,9 +28,9 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Alt+F7 remembers the last submitted filename and text across both panes for this session. Check **Contains** to search inside files. Check **Case sensitive** to match capitalization. Both checkboxes start unchecked each time you open the dialog.
 
-Check **Include folders** to add matching folders to name and date searches. It starts unchecked and is unavailable with content or byte filters. Folders appear in brackets. Press **Ctrl+.** in the results pane to calculate their sizes.
+The search type defaults to **All** each time you open Alt+F7. Choose **Folders only** or **Files only** to narrow the results. All three modes search subfolders. **Folders only** disables text and byte filters. With **All**, entering a byte limit or searching file contents restricts matches to files. Folders appear in brackets. Press **Ctrl+.** in the results pane to calculate their sizes.
 
-New searches use the first tab, **Results**. Name, size and date searches show the number of files checked in a single pass. Text searches count matching candidates and show processed / total while reading them. **Previous Results** appears when a previous search has hits and shows the last nonempty list. Both tabs support **Go to file** and **Files to listbox**.
+New searches use the first tab, **Results**. Name, size and date searches show the number of items checked in a single pass. Text searches count matching candidates and show processed / total while reading them. **Previous Results** appears when a previous search has hits and shows the last nonempty list. Both tabs support **Go to file** and **Files to listbox**.
 
 **Files to listbox** opens the selected tab in the active pane. The full path follows the cursor below the selection totals. Enter in the dialog or results pane reveals the file in its folder without marking it. Escape or Backspace restores the original folder and its marks. Alt+Left returns to the list and restores the cursor by full path. Alt+Right goes forward again.
 

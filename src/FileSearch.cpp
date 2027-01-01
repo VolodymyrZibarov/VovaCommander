@@ -4,6 +4,7 @@
 #include "NetworkTask.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -29,6 +30,8 @@
 
 namespace {
 
+enum class SearchType { All, Folders, Files };
+
 struct Criteria
 {
     QRegularExpression name;
@@ -38,7 +41,7 @@ struct Criteria
     qint64 maximum;
     QDate from;
     QDate through;
-    bool includeFolders;
+    SearchType type;
 };
 
 struct Results
@@ -102,13 +105,13 @@ Results search(const QString &root, const Criteria &filter, SearchProgress &prog
             const bool folderMatch = item.isDir();
             if (folderMatch) {
                 pending.append(item.absoluteFilePath());
-                if (!filter.includeFolders)
+                if (filter.type == SearchType::Files)
                     continue;
-            } else if (!item.isFile()) {
+            } else if (filter.type == SearchType::Folders || !item.isFile()) {
                 continue;
-            } else if (filter.text.isEmpty()) {
-                ++progress.processed;
             }
+            if (filter.text.isEmpty())
+                ++progress.processed;
             if (!filter.name.match(item.fileName()).hasMatch()
                 || (!folderMatch && (item.size() < filter.minimum || item.size() > filter.maximum)))
                 continue;
@@ -170,9 +173,11 @@ void findFiles(FilePanel *panel, SearchSession &session)
     auto *caseSensitive = new QCheckBox(QStringLiteral("Case sensitive"));
     fields->addWidget(new QLabel(QStringLiteral("File name")), 1, 0);
     fields->addWidget(mask, 1, 1, 1, 2);
-    auto *folders = new QCheckBox(QStringLiteral("Include folders"));
-    folders->setToolTip(QStringLiteral("Available for name and date searches without text or byte limits"));
-    fields->addWidget(folders, 1, 3);
+    auto *type = new QComboBox;
+    type->setAccessibleName(QStringLiteral("Search type"));
+    type->addItems({QStringLiteral("All"), QStringLiteral("Folders only"), QStringLiteral("Files only")});
+    type->setToolTip(QStringLiteral("Text and byte limits apply to files only."));
+    fields->addWidget(type, 1, 3);
     auto *contains = new QCheckBox(QStringLiteral("Contains"));
     fields->addWidget(contains, 2, 0);
     text->setEnabled(false);
@@ -198,12 +203,14 @@ void findFiles(FilePanel *panel, SearchSession &session)
         fields->addWidget(dates[i], 4, i * 2);
         fields->addWidget(values[i], 4, i * 2 + 1);
     }
-    const auto updateFolders = [&] {
-        folders->setEnabled(!contains->isChecked() && sizes[0]->text().isEmpty() && sizes[1]->text().isEmpty());
-    };
-    QObject::connect(contains, &QCheckBox::toggled, &dialog, updateFolders);
-    for (auto *size : sizes)
-        QObject::connect(size, &QLineEdit::textChanged, &dialog, updateFolders);
+    QObject::connect(type, &QComboBox::currentIndexChanged, &dialog, [&](int index) {
+        const bool files = SearchType(index) != SearchType::Folders;
+        contains->setEnabled(files);
+        text->setEnabled(files && contains->isChecked());
+        caseSensitive->setEnabled(files && contains->isChecked());
+        for (auto *size : sizes)
+            size->setEnabled(files);
+    });
     auto *tabs = new QTabWidget;
     const auto makeList = [&] {
         auto *list = new QTreeWidget;
@@ -255,7 +262,7 @@ void findFiles(FilePanel *panel, SearchSession &session)
     bool contentSearch = false;
     const auto refresh = [&] {
         if (!contentSearch) {
-            status->setText(QStringLiteral("Files checked: %1").arg(progress->processed.load()));
+            status->setText(QStringLiteral("Items checked: %1").arg(progress->processed.load()));
             return;
         }
         if (progress->counting) {
@@ -304,14 +311,21 @@ void findFiles(FilePanel *panel, SearchSession &session)
             return;
         }
         bool okMin = true, okMax = true;
+        auto searchType = SearchType(type->currentIndex());
+        const bool files = searchType != SearchType::Folders;
+        const auto content = files && contains->isChecked() ? text->text() : QString();
+        const bool hasMin = files && !sizes[0]->text().isEmpty();
+        const bool hasMax = files && !sizes[1]->text().isEmpty();
+        if (!content.isEmpty() || hasMin || hasMax)
+            searchType = SearchType::Files;
         Criteria filter{filenamePattern(mask->text()),
-                        contains->isChecked() ? text->text() : QString(),
+                        content,
                         caseSensitive->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive,
-                        sizes[0]->text().isEmpty() ? 0 : sizes[0]->text().toLongLong(&okMin),
-                        sizes[1]->text().isEmpty() ? std::numeric_limits<qint64>::max() : sizes[1]->text().toLongLong(&okMax),
+                        hasMin ? sizes[0]->text().toLongLong(&okMin) : 0,
+                        hasMax ? sizes[1]->text().toLongLong(&okMax) : std::numeric_limits<qint64>::max(),
                         dates[0]->isChecked() ? values[0]->date() : QDate(),
                         dates[1]->isChecked() ? values[1]->date() : QDate(),
-                        folders->isEnabled() && folders->isChecked()};
+                        searchType};
         if (!okMin || !okMax || filter.minimum > filter.maximum || !filter.name.isValid()
             || (filter.through.isValid() && filter.from > filter.through)) {
             status->setText(QStringLiteral("Check the file mask, size and date ranges."));
@@ -337,14 +351,13 @@ void findFiles(FilePanel *panel, SearchSession &session)
         filters->setEnabled(false);
         worker = startTask<Results>(&dialog, {}, [root, filter, progress](const auto &stop) {
             return search(root, filter, *progress, stop);
-        }, [&, filter](const Results &results) {
+        }, [&](const Results &results) {
             refresh();
             matches = results.files;
             if (!matches.isEmpty())
                 session.matches = matches;
             populate(list, matches);
-            const auto summary = (filter.includeFolders ? QStringLiteral("Items found: %1    Unreadable entries: %2")
-                                                        : QStringLiteral("Files found: %1    Unreadable entries: %2"))
+            const auto summary = QStringLiteral("Items found: %1    Unreadable entries: %2")
                                      .arg(matches.size()).arg(results.unreadable);
             status->setText(!contentSearch ? status->text() + QStringLiteral("    ") + summary : summary);
             if (!matches.isEmpty()) {
