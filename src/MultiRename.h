@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFileInfo>
+#include <QHash>
 #include <QStringList>
 #include <functional>
 
@@ -22,4 +23,15 @@ struct RenamePattern
 
 QString applyNames(const QList<QFileInfo> &items, const QStringList &names,
                    const std::function<bool()> &stop = {});
-void multiRename(FilePanel *panel);
+// Keys are original absolute paths. Values are new names within the same parent.
+struct RenamedItems
+{
+    QHash<QString, QString> names;
+    bool includesFolders = false;
+
+    void add(const QFileInfo &item, const QString &name);
+    QString updatedPath(const QString &path) const;
+    bool update(QFileInfo &item) const;
+};
+
+RenamedItems multiRename(FilePanel *panel);

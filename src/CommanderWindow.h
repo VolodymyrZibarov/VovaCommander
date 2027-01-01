@@ -10,6 +10,7 @@
 
 enum class TransferMode;
 struct ZipSource;
+struct RenamedItems;
 
 class FilePanel;
 class OperationQueue;
@@ -36,6 +37,7 @@ private:
     void swapDirectories();
     void runCommand(const QString &command);
     void refreshNetworkPanels();
+    void renameSearchHits(const RenamedItems &renamed);
     void removeSearchHits(const QSet<QString> &paths);
     void updateWindowTitle();
     void setActivePanel(FilePanel *panel);

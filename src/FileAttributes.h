@@ -6,6 +6,6 @@
 class QWidget;
 
 QString fileAttributeText(const QString &path);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::function<void()> refresh);
 #endif

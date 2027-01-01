@@ -85,7 +85,7 @@ if(WIN32)
     list(APPEND commander_sources src/FileAttributes.cpp src/FileAttributes.h
         src/WindowsFileIcons.cpp src/WindowsFileIcons.h)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND commander_sources src/LinuxFileAttributes.cpp src/LinuxVolumes.cpp src/LinuxVolumes.h)
+    list(APPEND commander_sources src/FileAttributes.cpp src/FileAttributes.h src/LinuxFileAttributes.cpp src/LinuxVolumes.cpp src/LinuxVolumes.h)
 endif()
 
 qt_add_executable(VovaCommander WIN32 src/main.cpp ${commander_sources})

@@ -230,6 +230,7 @@ CommanderWindow::CommanderWindow()
             if (!items.isEmpty())
                 beginTransfer(items, items.first().absolutePath(), folder, {}, move ? TransferMode::Move : TransferMode::Copy);
         });
+        connect(panel, &FilePanel::draggedFilesMoved, this, &CommanderWindow::removeSearchHits);
         connect(panel, &FilePanel::clipboardRequested, this, &CommanderWindow::clipboardFiles);
         connect(panel, &FilePanel::renameRequested, this, [this, panel](const QFileInfo &item, const QString &name) {
             renameItem(panel, item, name);
@@ -268,7 +269,7 @@ CommanderWindow::CommanderWindow()
         const auto marked = activePanel_->markedItems();
         if (marked.size() > 1)
             return;
-        if (marked.isEmpty() || marked.first().filePath() == activePanel_->currentItem().filePath())
+        if (activePanel_->resultView() || marked.isEmpty() || marked.first().filePath() == activePanel_->currentItem().filePath())
             activePanel_->editItemName();
         else
             transferFiles(TransferMode::Move, true);
@@ -330,22 +331,28 @@ CommanderWindow::CommanderWindow()
             QMessageBox::information(this, QStringLiteral("Multi-rename"), QStringLiteral("Finish queued operations first."));
             return;
         }
-        multiRename(activePanel_);
+        renameSearchHits(multiRename(activePanel_));
     });
     multiRenameAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_M));
     compareAction_ = commandMenu->addAction(QStringLiteral("Compare files..."), this, [this] {
         compareFiles(this, activePanel_->markedItems());
     });
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     attributesAction_ = file->addAction(QStringLiteral("Change attributes..."), this, [this] {
         auto *panel = activePanel_;
-        const auto directory = panel->directory();
-        changeFileAttributes(this, panel->selectedItems(), [this, directory] {
-            for (auto *pane : {leftPanel_, rightPanel_})
-                if (pane->fileSystemView() && pane->directory().compare(directory, Qt::CaseInsensitive) == 0)
+        const auto items = panel->selectedItems();
+        changeFileAttributes(this, items, [this, items] {
+            for (auto *pane : {leftPanel_, rightPanel_}) {
+                if (pane->resultView())
+                    pane->refreshResultAttributes();
+                else if (pane->fileSystemView() && std::any_of(items.cbegin(), items.cend(), [pane](const auto &item) {
+                    return pane->directory().compare(item.absolutePath(), Qt::CaseInsensitive) == 0;
+                }))
                     pane->refresh();
+            }
         });
     });
+    attributesAction_->setShortcut(QKeySequence(Qt::ControlModifier | Qt::Key_T));
     file->addSeparator();
 #endif
     file->addAction(QStringLiteral("Exit"), this, &QWidget::close);
@@ -602,19 +609,19 @@ void CommanderWindow::updateActions()
     const qsizetype count = items.size();
     const bool singleFile = !activePanel_->inArchive() && count == 1 && items.constFirst().isFile();
     const bool writable = activePanel_->fileSystemView();
+    const bool fileItems = writable || activePanel_->resultView();
     if (attributesAction_)
-        attributesAction_->setEnabled(writable && count > 0);
+        attributesAction_->setEnabled(fileItems && count > 0);
     analyzeAction_->setEnabled(writable && !activePanel_->directory().isEmpty());
-    scanSizesAction_->setEnabled(writable && !activePanel_->directory().isEmpty());
-    multiRenameAction_->setEnabled(writable && count > 0);
+    scanSizesAction_->setEnabled(fileItems && !activePanel_->directory().isEmpty());
+    multiRenameAction_->setEnabled(fileItems && count > 0);
     compareAction_->setEnabled(!activePanel_->inArchive() && canCompareFiles(items));
     newFolderAction_->setEnabled(writable);
-    renameAction_->setEnabled(writable && count == 1);
+    renameAction_->setEnabled(fileItems && count == 1);
     editAction_->setEnabled(singleFile || activePanel_->inArchive());
     copyAction_->setEnabled(count > 0);
-    const bool removable = writable || activePanel_->resultView();
-    moveAction_->setEnabled(removable && count > 0);
-    trashAction_->setEnabled(removable && count > 0 && QFile::supportsMoveToTrash());
+    moveAction_->setEnabled(fileItems && count > 0);
+    trashAction_->setEnabled(fileItems && count > 0 && QFile::supportsMoveToTrash());
 
 }
 
@@ -701,12 +708,13 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("Ctrl+I"), QStringLiteral("Inspect used space in the active folder or drive"));
     add(QStringLiteral("Ctrl+."), QStringLiteral("Scan folder sizes from the cursor, wrapping to the top"));
     add(QStringLiteral("Alt+click"), QStringLiteral("Select a file directly in the space map"));
+    add(QStringLiteral("Ctrl+T"), QStringLiteral("Change attributes of selected items"));
     add(QStringLiteral("Ctrl+M"), QStringLiteral("Multi-rename selected items"));
     add(QStringLiteral("Ctrl+R"), QStringLiteral("Refresh the active pane"));
     add(QStringLiteral("Ctrl+A"), QStringLiteral("Select all files and folders"));
     add(QStringLiteral("Num + / Num -"), QStringLiteral("Select / deselect files and folders by wildcard"));
     add(QStringLiteral("Num *"), QStringLiteral("Invert file selection"));
-    add(QStringLiteral("Alt+F7"), QStringLiteral("Find files by name, text, size or date"));
+    add(QStringLiteral("Alt+F7"), QStringLiteral("Find files or folders by name, text, size or date"));
     add(QStringLiteral("Ctrl+C / Ctrl+X / Ctrl+V"), QStringLiteral("Copy / Cut / Paste into the active folder"));
     add(QStringLiteral("Ctrl+U"), QStringLiteral("Swap pane folders"));
     add(QStringLiteral("Alt+character"), QStringLiteral("Find by prefix. Up and Down cycle through matches."));
@@ -721,7 +729,7 @@ void CommanderWindow::showShortcuts()
     add(QStringLiteral("F5"), QStringLiteral("Copy files and folders, including from a ZIP archive"));
     add(QStringLiteral("Shift+F5"), QStringLiteral("Duplicate one file or folder in the same directory"));
     add(QStringLiteral("F6"), QStringLiteral("Move files and folders to the opposite pane"));
-    add(QStringLiteral("Shift+F6"), QStringLiteral("Rename in place, or open Move for a mark away from the cursor"));
+    add(QStringLiteral("Shift+F6"), QStringLiteral("Rename in place (always inline in search results)"));
     add(QStringLiteral("F7"), QStringLiteral("Create a folder"));
     add(QStringLiteral("F8 / Delete"), QStringLiteral("Move selected items to the trash from the file list"));
     add(QStringLiteral("Shift+Delete"), QStringLiteral("Permanently delete selected items"));
@@ -749,7 +757,7 @@ void CommanderWindow::transferFiles(TransferMode mode, bool rename)
     FilePanel *panel = activePanel_;
     const bool move = mode == TransferMode::Move;
     const bool localName = rename || mode == TransferMode::Duplicate;
-    const auto items = panel->selectedItems();
+    const auto items = localName ? panel->selectedItems() : panel->operationItems();
     if (items.isEmpty() || (localName && items.size() != 1))
         return;
     if (localName) {
@@ -850,10 +858,10 @@ void CommanderWindow::clipboardFiles(QKeySequence::StandardKey action)
         return activePanel_->showArchiveNotice();
     if (action != QKeySequence::Paste) {
         const bool cut = action == QKeySequence::Cut;
-        if (cut && !activePanel_->fileSystemView())
+        if (cut && !activePanel_->fileSystemView() && !activePanel_->resultView())
             return;
         QList<QUrl> urls;
-        for (const auto &item : activePanel_->selectedItems())
+        for (const auto &item : activePanel_->operationItems())
             urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
         if (!urls.isEmpty())
             setClipboardFiles(urls, cut);
@@ -947,6 +955,8 @@ void CommanderWindow::renameItem(FilePanel *panel, const QFileInfo &item, const 
         return;
     }
 
+    RenamedItems renamed;
+    renamed.add(item, name);
     runFileTask(this, isNetworkPath(item.absoluteFilePath()), QStringLiteral("Renaming item…"),
                 [item, name](const auto &canceled) -> QString {
         QDir folder = item.absoluteDir();
@@ -959,11 +969,13 @@ void CommanderWindow::renameItem(FilePanel *panel, const QFileInfo &item, const 
         if (!canceled() && !folder.rename(item.fileName(), name))
             return QStringLiteral("Could not rename “%1”.").arg(item.fileName());
         return {};
-    }, [this, panel, item, name](const QString &error) {
+    }, [this, panel, item, name, renamed](const QString &error) {
         if (!error.isEmpty())
             QMessageBox::warning(this, QStringLiteral("Rename"), error);
-        else
+        else {
+            renameSearchHits(renamed);
             panel->focusRenamedItem(item, name);
+        }
     }, [this, panel] { oppositePanel(panel)->refreshNetworkDirectory(); });
 }
 
@@ -999,7 +1011,7 @@ void CommanderWindow::deleteItems(bool permanently)
 {
     if (!activePanel_->fileSystemView() && !activePanel_->resultView())
         return;
-    confirmRemoval(activePanel_->selectedItems(), permanently);
+    confirmRemoval(activePanel_->operationItems(), permanently);
 }
 
 void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permanently, SpaceAnalyzer *analyzer)
@@ -1065,9 +1077,22 @@ void CommanderWindow::confirmRemoval(const QList<QFileInfo> &items, bool permane
     }, unmarkOnQueue(analyzer ? nullptr : activePanel_, items));
 }
 
+void CommanderWindow::renameSearchHits(const RenamedItems &renamed)
+{
+    if (renamed.names.isEmpty())
+        return;
+    for (auto &item : search_.matches)
+        renamed.update(item);
+    leftPanel_->renameResults(renamed);
+    rightPanel_->renameResults(renamed);
+}
+
 void CommanderWindow::removeSearchHits(const QSet<QString> &paths)
 {
-    search_.matches.removeIf([&](const QFileInfo &file) { return paths.contains(file.absoluteFilePath()); });
+    search_.matches.removeIf([&](const QFileInfo &file) {
+        const auto path = file.absoluteFilePath();
+        return paths.contains(path) || hasSelectedAncestor(path, paths);
+    });
     leftPanel_->removeResults(paths);
     rightPanel_->removeResults(paths);
 }

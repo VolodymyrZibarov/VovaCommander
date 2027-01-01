@@ -1,6 +1,7 @@
 #include "PaneIntegration.h"
 
 #include "FilePanel.h"
+#include "FileNames.h"
 #include "NetworkTask.h"
 
 #include <QApplication>
@@ -192,7 +193,8 @@ private:
                 return false;
             dragging_ = false;
             QList<QUrl> urls;
-            for (const auto &item : itemsAt(view_->indexAt(pressed_).siblingAtColumn(0)))
+            const auto items = itemsAt(view_->indexAt(pressed_).siblingAtColumn(0));
+            for (const auto &item : panel_->resultView() ? topLevelItems(items) : items)
                 urls.append(QUrl::fromLocalFile(item.absoluteFilePath()));
             if (urls.isEmpty())
                 return false;
@@ -201,7 +203,24 @@ private:
             auto *data = new QMimeData;
             data->setUrls(urls);
             drag->setMimeData(data);
-            drag->exec(!panel_->fileSystemView() ? Qt::CopyAction : Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
+            const bool results = panel_->resultView();
+            const auto actions = panel_->fileSystemView() || results ? Qt::CopyAction | Qt::MoveAction : Qt::CopyAction;
+            if (drag->exec(actions, Qt::CopyAction) == Qt::MoveAction && results) {
+                // External targets may move only part of a selection.
+                startTask<QSet<QString>>(panel_, {}, [urls](const auto &stop) {
+                    QSet<QString> missing;
+                    for (const auto &url : urls) {
+                        if (stop())
+                            break;
+                        if (!QFileInfo::exists(url.toLocalFile()))
+                            missing.insert(url.toLocalFile());
+                    }
+                    return missing;
+                }, [panel = panel_](const QSet<QString> &paths) {
+                    if (!paths.isEmpty())
+                        emit panel->draggedFilesMoved(paths);
+                });
+            }
             panel_->refreshNetworkDirectory();
             return true;
         } else if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove

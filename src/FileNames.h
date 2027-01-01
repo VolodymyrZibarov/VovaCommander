@@ -3,6 +3,30 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <utility>
+
+inline bool hasSelectedAncestor(const QString &path, const QSet<QString> &paths)
+{
+    for (qsizetype end = path.lastIndexOf(u'/'); end > 0; end = path.lastIndexOf(u'/', end - 1)) {
+        if (paths.contains(path.left(end)))
+            return true;
+    }
+    return false;
+}
+
+// Recursive operations cover a selected folder's descendants already.
+inline QFileInfoList topLevelItems(QFileInfoList items)
+{
+    if (items.size() < 2)
+        return items;
+    QSet<QString> paths;
+    for (const auto &item : std::as_const(items))
+        paths.insert(item.absoluteFilePath());
+    items.removeIf([&](const QFileInfo &item) {
+        return hasSelectedAncestor(item.absoluteFilePath(), paths);
+    });
+    return items;
+}
 
 inline QString shortFolderPath(QString path)
 {

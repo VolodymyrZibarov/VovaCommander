@@ -28,14 +28,18 @@ Ctrl+Q shows running subfolder, file and byte totals in the opposite pane while 
 
 Alt+F7 shows filename and folder path in separate columns. A plain filename fragment such as `zip` matches anywhere in the filename, ignoring case. Explicit wildcard patterns such as `*.zip` still match the whole filename. Alt+F7 remembers the last submitted filename and text across both panes for this session. Check **Contains** to search inside files. Check **Case sensitive** to match capitalization. Both checkboxes start unchecked each time you open the dialog.
 
+Check **Include folders** to add matching folders to name and date searches. It starts unchecked and is unavailable with content or byte filters. Folders appear in brackets. Press **Ctrl+.** in the results pane to calculate their sizes.
+
 New searches use the first tab, **Results**. Name, size and date searches show the number of files checked in a single pass. Text searches count matching candidates and show processed / total while reading them. **Previous Results** appears when a previous search has hits and shows the last nonempty list. Both tabs support **Go to file** and **Files to listbox**.
 
 **Files to listbox** opens the selected tab in the active pane. The full path follows the cursor below the selection totals. Enter in the dialog or results pane reveals the file in its folder without marking it. Escape or Backspace restores the original folder and its marks. Alt+Left returns to the list and restores the cursor by full path. Alt+Right goes forward again.
 
 - Mark and sort hits as usual. F4 edits one file, Ctrl+Q previews the current hit and **Compare files** accepts two to five marked files. Ctrl+N copies paths and Ctrl+Enter inserts the current name.
-- F5 copies, Shift+F5 duplicates one hit in its own folder and Ctrl+C copies files to the clipboard. You can drag files out to copy them.
+- F5 copies, Shift+F5 duplicates one hit in its own folder and Ctrl+C copies files to the clipboard. Ctrl+X cuts for a later paste into a regular folder. Drag to the other pane to copy or hold Shift to move. A selected folder already includes its descendants for recursive transfers and deletion.
+- Shift+F6 renames one hit inline, including a single mark away from the cursor. Ctrl+M previews a batch with its original folders. Names must be unique within each folder. Renamed hits stay in the list with their marks, even if they no longer match the original filter. The pane history and Alt+F7 **Previous Results** follow the new paths.
+- **File > Change attributes** (Ctrl+T) edits the marked items or the current item across folders. Linux offers owner, group and other permissions. Windows offers read-only, archive, hidden and system flags.
 - F6 moves to the opposite folder. F8 or Delete sends files to the trash where supported. Shift+Delete removes them permanently. These commands affect the actual files. Completed moves and deletions remove matching paths from the list and its history.
-- The results pane cannot accept transfers, drops or paste. Cut, rename, multi-rename, changing Windows attributes, creating files or folders, and folder space commands are unavailable. Enter reveals the file for those operations. Alt+F7 and F9 use the pane’s underlying folder. Ctrl+R does not rerun the search.
+- The results pane cannot accept transfers, drops or paste. Creating files or folders and inspecting used space with Ctrl+I are unavailable. Enter reveals the file for those operations. Alt+F7 and F9 use the pane’s underlying folder. Ctrl+R does not rerun the search.
 
 ### Inspect used space
 
@@ -91,7 +95,7 @@ On Linux, the first character identifies the file type, followed by read, write 
 
 On Windows, **Attr** shows read-only (`r`), archive (`a`), hidden (`h`) and system (`s`) in fixed positions. A dash means the flag is off. For example, `ra--` means read-only and archive. Backup tools use the archive bit to track changes. `????` means Windows could not read the attributes.
 
-Choose **File > Change attributes...** to edit marked files and folders or the current item if nothing is marked. A mixed check mark keeps each item's existing value. Changing a folder leaves its contents alone.
+Choose **File > Change attributes...** or press Ctrl+T to edit marked files and folders or the current item if nothing is marked. A mixed check mark keeps each item's existing value. Changing a folder leaves its contents alone. On Linux, selections containing symbolic links are rejected to avoid changing the targets.
 
 ### Transfer selection and deletion
 
@@ -173,11 +177,12 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Ctrl+I | Inspect used space in the active folder or drive |
 | Alt+click | Select a file directly in the space map |
 | Ctrl+M | Multi-rename selected items |
+| Ctrl+T | Change attributes of the current or marked items |
 | Ctrl+R | Refresh the active pane, keeping the cursor and selection by name |
 | Ctrl+A | Select all files and folders |
 | Num + / Num - | Select / deselect files and folders by wildcard, such as *.txt |
 | Num * | Invert file selection |
-| Alt+F7 | Search subfolders by filename fragment or wildcard, optional UTF-8 text, byte range and modification dates |
+| Alt+F7 | Find files by name, UTF-8 text, byte range or date. Optionally include folders for name and date searches. |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy, cut or paste files and folders in the active pane |
 | F1 | Show keyboard shortcuts |
 | Ctrl+F3 / Ctrl+F4 | Sort files by name / extension. Press the same shortcut again to reverse. |
@@ -187,7 +192,7 @@ Space on a folder toggles its selection. Selecting starts a background size scan
 | Shift+F5 | Duplicate one file or folder in the same directory. Type a new name. The file extension stays in place. |
 | Ctrl+F5 / Ctrl+F6 | Sort by Date Modified (newest first) / Size (largest first). Clicking the column header works the same way. Repeat to reverse. |
 | F6 | Move selected files and folders to the opposite pane |
-| Shift+F6 | Rename in place across the Name and Ext columns when the cursor is on the target. If the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
+| Shift+F6 | Rename in place across the Name and Ext columns when the cursor is on the target. In a regular folder, if the single marked item is elsewhere, Move opens with its name ready to edit. Enter saves and Escape cancels. The cursor follows the renamed item in sort order and stays on the same screen row when possible. |
 | F7 | Create a folder in the active pane and put the cursor on it |
 | F8 / Delete | Move selected items to the trash after confirmation. Delete applies in the file list. |
 | Shift+Delete | Permanently delete selected items after confirmation |

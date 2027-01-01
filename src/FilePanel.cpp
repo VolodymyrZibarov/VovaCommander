@@ -9,6 +9,7 @@
 #include "DriveBar.h"
 #include "FilePrograms.h"
 #include "FileNames.h"
+#include "MultiRename.h"
 #include "FileAttributes.h"
 #include "FileSize.h"
 #include "NetworkTask.h"
@@ -881,6 +882,13 @@ public:
         emit dataChanged(index(0, column, root), index(lastRow, column, root), {Qt::DisplayRole});
     }
 
+    void renameFolderSizes(const RenamedItems &renamed)
+    {
+        const auto previous = std::move(sizes_);
+        for (auto it = previous.cbegin(); it != previous.cend(); ++it)
+            sizes_.insert(renamed.updatedPath(it.key()), it.value());
+    }
+
     void setFolderSize(const QString &path, std::optional<DirectoryStats> stats)
     {
         sizes_.insert(path, stats);
@@ -1403,7 +1411,7 @@ void FilePanel::selectByMask(int key)
 
 void FilePanel::scanFolderSizes()
 {
-    if (!fileSystemView() || directory_.isEmpty())
+    if ((!fileSystemView() && !resultView()) || directory_.isEmpty())
         return;
 
     const auto root = view_->rootIndex();
@@ -1672,6 +1680,11 @@ QList<QFileInfo> FilePanel::selectedItems() const
             items.append(current);
     }
     return items;
+}
+
+QList<QFileInfo> FilePanel::operationItems() const
+{
+    return resultView() ? topLevelItems(selectedItems()) : selectedItems();
 }
 
 QList<QFileInfo> FilePanel::markedItems() const
@@ -2320,12 +2333,14 @@ void FilePanel::removeResults(const QSet<QString> &paths)
         if (!visit.results)
             continue;
         const auto removed = visit.files.removeIf([&](const QFileInfo &file) {
-            return paths.contains(file.absoluteFilePath());
+            const auto path = file.absoluteFilePath();
+            return paths.contains(path) || hasSelectedAncestor(path, paths);
         });
         if (!removed || !resultView() || &visit != &history_.at(historyIndex_))
             continue;
         for (int row = temporaryModel_->rowCount() - 1; row >= 0; --row) {
-            if (paths.contains(temporaryModel_->item(row)->data(QFileSystemModel::FilePathRole).toString()))
+            const auto path = temporaryModel_->item(row)->data(QFileSystemModel::FilePathRole).toString();
+            if (paths.contains(path) || hasSelectedAncestor(path, paths))
                 temporaryModel_->removeRow(row);
         }
         const auto title = QStringLiteral("Search results (%1) - %2").arg(visit.files.size())
@@ -2358,8 +2373,9 @@ void FilePanel::displayResults()
     model->setColumnCount(attrColumn + 1);
 #endif
     const auto icon = style()->standardIcon(QStyle::SP_FileIcon);
+    const auto folderIcon = style()->standardIcon(QStyle::SP_DirIcon);
     for (const auto &file : files) {
-        auto *entry = new QStandardItem(icon, file.fileName());
+        auto *entry = new QStandardItem(file.isDir() ? folderIcon : icon, file.fileName());
         entry->setData(file.fileName(), QFileSystemModel::FileNameRole);
         entry->setData(file.absoluteFilePath(), QFileSystemModel::FilePathRole);
         entry->setData(QVariant::fromValue(file), FileInfoRole);
@@ -2368,9 +2384,62 @@ void FilePanel::displayResults()
 #endif
         model->appendRow({entry, new QStandardItem, new QStandardItem, new QStandardItem});
     }
+    resultPath_->show();
+    showTemporary(model, QStringLiteral("Search results (%1) - %2").arg(files.size())
+                             .arg(QDir::toNativeSeparators(directory_)), visit.cursorPath);
+    refreshResultAttributes();
+}
+
+void FilePanel::renameResults(const RenamedItems &renamed)
+{
+    if (resultView() && renamed.includesFolders) {
+        filteredModel_->renameFolderSizes(renamed);
+        for (auto &path : pendingFolders_)
+            path = renamed.updatedPath(path);
+        if (runningFolderValid_ && renamed.updatedPath(runningFolder_) != runningFolder_) {
+            pendingFolders_.prepend(renamed.updatedPath(runningFolder_));
+            runningFolderValid_ = false;
+            folderSizeWatcher_->cancel();
+        }
+    }
+    for (auto &visit : history_) {
+        visit.cursorPath = renamed.updatedPath(visit.cursorPath);
+        if (!visit.results)
+            continue;
+        const bool visible = resultView() && &visit == &history_.at(historyIndex_);
+        bool changed = false;
+        for (qsizetype i = 0; i < visit.files.size(); ++i) {
+            auto &file = visit.files[i];
+            if (!renamed.update(file) || !visible)
+                continue;
+            // The proxy sorts the rows. Editing the source in place preserves marks and cursor.
+            temporaryModel_->setItemData(temporaryModel_->index(i, 0), {
+                {Qt::DisplayRole, file.fileName()},
+                {QFileSystemModel::FileNameRole, file.fileName()},
+                {QFileSystemModel::FilePathRole, file.absoluteFilePath()},
+                {FileInfoRole, QVariant::fromValue(file)}
+            });
+            changed = true;
+        }
+        if (changed) {
+            view_->scrollTo(view_->currentIndex());
+            refreshResultAttributes();
+            emit currentItemChanged();
+        }
+    }
+}
+
+void FilePanel::refreshResultAttributes()
+{
+    if (!resultView())
+        return;
+    if (attributeReader_)
+        attributeReader_->cancel();
+    const auto &files = history_.at(historyIndex_).files;
+    auto *model = temporaryModel_;
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     // Search results may span slow shares. Keep attribute reads off the UI thread.
-    auto *reader = startTask<QStringList>(this, {}, [files](const auto &canceled) {
+    attributeReader_ = startTask<QStringList>(this, {}, [files](const auto &canceled) {
         QStringList result;
         for (const auto &file : files) {
             if (canceled())
@@ -2391,11 +2460,8 @@ void FilePanel::displayResults()
             }
         }
     });
-    connect(model, &QObject::destroyed, reader, &QFutureWatcherBase::cancel);
+    connect(model, &QObject::destroyed, attributeReader_.data(), &QFutureWatcherBase::cancel);
 #endif
-    resultPath_->show();
-    showTemporary(model, QStringLiteral("Search results (%1) - %2").arg(files.size())
-                             .arg(QDir::toNativeSeparators(directory_)), visit.cursorPath);
 }
 
 void FilePanel::revealFile(const QFileInfo &file)

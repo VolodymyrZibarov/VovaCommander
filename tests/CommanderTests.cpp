@@ -3910,6 +3910,167 @@ exit 1
         userSettings().clear();
     }
 
+    void resultEditing()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("out"));
+        for (const QString folder : {"in/one", "in/two"}) {
+            QVERIFY(root.mkpath(folder));
+            QFile file(root.filePath(folder + "/same.txt"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("abc"), 3);
+        }
+        userSettings().setValue("panes/left", root.filePath("in"));
+        userSettings().setValue("panes/right", root.filePath("out"));
+        CommanderWindow window;
+        window.show();
+        window.focusActivePanel();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view = qobject_cast<QTreeView *>(QApplication::focusWidget());
+        QVERIFY(view);
+        auto *panel = qobject_cast<FilePanel *>(view->parentWidget());
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->directory(), root.filePath("in"));
+        QTRY_COMPARE(view->model()->rowCount(view->rootIndex()), 3);
+        QTimer poll;
+        bool started = false;
+        connect(&poll, &QTimer::timeout, &poll, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto *tree = dialog->findChild<QTreeWidget *>();
+            if (!tree)
+                return;
+            if (!started) {
+                started = true;
+                for (auto *box : dialog->findChildren<QCheckBox *>())
+                    if (box->text() == "Include folders")
+                        box->setChecked(true);
+                for (auto *button : dialog->findChildren<QPushButton *>())
+                    if (button->text() == "Search")
+                        button->click();
+            } else if (tree->topLevelItemCount() == 4) {
+                poll.stop();
+                capture(dialog, "folders");
+                for (auto *button : dialog->findChildren<QPushButton *>())
+                    if (button->text() == "Files to listbox")
+                        button->click();
+            }
+        });
+        QTimer::singleShot(5000, &poll, [&] {
+            if (poll.isActive() && QApplication::activeModalWidget())
+                QApplication::activeModalWidget()->close();
+        });
+        poll.start(30);
+        QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
+        QVERIFY(panel->resultView());
+        QTRY_VERIFY(view->hasFocus());
+        QTest::keyClick(view, Qt::Key_Period, Qt::ControlModifier);
+        for (int i = 0; i < 2; ++i)
+            QTRY_COMPARE(view->model()->index(i, 2).data().toString(), QString("3"));
+        capture(&window, "folder-sizes");
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(panel->markedItems().size(), 4);
+        bool applied = false;
+        QTimer::singleShot(150, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            dialog->findChild<QLineEdit *>()->setText("new-[N]");
+            capture(dialog, "batch");
+            dialog->resize(580, 390);
+            capture(dialog, "batch-small");
+            for (auto *button : dialog->findChildren<QPushButton *>()) {
+                if (button->text() == "Rename" && button->isEnabled()) {
+                    applied = true;
+                    button->click();
+                    return;
+                }
+            }
+            dialog->reject();
+        });
+        QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(applied);
+        QVERIFY(panel->resultView());
+        QCOMPARE(panel->markedItems().size(), 4);
+        for (const auto &item : panel->markedItems()) {
+            QVERIFY(item.fileName().startsWith("new-"));
+            QVERIFY(QFileInfo::exists(item.absoluteFilePath()));
+        }
+        QCOMPARE(panel->operationItems().size(), 2);
+        for (int i = 0; i < 2; ++i)
+            QCOMPARE(view->model()->index(i, 2).data().toString(), QString("3"));
+        QVERIFY(root.exists("in/new-one/new-same.txt"));
+        QVERIFY(root.exists("in/new-two/new-same.txt"));
+        QTRY_VERIFY(window.isActiveWindow());
+        view->clearSelection();
+        QTest::keyClick(view, Qt::Key_End);
+        const auto before = panel->currentItem();
+        QCOMPARE(before.fileName(), QString("new-same.txt"));
+        QTest::keyClick(view, Qt::Key_F6, Qt::ShiftModifier);
+        QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+        auto *editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        editor->setText("alpha.log");
+        capture(&window, "inline-result");
+        QTest::keyClick(window.windowHandle(), Qt::Key_Return);
+        const auto renamed = before.absoluteDir().filePath("alpha.log");
+        QTRY_COMPARE(panel->currentItem().absoluteFilePath(), renamed);
+        QVERIFY(root.exists(renamed));
+        QVERIFY(!root.exists(before.absoluteFilePath()));
+        QCOMPARE(view->model()->rowCount(), 4);
+        QSet<QString> paths;
+        QTimer::singleShot(150, &window, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto *tabs = dialog->findChild<QTabWidget *>();
+            tabs->setCurrentIndex(1);
+            auto *tree = qobject_cast<QTreeWidget *>(tabs->currentWidget());
+            for (int i = 0; i < tree->topLevelItemCount(); ++i)
+                paths.insert(tree->topLevelItem(i)->data(0, Qt::UserRole).toString());
+            capture(dialog, "renamed-previous");
+            dialog->reject();
+        });
+        QTest::keyClick(view, Qt::Key_F7, Qt::AltModifier);
+        QCOMPARE(paths.size(), 4);
+        QVERIFY(paths.contains(renamed));
+        for (const auto &path : paths)
+            QVERIFY(root.exists(path));
+        QTRY_VERIFY(view->hasFocus());
+#ifdef Q_OS_LINUX
+        QTimer attributes;
+        connect(&attributes, &QTimer::timeout, &attributes, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog || dialog->windowTitle() != "Change attributes")
+                return;
+            attributes.stop();
+            for (auto *box : dialog->findChildren<QCheckBox *>())
+                if (box->text() == "Owner execute")
+                    box->setChecked(true);
+            capture(dialog, "permissions");
+            dialog->accept();
+        });
+        attributes.start(30);
+        QTest::keyClick(view, Qt::Key_T, Qt::ControlModifier);
+        QTRY_VERIFY(!attributes.isActive());
+        QTRY_COMPARE(view->currentIndex().siblingAtColumn(4).data().toString().mid(3, 1), QString("x"));
+        QVERIFY(QFileInfo(renamed).isExecutable());
+        QTRY_VERIFY(view->hasFocus());
+#endif
+        QTest::keyClick(view, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->mimeData()->urls(), QList<QUrl>{QUrl::fromLocalFile(renamed)});
+        QTest::keyClick(view, Qt::Key_Tab);
+        QTRY_VERIFY(!view->hasFocus());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(root.exists("out/alpha.log"));
+        QTRY_VERIFY(!root.exists(renamed));
+        QTRY_COMPARE(view->model()->rowCount(), 3);
+        QVERIFY(panel->resultView());
+        userSettings().clear();
+    }
+
     void searchResultOperations()
     {
         QTemporaryDir temp;
@@ -5733,6 +5894,16 @@ exit 1
         int checks = 0;
         applyNames(items, {"a", "b"}, [&] { return ++checks == 4; });
         QVERIFY(a.exists() && b.exists());
+        QVERIFY(QDir(temp.path()).mkdir("sub"));
+        QFile nested(temp.filePath("sub/alpha.txt"));
+        QVERIFY(nested.open(QIODevice::WriteOnly));
+        nested.close();
+        const QFileInfoList mixed{items.first(), QFileInfo(nested)};
+        QVERIFY(!applyNames(mixed, {"beta.txt", "fresh.txt"}).isEmpty());
+        checks = 0;
+        applyNames(mixed, {"fresh.txt", "fresh.txt"}, [&] { return ++checks == 6; });
+        QVERIFY(a.exists() && nested.exists());
+        QVERIFY(!QFile::exists(temp.filePath("sub/fresh.txt")));
         QVERIFY(applyNames(items, {"beta.txt", "alpha.txt"}).isEmpty());
         QVERIFY(a.open(QIODevice::ReadOnly));
         QCOMPARE(a.readAll(), QByteArray("second"));

@@ -14,6 +14,7 @@
 
 class ZipBrowser;
 struct ZipSource;
+struct RenamedItems;
 
 class QFileSystemModel;
 class QAbstractItemModel;
@@ -64,6 +65,8 @@ public:
     void unmarkTransferred(const QSet<QString> &paths);
     void showResults(const QList<QFileInfo> &files);
     bool resultView() const { return temporaryView() && !inArchive(); }
+    void renameResults(const RenamedItems &renamed);
+    void refreshResultAttributes();
     void removeResults(const QSet<QString> &paths);
     void revealFile(const QFileInfo &file);
     std::shared_ptr<const ZipSource> archiveSource() const;
@@ -74,9 +77,11 @@ public:
     bool temporaryView() const { return temporaryModel_ != nullptr; }
     QFileInfo currentItem() const;
     QList<QFileInfo> selectedItems() const;
+    QList<QFileInfo> operationItems() const;
     QList<QFileInfo> markedItems() const;
 
 signals:
+    void draggedFilesMoved(const QSet<QString> &paths);
     void filesDropped(const QList<QFileInfo> &items, const QString &folder, bool move);
     void trashRequested();
     void clipboardRequested(QKeySequence::StandardKey action);
@@ -144,6 +149,7 @@ private:
     bool listingUpdatePending_ = false;
     QLabel *resultPath_;
     std::unique_ptr<ZipBrowser> archive_;
+    QPointer<QFutureWatcher<QStringList>> attributeReader_;
     QStandardItemModel *temporaryModel_ = nullptr;
     QString savedCursor_;
     QSet<QString> savedMarks_;

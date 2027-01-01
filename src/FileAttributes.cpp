@@ -8,18 +8,26 @@
 #include <QDir>
 #include <QLabel>
 #include <QVBoxLayout>
+#ifdef Q_OS_WIN
 #include <qt_windows.h>
+#else
+#include <QFile>
+#include <QGridLayout>
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
 #include <system_error>
 
 namespace {
 
 struct Attribute
 {
-    DWORD flag;
+    quint32 flag;
     QChar letter;
     QString label;
 };
 
+#ifdef Q_OS_WIN
 const Attribute attributes[] = {
     {FILE_ATTRIBUTE_READONLY, u'r', QStringLiteral("&Read-only")},
     {FILE_ATTRIBUTE_ARCHIVE, u'a', QStringLiteral("&Archive")},
@@ -27,21 +35,51 @@ const Attribute attributes[] = {
     {FILE_ATTRIBUTE_SYSTEM, u's', QStringLiteral("&System")}
 };
 
+#else
+const Attribute attributes[] = {
+    {0400, u'r', QStringLiteral("Owner read")}, {0200, u'w', QStringLiteral("Owner write")}, {0100, u'x', QStringLiteral("Owner execute")},
+    {0040, u'r', QStringLiteral("Group read")}, {0020, u'w', QStringLiteral("Group write")}, {0010, u'x', QStringLiteral("Group execute")},
+    {0004, u'r', QStringLiteral("Others read")}, {0002, u'w', QStringLiteral("Others write")}, {0001, u'x', QStringLiteral("Others execute")}
+};
+#endif
+
 struct Selection
 {
-    DWORD any = 0;
-    DWORD all = ~DWORD(0);
+    quint32 any = 0;
+    quint32 all = ~quint32(0);
     QStringList errors;
 };
 
-QString failure(const QString &path, DWORD error)
+QString failure(const QString &path, int error)
 {
     return QDir::toNativeSeparators(path) + QStringLiteral(" — ")
         + QString::fromLocal8Bit(std::system_category().message(error));
 }
 
+bool readFlags(const QString &path, quint32 &flags, QStringList &errors)
+{
+#ifdef Q_OS_WIN
+    flags = GetFileAttributesW(windowsLongPath(path).toStdWString().c_str());
+    if (flags != INVALID_FILE_ATTRIBUTES)
+        return true;
+    errors.append(failure(path, GetLastError()));
+#else
+    struct stat info;
+    if (::lstat(QFile::encodeName(path).constData(), &info) != 0)
+        errors.append(failure(path, errno));
+    else if (S_ISLNK(info.st_mode))
+        errors.append(path + QStringLiteral(" — Cannot change permissions on a symbolic link."));
+    else {
+        flags = info.st_mode & 07777;
+        return true;
+    }
+#endif
+    return false;
 }
 
+} // namespace
+
+#ifdef Q_OS_WIN
 QString fileAttributeText(const QString &path)
 {
     const auto flags = GetFileAttributesW(windowsLongPath(path).toStdWString().c_str());
@@ -53,6 +91,8 @@ QString fileAttributeText(const QString &path)
     return text;
 }
 
+#endif
+
 void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::function<void()> refresh)
 {
     if (items.isEmpty())
@@ -63,12 +103,9 @@ void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::funct
         for (const auto &item : items) {
             if (canceled())
                 break;
-            const auto path = item.absoluteFilePath();
-            const auto flags = GetFileAttributesW(windowsLongPath(path).toStdWString().c_str());
-            if (flags == INVALID_FILE_ATTRIBUTES) {
-                selection.errors.append(failure(path, GetLastError()));
+            quint32 flags;
+            if (!readFlags(item.absoluteFilePath(), flags, selection.errors))
                 continue;
-            }
             selection.any |= flags;
             selection.all &= flags;
         }
@@ -87,6 +124,10 @@ void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::funct
         heading->setWordWrap(true);
         layout->addWidget(heading);
         QList<QCheckBox *> boxes;
+#ifdef Q_OS_LINUX
+        auto *permissions = new QGridLayout;
+        layout->addLayout(permissions);
+#endif
         bool mixed = false;
         for (const auto &attribute : attributes) {
             auto *box = new QCheckBox(attribute.label);
@@ -96,10 +137,14 @@ void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::funct
                 box->setCheckState(Qt::PartiallyChecked);
                 mixed = true;
             }
+#ifdef Q_OS_WIN
             if (attribute.flag == FILE_ATTRIBUTE_ARCHIVE)
                 box->setToolTip(QStringLiteral("Used by backup programs to track changes."));
-            boxes.append(box);
             layout->addWidget(box);
+#else
+            permissions->addWidget(box, boxes.size() / 3, boxes.size() % 3);
+#endif
+            boxes.append(box);
         }
         if (mixed)
             layout->addWidget(new QLabel(QStringLiteral("A mixed check mark leaves that attribute unchanged.")));
@@ -111,7 +156,7 @@ void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::funct
         if (dialog.exec() != QDialog::Accepted)
             return;
 
-        DWORD set = 0, clear = 0;
+        quint32 set = 0, clear = 0;
         for (int i = 0; i < boxes.size(); ++i) {
             const auto flag = attributes[i].flag;
             const auto state = boxes.at(i)->checkState();
@@ -128,18 +173,23 @@ void changeFileAttributes(QWidget *owner, const QFileInfoList &items, std::funct
                 if (canceled())
                     break;
                 const auto path = item.absoluteFilePath();
-                const auto native = windowsLongPath(path).toStdWString();
-                const auto flags = GetFileAttributesW(native.c_str());
-                if (flags == INVALID_FILE_ATTRIBUTES) {
-                    errors.append(failure(path, GetLastError()));
+                quint32 flags;
+                if (!readFlags(path, flags, errors))
                     continue;
-                }
+#ifdef Q_OS_WIN
+                const auto native = windowsLongPath(path).toStdWString();
                 // Re-read each item so untouched flags retain their current values.
                 DWORD updated = (flags | set) & ~(clear | FILE_ATTRIBUTE_NORMAL);
                 if (!updated)
                     updated = FILE_ATTRIBUTE_NORMAL;
                 if (updated != flags && !SetFileAttributesW(native.c_str(), updated))
                     errors.append(failure(path, GetLastError()));
+#else
+                const auto updated = (flags | set) & ~clear;
+                if (updated != flags && ::fchmodat(AT_FDCWD, QFile::encodeName(path).constData(),
+                                                   updated, AT_SYMLINK_NOFOLLOW) != 0)
+                    errors.append(failure(path, errno));
+#endif
             }
             return errors;
         }, [owner, title](const QStringList &errors) {
